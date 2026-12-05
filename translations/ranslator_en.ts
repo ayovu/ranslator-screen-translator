@@ -2310,12 +2310,6 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+31"/>
-        <location line="+155"/>
-        <source>%1 (auto)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location line="-129"/>
         <source>TRANSLATING</source>
         <translation type="unfinished"></translation>

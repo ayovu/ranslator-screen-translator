@@ -2862,12 +2862,6 @@ They stay on this computer.</source>
         <translation>Вернуться к виджету перевода</translation>
     </message>
     <message>
-        <location line="+31"/>
-        <location line="+155"/>
-        <source>%1 (auto)</source>
-        <translation>%1 (авто)</translation>
-    </message>
-    <message>
         <location line="-129"/>
         <source>TRANSLATING</source>
         <translation>ПЕРЕВОД…</translation>
@@ -3636,7 +3630,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
     <message>
         <location line="+4"/>
         <source>Choose how selected text gets translated. Translate selection: select text first, then press the shortcut. Select once: press the shortcut, then select. Auto translate: every new selection is translated until you press it again.</source>
-        <translation>Выберите, как переводить выделенный текст. «Перевести выделенное»: сначала выделите текст, затем нажмите сочетание. «Выделить один раз»: нажмите сочетание, затем выделите. «Непрерывный режим»: каждое новое выделение переводится, пока вы не нажмёте сочетание снова.</translation>
+        <translation>Выберите, как переводить выделенный текст. «Перевести выделенное»: сначала выделите текст, затем нажмите сочетание. «Выделить один раз»: нажмите сочетание, затем выделите. «Автоперевод»: каждое новое выделение переводится, пока вы не нажмёте сочетание снова.</translation>
     </message>
     <message>
         <location line="+9"/>
