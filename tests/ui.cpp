@@ -2167,6 +2167,86 @@ class UiTests : public QObject {
         QVERIFY(qEnvironmentVariable("XDG_ACTIVATION_TOKEN").isEmpty());
         dialog->close();
     }
+    void snapshot_toolbar_floats_moves_and_offers_session_actions() {
+        QImage image(1200, 800, QImage::Format_RGB32);
+        image.fill(QColor("#f4f1ea"));
+        QPainter painter(&image);
+        QFont font("DejaVu Sans");
+        font.setPixelSize(34);
+        painter.setFont(font);
+        painter.setPen(Qt::black);
+        painter.drawText(QPoint(140, 60), "Synthetic heading near the top");
+        painter.drawText(QPoint(140, 420), "Hello world");
+        painter.end();
+        toolbarFraction = {.5, -1};
+        auto *view = new SnapshotView(image, false, {});
+        QTest::qWait(30);
+        auto *bar = view->findChild<QWidget *>("snapshotBar");
+        QVERIFY(bar && bar->parentWidget() == view && !view->layout());
+        const double scale = qMin(view->width() / 1200.0, view->height() / 800.0);
+        const QPoint origin((view->width() - 1200 * scale) / 2,
+                            (view->height() - 800 * scale) / 2);
+        view->setWords({QJsonObject{{"x", 140},
+                                    {"y", 390},
+                                    {"width", 90},
+                                    {"height", 36},
+                                    {"line", "1"},
+                                    {"text", "Hello"}},
+                        QJsonObject{{"x", 240},
+                                    {"y", 390},
+                                    {"width", 90},
+                                    {"height", 36},
+                                    {"line", "1"},
+                                    {"text", "world"}}});
+        auto *translateSelection = named(view, "Translate selection");
+        QVERIFY(translateSelection && !translateSelection->isEnabled());
+        named(view, "Copy text")->click();
+        QCOMPARE(QApplication::clipboard()->text(), "Hello world");
+        for (const auto &name : {"Open in translator", "Keep open", "Zoom in", "Zoom out", "Fit"})
+            QVERIFY2(named(view, name) && named(view, name)->isVisible(), name);
+        QVERIFY(view->findChild<QPushButton *>("snapshotScreenTranslate"));
+        QVERIFY(view->findChild<QPushButton *>("snapshotVisualSearch"));
+        if (const auto directory = qEnvironmentVariable("RANSLATOR_TEST_RENDER_DIR");
+            !directory.isEmpty())
+            view->grab().save(directory + "/snapshot-toolbar.png");
+        // The grip moves the bar; the place is kept for the next snapshot in this session.
+        auto *grip = view->findChild<QLabel *>("snapshotBarGrip");
+        const QPoint before = bar->pos();
+        QTest::mousePress(grip, Qt::LeftButton, Qt::NoModifier, QPoint(5, 5));
+        QTest::mouseMove(grip, QPoint(45, 305));
+        QTest::mouseRelease(grip, Qt::LeftButton, Qt::NoModifier, QPoint(45, 305));
+        QVERIFY(bar->pos() != before);
+        QVERIFY(view->rect().contains(bar->geometry()));
+        auto *next = new SnapshotView(image, false, {});
+        QTest::qWait(30);
+        QCOMPARE(next->findChild<QWidget *>("snapshotBar")->pos(), bar->pos());
+        next->close();
+        // Keep open and a session target turn selections into cards with that target.
+        named(view, "Keep open")->click();
+        auto *target = view->findChild<QComboBox *>("snapshotSessionTarget");
+        target->setCurrentIndex(target->findData("de"));
+        QMetaObject::invokeMethod(target, "activated", Q_ARG(int, target->currentIndex()));
+        QTest::mousePress(view, Qt::LeftButton, Qt::NoModifier,
+                          origin + QPoint(130 * scale, 385 * scale));
+        QTest::mouseMove(view, origin + QPoint(340 * scale, 430 * scale));
+        QTest::mouseRelease(view, Qt::LeftButton, Qt::NoModifier,
+                            origin + QPoint(340 * scale, 430 * scale));
+        QCOMPARE(sent["type"].toString(), "snapshot_request");
+        QCOMPARE(sent["target"].toString(), "de");
+        auto *card = view->findChild<QWidget *>("snapshotCard1");
+        QVERIFY(card && card->isVisible());
+        // Cards avoid the bar itself, not the whole band above its bottom edge.
+        card->move(bar->pos());
+        QMetaObject::invokeMethod(view, [view] { view->resize(view->size()); });
+        QTest::mousePress(card->findChild<QWidget *>("cardDragHandle"), Qt::LeftButton,
+                          Qt::NoModifier, QPoint(60, 10));
+        QTest::mouseRelease(card->findChild<QWidget *>("cardDragHandle"), Qt::LeftButton,
+                            Qt::NoModifier, QPoint(60, 10));
+        QVERIFY(!card->geometry().intersects(bar->geometry()));
+        view->close();
+        toolbarFraction = {.5, -1};
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    }
 };
 QTEST_MAIN(UiTests)
 #include "ui.moc"
