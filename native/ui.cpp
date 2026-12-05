@@ -330,8 +330,16 @@ class SnapshotCard : public GlassSurface {
         resizeHandle = new TranslationResizeHandle(this);
         footer->addWidget(resizeHandle, 0, Qt::AlignBottom);
         layout->addLayout(footer);
-        connect(copy, &QPushButton::clicked, this,
-                [this] { QApplication::clipboard()->setText(result->toPlainText()); });
+        connect(copy, &QPushButton::clicked, this, [this] {
+            QApplication::clipboard()->setText(result->toPlainText());
+            // Brief confirmation in place of the icon.
+            copy->setProperty("glyph", "check");
+            copy->update();
+            QTimer::singleShot(1200, copy, [button = copy] {
+                button->setProperty("glyph", "copy");
+                button->update();
+            });
+        });
         connect(close, &QPushButton::clicked, this, [this] {
             if (dismissed)
                 dismissed();
@@ -1357,6 +1365,8 @@ class Window : public GlassWindow {
     QLabel *characterCount = nullptr;
     QPushButton *swapButton = nullptr, *clearButton = nullptr;
     QPushButton *listenSource = nullptr, *listenResult = nullptr;
+    // Text panes stack vertically and sit side by side in a wide window.
+    QBoxLayout *panes = nullptr;
     QTemporaryDir shots{Capture::temporaryDirectoryTemplate()};
     QList<QAction *> shortcuts;
     QString translatedSource, translatedTarget;
@@ -3071,6 +3081,11 @@ class Window : public GlassWindow {
         }
         return GlassWindow::eventFilter(watched, event);
     }
+    void resizeEvent(QResizeEvent *e) override {
+        GlassWindow::resizeEvent(e);
+        if (panes)
+            panes->setDirection(width() >= 900 ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+    }
     void closeEvent(QCloseEvent *e) override {
         if (QSystemTrayIcon::isSystemTrayAvailable()) {
             hide();
@@ -3191,7 +3206,10 @@ class Window : public GlassWindow {
         sourceSurface->setFocusPolicy(Qt::StrongFocus);
         sourceSurface->setFocusProxy(sourceText);
         sourceSurface->setCursor(Qt::IBeamCursor);
-        layout->addWidget(sourceSurface, 1);
+        panes = new QBoxLayout(QBoxLayout::TopToBottom);
+        panes->setSpacing(12);
+        panes->addWidget(sourceSurface, 1);
+        layout->addLayout(panes, 1);
         connect(qApp, &QApplication::focusChanged, sourceSurface,
                 [sourceSurface] { sourceSurface->update(); });
         auto *resultSurface = new GlassSurface;
@@ -3262,7 +3280,7 @@ class Window : public GlassWindow {
         stopButton->hide();
         bottom->addWidget(stopButton);
         resultLayout->addLayout(bottom);
-        layout->addWidget(resultSurface, 1);
+        panes->addWidget(resultSurface, 1);
         connect(stopButton, &QPushButton::clicked, this, [] { send({{"type", "cancel"}}); });
         connect(translateButton, &QPushButton::clicked, this, [this] { translate(); });
         setupTypingConveniences();
@@ -3513,6 +3531,12 @@ class Window : public GlassWindow {
         config["appearance"] = "dark";
         Design::configure(config);
         save(this, "translator-opaque-dark");
+        // A wide window places the panes side by side.
+        resize(1000, 600);
+        panes->setDirection(QBoxLayout::LeftToRight);
+        save(this, "translator-wide-dark");
+        resize(564, 720);
+        panes->setDirection(QBoxLayout::TopToBottom);
         config["reduce_transparency"] = false;
         config["appearance"] = "light";
         Design::configure(config);

@@ -130,6 +130,15 @@ QList<LanguageEntry> buildCatalog() {
     QSet<QString> seen;
     const auto locales =
         QLocale::matchingLocales(QLocale::AnyLanguage, QLocale::AnyScript, QLocale::AnyTerritory);
+    // CLDR names some default locales with their region ("American English", "español de
+    // España"); the shortest name among a language's locales is its plain name.
+    QHash<QLocale::Language, QString> plainNames;
+    for (const auto &locale : locales) {
+        const auto name = locale.nativeLanguageName();
+        auto &plain = plainNames[locale.language()];
+        if (!name.isEmpty() && (plain.isEmpty() || name.size() < plain.size()))
+            plain = name;
+    }
     for (const auto &locale : locales) {
         const auto language = locale.language();
         if (language == QLocale::C || language == QLocale::AnyLanguage)
@@ -142,7 +151,7 @@ QList<LanguageEntry> buildCatalog() {
         LanguageEntry entry;
         entry.code = code;
         entry.english = QLocale::languageToString(language);
-        entry.native = capitalized(own.nativeLanguageName(), own);
+        entry.native = capitalized(plainNames.value(language), own);
         if (entry.native.isEmpty())
             entry.native = entry.english;
         for (auto type : {QLocale::ISO639Part2B, QLocale::ISO639Part2T, QLocale::ISO639Part3}) {
@@ -518,6 +527,9 @@ class LanguageList : public QFrame {
             }
         }
         place();
+        // Lay out the new size first, so scrolling to the selection uses the real viewport.
+        layout()->activate();
+        view->doItemsLayout();
         view->scrollToTop();
         if (select) {
             view->setCurrentIndex(select->index());
@@ -637,9 +649,9 @@ void LanguagePicker::openList(const QString &query, bool selectAll) {
     if (openPicker && openPicker != this)
         openPicker->closeList();
     openPicker = this;
-    list->populate(query);
     list->show();
     list->raise();
+    list->populate(query);
     if (selectAll)
         lineEdit()->selectAll();
 }
