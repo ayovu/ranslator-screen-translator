@@ -130,6 +130,12 @@ Wayland does not expose arbitrary applications' internal text or global mouse-re
 
 See [validation and platform limits](PORTABILITY.md). A successful container render is evidence of compatible bundled libraries, not proof that every compositor integration works.
 
+### Dictation
+
+Press the microphone in the translator's text field or the quick popup, or bind the **Dictate** shortcut (`ranslator --dictate`), and speak. A small pill shows the input level; a pause of about 1.5 s, **Stop**, or pressing the microphone again ends the recording, and Esc or × cancels it. The text is inserted at the cursor and translated (turn off **Translate after dictation** to only insert it).
+
+Speech stays on your computer. Ranslator uses an engine you already have: Voxtype (`voxtype transcribe`, with the engine and model configured in Voxtype), whisper.cpp's `whisper-cli` with a ggml model (found in `~/.local/share/voxtype/models`, `~/.local/share/whisper.cpp` and similar folders, or chosen in Settings), or a custom command such as `my-stt --input {wav} --language {language}` that prints the text. The command is run as an argument list, never through a shell. Choose them in **Settings → Modes → Dictate**; **Check engines** lists what was found. The microphone is recorded with PipeWire's `pw-record` (or `parecord`/`arecord`); inside Flatpak the recorder and engine run on the host. Builds configured with `-DRANSLATOR_QT_MULTIMEDIA=ON` record through Qt Multimedia instead. See the [design notes](design/dictation.md).
+
 ## Appearance
 
 Linux and macOS share the rounded glass surfaces, capsule buttons, quiet toolbar icons, thin edges, body-shaped shadows, compact type scale and animated segmented mode bar. The interface uses the system UI font, with embedded Inter and Noto fallbacks for CJK, Arabic, Hebrew, Devanagari, Bengali and Thai. CJK translation text selects regional font variants from the target language. Other scripts depend on available system fonts.

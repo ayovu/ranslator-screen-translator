@@ -14,6 +14,7 @@
 #include <QString>
 #include <functional>
 
+class QBoxLayout;
 class QLabel;
 class QScreen;
 class QWidget;
@@ -80,7 +81,10 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &options);
 } // namespace VisualSearch
 
 namespace Dictation {
+// Toggles recording: starts listening, or stops and transcribes.
 void start();
 bool receive(const QJsonObject &message);
 void addSettings(const Modes::SettingsPage &page, const QJsonObject &options);
+// Adds a microphone button to a header layout. It hides itself while the mode is disabled.
+void attachButton(QBoxLayout *layout, int index = -1);
 } // namespace Dictation
