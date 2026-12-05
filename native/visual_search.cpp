@@ -10,8 +10,10 @@
 #include "design.hpp"
 #include "desktop.hpp"
 #include "i18n.hpp"
+#include "search_panel.hpp"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
 #include <QDateTime>
@@ -43,25 +45,15 @@ std::function<QString(QWidget *, const QString &)> savePath = [](QWidget *parent
 };
 
 namespace {
-struct Engine {
-    QString id, name;
-};
-// Brand names are not translated.
-QList<Engine> engines() {
-    return {{"google", QStringLiteral("Google Lens")},
-            {"bing", QStringLiteral("Bing")},
-            {"yandex", QStringLiteral("Yandex")},
-            {"tineye", QStringLiteral("TinEye")}};
-}
-QString engineName(const QString &id) {
-    for (const auto &engine : engines())
-        if (engine.id == id)
-            return engine.name;
-    return engines().first().name;
-}
+using SearchPanel::engineName;
+using SearchPanel::engines;
 // Engines the browser uploads to itself: the overlay copies the image and opens the engine's
 // page, where the user pastes it (see PASTE_ENGINES in src/modes/visual_search.rs).
 bool pastesImage(const QString &id) { return id == "google" || id == "tineye"; }
+// Whether Search image shows the results in Ranslator's own window (search_panel.hpp).
+bool inWindow(const QJsonObject &options, const QString &id) {
+    return SearchPanel::shouldUse(SearchPanel::available(), options, id);
+}
 // Search engines do not need more detail than this; smaller uploads are faster and more private.
 constexpr int uploadLimit = 2048;
 
@@ -195,11 +187,16 @@ class Overlay final : public QWidget {
             .toAlignedRect()
             .intersected(image.rect());
     }
-    QString writeSelection() {
+    // The selection as it is searched: no larger than the upload limit.
+    QImage searchedImage() const {
         QImage picture = selectedImage();
         if (qMax(picture.width(), picture.height()) > uploadLimit)
             picture = picture.scaled(uploadLimit, uploadLimit, Qt::KeepAspectRatio,
                                      Qt::SmoothTransformation);
+        return picture;
+    }
+    QString writeSelection() {
+        const QImage picture = searchedImage();
         const auto &host = Modes::host();
         const QString directory =
             host.temporaryDirectory ? host.temporaryDirectory() : QDir::tempPath();
@@ -616,7 +613,11 @@ class Overlay final : public QWidget {
     void selectArea(QRectF area) { select(area); }
     void updateSearchTip() {
         searchButton->setToolTip(
-            pastesImage(engine)
+            inWindow(options, engine)
+                ? UiText::tr("Search the selected area with %1 and show the results in "
+                             "Ranslator")
+                      .arg(engineName(engine))
+            : pastesImage(engine)
                 ? UiText::tr("Copy the selected area and open %1 to paste it with Ctrl+V")
                       .arg(engineName(engine))
                 : UiText::tr("Upload the selected area to %1 and open the results in your "
@@ -626,6 +627,16 @@ class Overlay final : public QWidget {
     void searchImage() {
         if (!selected || busy)
             return;
+        if (inWindow(options, engine)) {
+            // The results window searches; this overlay is done.
+            const QImage picture = searchedImage();
+            const QRect area(mapToGlobal(selection.topLeft().toPoint()), selection.size().toSize());
+            const QPointer<QScreen> output = screen();
+            const QString chosen = engine;
+            close();
+            SearchPanel::search(picture, chosen, area, output);
+            return;
+        }
         const auto path = writeSelection();
         if (path.isEmpty())
             return;
@@ -683,7 +694,7 @@ class Overlay final : public QWidget {
             notify(UiText::tr("Image copied. Paste it on %1 with Ctrl+V.").arg(engineName(engine)));
     }
     void receive(const QJsonObject &message) {
-        if (message["id"].toInt() != requestId)
+        if (!requestId || message["id"].toInt() != requestId)
             return;
         const auto type = message["type"].toString();
         busy = false;
@@ -937,6 +948,9 @@ bool close() {
     return visible;
 }
 bool receive(const QJsonObject &message) {
+    // The results window's uploads carry ids of their own.
+    if (SearchPanel::receive(message))
+        return true;
     if (current)
         current->receive(message);
     return true;
@@ -949,12 +963,26 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &options) {
     engine->setCurrentIndex(qMax(0, engine->findData(options["engine"].toString("google"))));
     settingsEngine = engine;
     page.addField(UiText::tr("Image search"), engine);
+    // Only builds with Qt WebEngine can show results in a window of their own.
+    QCheckBox *inApp = nullptr;
+    if (SearchPanel::available()) {
+        inApp = new QCheckBox(UiText::tr("Show results in Ranslator"));
+        inApp->setObjectName("visualSearchInApp");
+        inApp->setChecked(options["results_in_app"].toBool(true));
+        inApp->setToolTip(UiText::tr("Search image shows the engine's results in a Ranslator "
+                                     "window; links on it open in your browser."));
+    }
     auto *privacy = page.help({});
     privacy->setObjectName("visualSearchPrivacy");
-    const auto explain = [engine, privacy] {
+    const auto explain = [engine, privacy, inApp] {
         const auto id = engine->currentData().toString();
         privacy->setText(
-            pastesImage(id)
+            inApp && inApp->isChecked()
+                ? UiText::tr("Search image sends the selected area to %1 and shows the results "
+                             "in a Ranslator window. Nothing is sent until you select an area "
+                             "and choose a search.")
+                      .arg(engineName(id))
+            : pastesImage(id)
                 ? UiText::tr("Search image copies the selected area and opens %1, where you "
                              "paste it with Ctrl+V. Your browser then uploads it; nothing is "
                              "sent before that.")
@@ -966,6 +994,35 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &options) {
     };
     explain();
     QObject::connect(engine, &QComboBox::currentIndexChanged, privacy, explain);
+    if (inApp) {
+        QObject::connect(inApp, &QCheckBox::toggled, privacy, explain);
+        auto *row = new QWidget;
+        row->setObjectName("visualSearchInAppRow");
+        auto *rowLayout = new QHBoxLayout(row);
+        rowLayout->setContentsMargins(0, 0, 0, 0);
+        rowLayout->setSpacing(12);
+        rowLayout->addWidget(inApp);
+        rowLayout->addStretch();
+        // The window's own cookies (a consent choice), cache and history; the browser's are
+        // not touched.
+        auto *clear = new GlassButton(UiText::tr("Clear search data"));
+        clear->setObjectName("visualSearchClearData");
+        clear->setToolTip(UiText::tr("Delete the cookies, cache and history of the results "
+                                     "window. Your browser is not affected."));
+        clear->setFixedHeight(32);
+        rowLayout->addWidget(clear);
+        page.addWidget(row);
+        QObject::connect(clear, &QPushButton::clicked, clear, [clear] {
+            if (SearchPanel::clearData)
+                SearchPanel::clearData();
+            clear->setText(UiText::tr("Search data cleared"));
+            clear->setEnabled(false);
+            QTimer::singleShot(2000, clear, [clear] {
+                clear->setText(UiText::tr("Clear search data"));
+                clear->setEnabled(true);
+            });
+        });
+    }
     page.addWidget(privacy);
 
     auto *text = new GlassComboBox;
@@ -1002,10 +1059,13 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &options) {
         qMax(0, after->findData(options["action_after_select"].toString("ask"))));
     page.addField(UiText::tr("After selecting"), after);
 
-    page.collectors->append([engine, text, custom, after](QJsonObject &candidate) {
+    page.collectors->append([engine, text, custom, after, inApp](QJsonObject &candidate) {
         auto modes = candidate["modes"].toObject();
         auto mode = modes["visual_search"].toObject();
         mode["engine"] = engine->currentData().toString();
+        // Without WebEngine the saved choice stays as it is.
+        if (inApp)
+            mode["results_in_app"] = inApp->isChecked();
         mode["text_engine"] = text->currentData().toString();
         mode["custom_text_url"] = custom->text().trimmed();
         mode["action_after_select"] = after->currentData().toString();

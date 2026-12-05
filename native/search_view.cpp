@@ -1,0 +1,224 @@
+// The Search area results window's web view: Qt WebEngine (built with RANSLATOR_WEBENGINE).
+//
+// One persistent profile for the window, created on the first search: cookies (a consent
+// choice), cache and history live under <data>/ranslator/web and <cache>/ranslator/web, apart
+// from any browser. Its user agent reads as plain Chrome and it asks for pages in the interface
+// language. Nothing here is created at startup, so no web engine process runs until the user
+// searches.
+#include "i18n.hpp"
+#include "search_panel.hpp"
+
+#include <QDir>
+#include <QNetworkCookie>
+#include <QPointer>
+#include <QSet>
+#include <QStandardPaths>
+#include <QWebEngineCookieStore>
+#include <QWebEngineDownloadRequest>
+#include <QWebEngineHistory>
+#include <QWebEngineHttpRequest>
+#include <QWebEngineNewWindowRequest>
+#include <QWebEnginePage>
+#include <QWebEngineProfile>
+#include <QWebEngineScript>
+#include <QWebEngineSettings>
+#include <QWebEngineView>
+#include <QtWebEngineCore/qtwebenginecoreversion.h>
+#if QTWEBENGINECORE_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+#include <QWebEnginePermission>
+#endif
+
+namespace SearchPanel {
+namespace {
+QString storagePath() {
+    return QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation))
+        .filePath("ranslator/web");
+}
+QString cachePath() {
+    return QDir(QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation))
+        .filePath("ranslator/web");
+}
+
+QPointer<QWebEngineProfile> shared;
+// Cookie names and domains the profile holds, so a search can tell whether Google already has
+// the user's consent choice. Values are never kept.
+QSet<QPair<QString, QString>> &cookies() {
+    static QSet<QPair<QString, QString>> known;
+    return known;
+}
+
+QWebEngineProfile *profile() {
+    if (shared)
+        return shared;
+    auto *created = new QWebEngineProfile(QStringLiteral("ranslator-search"), qApp);
+    created->setPersistentStoragePath(storagePath());
+    created->setCachePath(cachePath());
+    created->setPersistentCookiesPolicy(QWebEngineProfile::ForcePersistentCookies);
+    created->setHttpCacheType(QWebEngineProfile::DiskHttpCache);
+    created->setHttpCacheMaximumSize(64 * 1024 * 1024);
+    created->setHttpUserAgent(browserUserAgent(created->httpUserAgent()));
+    created->setHttpAcceptLanguage(acceptLanguage(I18n::interfaceLanguage()));
+    created->setSpellCheckEnabled(false);
+#if QTWEBENGINECORE_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    // Pages here get no camera, location or notifications; nothing is remembered either.
+    created->setPersistentPermissionsPolicy(
+        QWebEngineProfile::PersistentPermissionsPolicy::AskEveryTime);
+#endif
+    auto *store = created->cookieStore();
+    QObject::connect(store, &QWebEngineCookieStore::cookieAdded, created,
+                     [](const QNetworkCookie &cookie) {
+                         cookies().insert({QString::fromLatin1(cookie.name()), cookie.domain()});
+                     });
+    QObject::connect(store, &QWebEngineCookieStore::cookieRemoved, created,
+                     [](const QNetworkCookie &cookie) {
+                         cookies().remove({QString::fromLatin1(cookie.name()), cookie.domain()});
+                     });
+    store->loadAllCookies();
+    shared = created;
+    return created;
+}
+
+class WebView;
+class Page final : public QWebEnginePage {
+    WebView *owner;
+
+  protected:
+    bool acceptNavigationRequest(const QUrl &url, NavigationType type, bool mainFrame) override;
+    QWebEnginePage *createWindow(WebWindowType) override { return nullptr; }
+
+  public:
+    Page(QWebEngineProfile *profile, QObject *parent, WebView *view)
+        : QWebEnginePage(profile, parent), owner(view) {}
+};
+
+class WebView final : public View {
+    QPointer<QWebEngineView> view;
+    QPointer<Page> page;
+
+  public:
+    explicit WebView(QWidget *parent) {
+        auto *engine = profile();
+        view = new QWebEngineView(parent);
+        view->setContextMenuPolicy(Qt::DefaultContextMenu);
+        page = new Page(engine, view, this);
+        auto *settings = page->settings();
+        settings->setAttribute(QWebEngineSettings::FullScreenSupportEnabled, false);
+        settings->setAttribute(QWebEngineSettings::ScreenCaptureEnabled, false);
+        settings->setAttribute(QWebEngineSettings::PluginsEnabled, false);
+        settings->setAttribute(QWebEngineSettings::PdfViewerEnabled, false);
+        settings->setAttribute(QWebEngineSettings::LocalContentCanAccessRemoteUrls, false);
+        settings->setAttribute(QWebEngineSettings::LocalContentCanAccessFileUrls, false);
+        settings->setAttribute(QWebEngineSettings::NavigateOnDropEnabled, false);
+        view->setPage(page);
+        QObject::connect(page, &QWebEnginePage::urlChanged, view, [this](const QUrl &url) {
+            if (urlChanged)
+                urlChanged(url);
+        });
+        QObject::connect(page, &QWebEnginePage::loadStarted, view, [this] {
+            if (loadStarted)
+                loadStarted();
+        });
+        QObject::connect(page, &QWebEnginePage::loadProgress, view, [this](int percent) {
+            if (loadProgress)
+                loadProgress(percent);
+        });
+        QObject::connect(page, &QWebEnginePage::loadFinished, view, [this](bool ok) {
+            if (loadFinished)
+                loadFinished(ok);
+        });
+        QObject::connect(page, &QWebEnginePage::newWindowRequested, view,
+                         [this](QWebEngineNewWindowRequest &request) {
+                             if (newWindowRequested)
+                                 newWindowRequested(request.requestedUrl());
+                         });
+        QObject::connect(page, &QWebEnginePage::renderProcessTerminated, view,
+                         [this](QWebEnginePage::RenderProcessTerminationStatus status, int) {
+                             if (status != QWebEnginePage::NormalTerminationStatus && crashed)
+                                 crashed();
+                         });
+#if QTWEBENGINECORE_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+        QObject::connect(page, &QWebEnginePage::permissionRequested, view,
+                         [](QWebEnginePermission permission) { permission.deny(); });
+#endif
+        QObject::connect(engine, &QWebEngineProfile::downloadRequested, view,
+                         [this](QWebEngineDownloadRequest *download) {
+                             if (download->page() != page)
+                                 return;
+                             const auto url = download->url();
+                             download->cancel();
+                             if (downloadRequested)
+                                 downloadRequested(url);
+                         });
+        QObject::connect(engine->cookieStore(), &QWebEngineCookieStore::cookieAdded, view,
+                         [this](const QNetworkCookie &cookie) {
+                             if (cookieAdded)
+                                 cookieAdded(QString::fromLatin1(cookie.name()), cookie.domain());
+                         });
+    }
+    ~WebView() override {
+        // The window is going away: nothing it set may run while the page is torn down. The
+        // page is the view's child and goes with it, ending its renderer.
+        navigationRequested = nullptr;
+        newWindowRequested = downloadRequested = urlChanged = nullptr;
+        loadStarted = crashed = nullptr;
+        loadProgress = nullptr;
+        loadFinished = nullptr;
+        cookieAdded = nullptr;
+        delete view.data();
+    }
+    bool navigation(const QUrl &url, bool mainFrame) {
+        return !navigationRequested || navigationRequested(url, mainFrame);
+    }
+    QWidget *widget() override { return view; }
+    void load(const QUrl &url) override { page->load(url); }
+    void post(const Request &request) override {
+        QWebEngineHttpRequest http(request.url, QWebEngineHttpRequest::Post);
+        http.setHeader("Content-Type", request.contentType);
+        http.setPostData(request.body);
+        page->load(http);
+    }
+    void run(const QString &script, std::function<void(const QVariant &)> done) override {
+        QPointer<Page> guard = page;
+        page->runJavaScript(script, QWebEngineScript::ApplicationWorld,
+                            [guard, done](const QVariant &result) {
+                                if (guard && done)
+                                    done(result);
+                            });
+    }
+    QUrl url() const override { return page ? page->url() : QUrl(); }
+    bool canGoBack() const override { return page && page->history()->canGoBack(); }
+    void back() override { page->triggerAction(QWebEnginePage::Back); }
+    void reload() override { page->triggerAction(QWebEnginePage::Reload); }
+    QStringList cookieDomains(const QString &name) const override {
+        QStringList domains;
+        for (const auto &[cookie, domain] : cookies())
+            if (cookie == name)
+                domains << domain;
+        return domains;
+    }
+};
+
+bool Page::acceptNavigationRequest(const QUrl &url, NavigationType, bool mainFrame) {
+    return owner->navigation(url, mainFrame);
+}
+
+void clearStoredData() {
+    if (shared) {
+        // In use this session: clear through the engine, which owns the files.
+        shared->cookieStore()->deleteAllCookies();
+        shared->clearHttpCache();
+        shared->clearAllVisitedLinks();
+        cookies().clear();
+        return;
+    }
+    // Not loaded: the files can simply go, without starting the web engine.
+    QDir(storagePath()).removeRecursively();
+    QDir(cachePath()).removeRecursively();
+}
+} // namespace
+
+std::function<View *(QWidget *)> createView = [](QWidget *parent) -> View * {
+    return new WebView(parent);
+};
+std::function<void()> clearData = clearStoredData;
+} // namespace SearchPanel

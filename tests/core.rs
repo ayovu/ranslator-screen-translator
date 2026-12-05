@@ -386,6 +386,53 @@ fn search_area_engine_choice_is_saved_as_the_image_search_setting() {
     restarted.validate().unwrap();
 }
 #[test]
+fn results_window_setting_and_size_are_saved_with_the_mode() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("config.json");
+    let mut config = Config::default();
+    // On by default; builds without Qt WebEngine ignore it.
+    assert!(config.modes.visual_search.results_in_app);
+    assert_eq!(config.modes.visual_search.results_size, [560, 820]);
+    // Settings → Modes → Image search → Show results in Ranslator.
+    config.modes.visual_search.results_in_app = false;
+    // The window reports its size when it closes.
+    config.apply_ui_state(&serde_json::json!({"modes": {"visual_search": {
+        "results_size": [640, 900]}}}));
+    config.save_to(&path).unwrap();
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["modes"]["visual_search"]["results_in_app"], false);
+    assert_eq!(
+        saved["modes"]["visual_search"]["results_size"],
+        serde_json::json!([640, 900])
+    );
+    let mut restarted = Config::load_from(&path).unwrap();
+    assert!(!restarted.modes.visual_search.results_in_app);
+    assert_eq!(restarted.modes.visual_search.results_size, [640, 900]);
+    // Implausible sizes are ignored, and the setting itself is not interface state.
+    for size in [
+        serde_json::json!([10, 900]),
+        serde_json::json!([640, 99999]),
+        serde_json::json!([640]),
+        serde_json::json!(["wide", "tall"]),
+        serde_json::json!(-1),
+    ] {
+        restarted.apply_ui_state(&serde_json::json!({"modes": {"visual_search": {
+            "results_size": size, "results_in_app": true}}}));
+    }
+    assert_eq!(restarted.modes.visual_search.results_size, [640, 900]);
+    assert!(!restarted.modes.visual_search.results_in_app);
+    // Settings saved before the window existed get the defaults.
+    std::fs::write(
+        &path,
+        r#"{"modes": {"visual_search": {"engine": "yandex"}}}"#,
+    )
+    .unwrap();
+    let older = Config::load_from(&path).unwrap();
+    assert_eq!(older.modes.visual_search.engine, "yandex");
+    assert!(older.modes.visual_search.results_in_app);
+    assert_eq!(older.modes.visual_search.results_size, [560, 820]);
+}
+#[test]
 fn remote_credentials_require_https_and_never_use_url_auth() {
     assert!(provider::validate_endpoint("https://example.com/v1").is_ok());
     assert!(provider::validate_endpoint("http://127.0.0.1:11434").is_ok());

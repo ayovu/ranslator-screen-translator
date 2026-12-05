@@ -567,7 +567,9 @@ static QString symbolName(const QString &glyph) {
                                                {"history", "clock.arrow.circlepath"},
                                                {"star", "star"},
                                                {"starred", "star.fill"},
-                                               {"trash", "trash"}};
+                                               {"trash", "trash"},
+                                               {"back", "chevron.backward"},
+                                               {"browser", "arrow.up.forward.square"}};
     return names.value(glyph);
 }
 static bool drawSymbol(QPainter &p, const QString &glyph, QRectF rect, QColor color) {
@@ -630,7 +632,9 @@ static bool drawDesktopSymbol(QPainter &p, const QString &glyph, QRectF rect, QC
         {"history", {"document-open-recent-symbolic", "document-open-recent"}},
         {"star", {"non-starred-symbolic", "non-starred"}},
         {"starred", {"starred-symbolic", "starred"}},
-        {"trash", {"user-trash-symbolic", "edit-delete"}}};
+        {"trash", {"user-trash-symbolic", "edit-delete"}},
+        {"back", {"go-previous-symbolic", "go-previous"}},
+        {"browser", {"external-link-symbolic", "web-browser-symbolic"}}};
     // Keep our language and appearance outlines: KDE can resolve even a "-symbolic"
     // request to a colored tile whose alpha mask loses its detail when tinted.
     for (const auto &name : names.value(glyph)) {
@@ -959,6 +963,25 @@ void drawGlyph(QPainter &p, const QString &name, QRectF rect, QColor color, bool
         p.drawPath(can);
         p.drawLine(QPointF(10.3, 10.5), QPointF(10.5, 16.5));
         p.drawLine(QPointF(13.7, 10.5), QPointF(13.5, 16.5));
+    } else if (name == "back") {
+        p.drawLine(QPointF(19, 12), QPointF(5, 12));
+        p.drawLine(QPointF(10.5, 6.5), QPointF(5, 12));
+        p.drawLine(QPointF(10.5, 17.5), QPointF(5, 12));
+    } else if (name == "browser") {
+        // Open elsewhere: a box with an arrow leaving through its corner.
+        QPainterPath box;
+        box.moveTo(11, 5);
+        box.lineTo(7.5, 5);
+        box.quadTo(5, 5, 5, 7.5);
+        box.lineTo(5, 16.5);
+        box.quadTo(5, 19, 7.5, 19);
+        box.lineTo(16.5, 19);
+        box.quadTo(19, 19, 19, 16.5);
+        box.lineTo(19, 13);
+        p.drawPath(box);
+        p.drawLine(QPointF(11, 13), QPointF(19, 5));
+        p.drawLine(QPointF(14, 5), QPointF(19, 5));
+        p.drawLine(QPointF(19, 5), QPointF(19, 10));
     } else if (name == "mic") {
         p.drawRoundedRect(QRectF(9, 3, 6, 11), 3, 3);
         p.drawArc(QRectF(5.5, 6, 13, 11), 200 * 16, 140 * 16);
@@ -979,7 +1002,7 @@ QImage glyphSheet() {
         "restore",    "collapse", "settings", "spark",    "translate",   "language", "keyboard",
         "appearance", "power",    "pin",      "speak",    "stop",        "check",    "select-all",
         "window",     "search",   "zoom-in",  "zoom-out", "more",        "grip",     "history",
-        "star",       "starred",  "trash"};
+        "star",       "starred",  "trash",    "back",     "browser"};
     const QList<int> sizes{16, 20, 24, 48};
     const int cell = 60, label = 96, scale = 2;
     const int columns = sizes.size() * 2;

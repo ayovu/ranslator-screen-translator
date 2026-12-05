@@ -52,6 +52,10 @@ const UPLOAD_TIMEOUT: Duration = Duration::from_secs(30);
 /// written for browsers.
 const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) \
                           Chrome/131.0.0.0 Safari/537.36";
+/// The results window's default size (logical pixels) and the smallest and largest size it
+/// remembers.
+pub const RESULTS_SIZE: [u32; 2] = [560, 820];
+const RESULTS_SIZE_RANGE: std::ops::RangeInclusive<u64> = 320..=8192;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -65,6 +69,11 @@ pub struct Options {
     pub custom_text_url: String,
     /// What happens after an area is selected: one of [`ACTIONS`].
     pub action_after_select: String,
+    /// Search image shows the results in a Ranslator window (builds with Qt WebEngine only;
+    /// others ignore it and open the browser).
+    pub results_in_app: bool,
+    /// The results window's size, remembered when it closes (`ui_state`).
+    pub results_size: [u32; 2],
 }
 impl Default for Options {
     fn default() -> Self {
@@ -74,6 +83,8 @@ impl Default for Options {
             text_engine: "google".into(),
             custom_text_url: String::new(),
             action_after_select: "ask".into(),
+            results_in_app: true,
+            results_size: RESULTS_SIZE,
         }
     }
 }
@@ -97,14 +108,24 @@ impl Options {
         }
         Ok(())
     }
-    /// Applies the engine chosen on the Search area toolbar (`ui_state`). It is the same
-    /// setting as Settings → Modes → Image search; an unknown engine is ignored.
+    /// Applies the engine chosen on the Search area toolbar (`ui_state`), the same setting as
+    /// Settings → Modes → Image search, and the results window's size. Unknown engines and
+    /// implausible sizes are ignored.
     pub fn apply_ui_state(&mut self, state: &Value) {
         if let Some(engine) = state["engine"]
             .as_str()
             .filter(|engine| ENGINES.contains(engine))
         {
             self.engine = engine.into();
+        }
+        let size: Option<Vec<u64>> = state["results_size"]
+            .as_array()
+            .and_then(|size| size.iter().map(Value::as_u64).collect());
+        if let Some([width, height]) = size.as_deref()
+            && RESULTS_SIZE_RANGE.contains(width)
+            && RESULTS_SIZE_RANGE.contains(height)
+        {
+            self.results_size = [*width as u32, *height as u32];
         }
     }
 }

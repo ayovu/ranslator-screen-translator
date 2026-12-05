@@ -25,4 +25,8 @@ Result load(QTranslator &translator, const QString &language, const QStringList 
 // Call after application metadata is set, before creating any widgets.
 // The installed translator is owned by the application for its whole lifetime.
 Result install(QCoreApplication &application);
+
+// The locale of the installed catalog ("ru", "pt_BR"), or "en" for the source English. Web pages
+// the app shows ask for this language (Search area results).
+QString interfaceLanguage();
 } // namespace I18n

@@ -41,7 +41,7 @@ QString pointerScript(const QString &service, int id);
 // Call before creating the QApplication. A popup or overlay parented to the main window gets
 // its native window early (winId()); by default Qt then makes every child of the main window
 // native too, and on Wayland each of those draws as its own opaque rectangle over the
-// translucent window.
+// translucent window. Builds with Qt WebEngine also share OpenGL contexts, as it requires.
 void prepareApplication();
 
 // Turns `widget` (a top-level that has not been shown yet) into a layer-shell overlay surface

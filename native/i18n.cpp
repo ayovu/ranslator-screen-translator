@@ -13,6 +13,7 @@ static void initializeTranslations() { Q_INIT_RESOURCE(ranslator_translations); 
 #endif
 
 namespace {
+QString installedLanguage = QStringLiteral("en");
 QStringList languageNames(const QString &language, QString *warning) {
     const auto requested = language.trimmed();
     if (requested == "C" || requested == "POSIX")
@@ -103,6 +104,7 @@ I18n::Result I18n::install(QCoreApplication &application) {
         result.warning = warning + (result.warning.isEmpty() ? QString() : " " + result.warning);
     if (result.loaded) {
         application.installTranslator(translator);
+        installedLanguage = result.locale;
         // Dates, weekdays and numbers follow the interface language, not the system locale
         // ("Четверг", "3 100" in a Russian interface on an English system).
         QLocale::setDefault(QLocale(result.locale));
@@ -112,3 +114,5 @@ I18n::Result I18n::install(QCoreApplication &application) {
         qWarning().noquote() << result.warning;
     return result;
 }
+
+QString I18n::interfaceLanguage() { return installedLanguage; }

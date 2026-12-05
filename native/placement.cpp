@@ -261,7 +261,15 @@ void queryPointer(QObject *owner, PointerResult done, int timeoutMs) {
 #endif
 }
 
-void prepareApplication() { QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings); }
+void prepareApplication() {
+    QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
+#ifdef HAVE_WEBENGINE
+    // Qt WebEngine (the Search area results window) shares OpenGL contexts with the widgets that
+    // show it; this has to be set before the application exists. The web engine itself starts
+    // only with the first search.
+    QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
+#endif
+}
 
 bool useLayerShell(QWidget *widget) {
     // Only a top-level can become a layer surface: winId() on a child makes it a subsurface.
