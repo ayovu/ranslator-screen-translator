@@ -1851,13 +1851,16 @@ class UiTests : public QObject {
                  2);
         QCOMPARE(first->geometry(), view->rect().adjusted(16, 16, -16, -16));
         // Dropdown navigation takes priority over reader shortcuts.
-        auto *source = first->findChild<QComboBox *>("snapshotSourceLanguage");
+        auto *source =
+            qobject_cast<LanguagePicker *>(first->findChild<QComboBox *>("snapshotSourceLanguage"));
+        QVERIFY(source);
         source->showPopup();
-        QTRY_VERIFY(QApplication::activePopupWidget());
+        QTRY_VERIFY(source->isListVisible());
+        QCOMPARE(LanguagePicker::active(), source);
         QTest::keyClick(result, Qt::Key_Shift);
         QVERIFY(first->isReading());
-        QTest::keyClick(QApplication::activePopupWidget(), Qt::Key_Escape);
-        QTRY_VERIFY(!QApplication::activePopupWidget());
+        QTest::keyClick(source->lineEdit(), Qt::Key_Escape);
+        QTRY_VERIFY(!source->isListVisible());
         QVERIFY(first->isReading());
         result->setFocus();
         auto cursor = result->textCursor();
