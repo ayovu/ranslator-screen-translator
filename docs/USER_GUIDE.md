@@ -20,7 +20,7 @@ For source archives, contribution guidelines, and release preparation, see [CONT
 Developers and coding agents adapting the app to another platform should follow
 the [shared architecture and platform contribution guide](AGENT_GUIDE.md).
 
-Both bundles contain Tesseract, the English OCR model, Qt and required native libraries. They do not bundle an LLM: automatic mode discovers a running local Ollama instance and its first installed model. If none is available at startup, it uses the free online MyMemory service. The widget displays the provider. MyMemory has service quotas, a 500-byte request limit, and limited language-pair availability. Choose Ollama explicitly to ensure text stays local.
+Both bundles contain Tesseract, the English OCR model, Qt and required native libraries. They do not bundle an LLM: automatic mode discovers a running local Ollama instance and its first installed model. If none is available at startup, or a request to it fails, it sends the text to Google Translate online (no account), then to MyMemory. The widget displays the provider that produced each translation. Choose Ollama explicitly to ensure text stays local.
 
 ## Use
 
@@ -84,14 +84,19 @@ they do not copy environment variables or credentials.
 
 | Provider | Configuration |
 | --- | --- |
-| Automatic | Checks `127.0.0.1:11434` when the desktop app starts or settings change; uses your chosen installed Ollama model, otherwise the first available. The resolved provider stays fixed for that session. |
+| Automatic | Checks `127.0.0.1:11434` when the desktop app starts or settings change; uses your chosen installed Ollama model, otherwise the first available. Without Ollama, or when a request fails, it tries Google Translate, then MyMemory, and the widget names the provider that answered. Text then leaves your device. |
 | Ollama | Base URL defaults to `http://127.0.0.1:11434`; **Refresh** lists models from the configured runtime. Choose a model or type its name. Localhost keeps requests on your device. |
+| Google Translate | No account or key. Text is sent to `translate.googleapis.com` (the endpoint Crow Translate and Translate Shell use) in parts of up to 4500 characters; Google detects the source language. Heavy use can be rate-limited for a while (HTTP 429). |
+| DeepL | API key from your DeepL account, or the `RANSLATOR_API_KEY` variable. Keys ending in `:fx` use DeepL API Free (`api-free.deepl.com`), others DeepL API Pro (`api.deepl.com`); a Base URL overrides this for a proxy. Optional formality (more or less formal) applies where DeepL supports it. |
 | Compatible LLM API | Base URL ending in the API prefix, e.g. `https://your-server/v1`; model and API key. Uses `/chat/completions`. Also supports compatible local servers on localhost. |
 | LibreTranslate | Base URL, optional key; uses `/translate`. |
-| MyMemory | No account required; selected text is sent to `api.mymemory.translated.net`. |
+| Lingva | Instance URL, default `https://lingva.ml`. Lingva forwards text to Google. Public instances are often down or behind bot checks; use one you host or trust. |
+| MyMemory | No account required; text is sent to `api.mymemory.translated.net` in pieces of up to 500 bytes, at most about 6000 bytes per selection. The anonymous daily quota is small; an optional email address (sent with each request as MyMemory's `de` parameter) raises it. MyMemory needs a source language: short text is matched against your preferred, fallback and OCR languages. |
 | Local command | Executable and JSON argument array. Input text arrives on stdin; UTF-8 stdout is the translation. No shell interpolation. |
 
 For a CLI adapter, arguments can contain `{source}` and `{target}`. The same values are supplied as `RANSLATOR_SOURCE` and `RANSLATOR_TARGET`. Wrap runtimes that require a prompt in a small script; logs belong on stderr. The app itself never inserts selected text into command arguments or a shell command.
+
+An explicitly chosen provider never falls back to another service; its errors suggest alternatives such as Automatic. Online services retry once after a dropped connection or a temporary server error, and stop between parts of long text when you cancel. Identical requests to machine-translation services (not LLMs) are answered from a small in-memory list of recent results, so repeated selections do not use quota again. Text without letters, such as numbers, is shown unchanged without a request.
 
 Built-in LLM providers and CLI presets share instructions to translate every sentence faithfully, preserve uncertainty, negation and numbers, and copy code expressions verbatim. Reported refusals, output limits and provider failures produce actionable errors; authentication, quota and timeout errors are distinguished. These checks use response metadata and cannot establish semantic accuracy or reliably detect a refusal written as ordinary prose. Compare an unexpected result with the source and retry or change models.
 
@@ -201,7 +206,7 @@ Settings live in `$XDG_CONFIG_HOME/ranslator/config.json` (normally `~/.config/r
 
 Rust modules in `src/` own configuration, routing, provider requests, subprocess limits, OCR parsing and state machines. `src/platform/linux.rs` owns Wayland selection and KWin modifier protocols. `native/` contains Qt widgets, the screenshot/global-shortcut portal bridge, and KDE registration. UTF-8 JSON messages cross a narrow C ABI; Rust runs blocking work away from the GUI thread. OCR and translation have separate single-worker queues, each cancelling stale work. Selected-area OCR takes priority over pending full-screen recognition. CLI cancellation terminates its process group. HTTP cancellation suppresses stale results immediately; an in-flight request may take until its timeout to finish.
 
-Add providers in `src/provider.rs`, platform adapters under `src/platform/`, and behavioural tests in `tests/`. Keep desktop capability checks separate from translation logic. `AGENTS.md` is preserved as originally supplied.
+Add providers in `src/provider.rs` and `src/provider/` (see the [provider design notes](design/providers.md)), platform adapters under `src/platform/`, and behavioural tests in `tests/`. Keep desktop capability checks separate from translation logic. `AGENTS.md` is preserved as originally supplied.
 
 ## Upstream references and licenses
 
@@ -215,6 +220,8 @@ Add providers in `src/provider.rs`, platform adapters under `src/platform/`, and
 - [Antigravity headless mode](https://www.antigravity.google/docs/cli/headless/)
 - [Ollama chat API](https://docs.ollama.com/api/chat)
 - [MyMemory API](https://mymemory.translated.net/doc/spec.php)
+- [DeepL API](https://developers.deepl.com/docs/api-reference/translate)
+- [Lingva Translate](https://github.com/thedaviddelta/lingva-translate)
 - [Tesseract fast models](https://github.com/tesseract-ocr/tessdata_fast)
 - [macOS liquid-glass-rs](https://github.com/Stapxs/liquid-glass-rs)
 
