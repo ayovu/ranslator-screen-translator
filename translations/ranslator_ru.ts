@@ -1728,17 +1728,17 @@
     <message>
         <location line="+13"/>
         <source>The microphone recorder %1 could not start.</source>
-        <translation>Не удалось запустить запись с микрофона (%1).</translation>
+        <translation type="vanished">Не удалось запустить запись с микрофона (%1).</translation>
     </message>
     <message>
         <location line="+643"/>
         <source>The microphone recorder stopped (exit code %1).</source>
-        <translation>Запись с микрофона остановлена (код выхода %1).</translation>
+        <translation type="vanished">Запись с микрофона остановлена (код выхода %1).</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>The microphone recorder stopped: %1</source>
-        <translation>Запись с микрофона остановлена: %1</translation>
+        <translation type="vanished">Запись с микрофона остановлена: %1</translation>
     </message>
     <message>
         <location line="-519"/>
@@ -1948,7 +1948,7 @@
     <message>
         <location line="+18"/>
         <source>auto, or a language code such as en, de or ja</source>
-        <translation>auto или код языка, например en, de или ja</translation>
+        <translation type="vanished">auto или код языка, например en, de или ja</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -2054,22 +2054,22 @@
     <message>
         <location line="+41"/>
         <source>Capture the screen and paint translations over every block of text, like Google Lens. Languages are detected per block.</source>
-        <translation>Делает снимок экрана и показывает перевод поверх каждого блока текста, как Google Lens. Язык определяется для каждого блока.</translation>
+        <translation type="vanished">Делает снимок экрана и показывает перевод поверх каждого блока текста, как Google Lens. Язык определяется для каждого блока.</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Select an area and search it with an image search engine in your browser, like Circle to Search.</source>
-        <translation>Выделите область и найдите её через поиск по картинкам в браузере, как в Circle to Search.</translation>
+        <translation type="vanished">Выделите область и найдите её через поиск по картинкам в браузере, как в Circle to Search.</translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Speak instead of typing in the translator, using a local speech-to-text engine.</source>
-        <translation>Говорите вместо набора текста в переводчике — речь распознаётся локально.</translation>
+        <translation type="vanished">Говорите вместо набора текста в переводчике — речь распознаётся локально.</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Enable %1</source>
-        <translation>Включить «%1»</translation>
+        <translation type="vanished">Включить «%1»</translation>
     </message>
     <message>
         <location filename="../native/reader.hpp" line="+64"/>
@@ -4311,6 +4311,70 @@ Try again, or choose another method in Settings → Screen text.</source>
         <location line="+3"/>
         <source>After selecting</source>
         <translation>После выделения</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Повторить</translation>
+    </message>
+    <message>
+        <source>Open dictation settings</source>
+        <translation>Открыть настройки диктовки</translation>
+    </message>
+    <message>
+        <source>Exit code %1</source>
+        <translation>Код выхода %1</translation>
+    </message>
+    <message>
+        <source>The microphone stopped unexpectedly. Check your sound settings, then try again.</source>
+        <translation>Микрофон неожиданно перестал записывать. Проверьте настройки звука и попробуйте ещё раз.</translation>
+    </message>
+    <message>
+        <source>No speech was recognized. Speak closer to the microphone and try again.</source>
+        <translation>Речь не распознана. Говорите ближе к микрофону и попробуйте ещё раз.</translation>
+    </message>
+    <message>
+        <source>No whisper.cpp model was found. Choose a model file in settings.</source>
+        <translation>Модель whisper.cpp не найдена. Выберите файл модели в настройках.</translation>
+    </message>
+    <message>
+        <source>Speech to text is not set up yet. Open settings to choose an engine, or install Voxtype or whisper.cpp.</source>
+        <translation>Распознавание речи ещё не настроено. Выберите движок в настройках или установите Voxtype или whisper.cpp.</translation>
+    </message>
+    <message>
+        <source>The speech-to-text engine could not transcribe the recording. Try again, or choose another engine in settings.</source>
+        <translation>Движку распознавания речи не удалось расшифровать запись. Попробуйте ещё раз или выберите другой движок в настройках.</translation>
+    </message>
+    <message>
+        <source>Dictation could not finish. Try again, or check the speech-to-text settings.</source>
+        <translation>Не удалось завершить диктовку. Попробуйте ещё раз или проверьте настройки распознавания речи.</translation>
+    </message>
+    <message>
+        <source>Translates all the text on your screen at once and shows each translation over the original. The language of each block is detected on its own.</source>
+        <translation>Переводит весь текст на экране сразу и показывает каждый перевод поверх оригинала. Язык каждого блока определяется отдельно.</translation>
+    </message>
+    <message>
+        <source>Select part of the screen to look it up: search the picture, or the text in it, in your web browser.</source>
+        <translation>Выделите часть экрана, чтобы найти её в браузере: по изображению или по тексту на нём.</translation>
+    </message>
+    <message>
+        <source>Speak instead of typing: your words appear in the translator. Speech is recognized on this computer.</source>
+        <translation>Говорите вместо того, чтобы печатать: слова появятся в переводчике. Речь распознаётся на этом компьютере.</translation>
+    </message>
+    <message>
+        <source>Turn this tool on or off</source>
+        <translation>Включить или выключить этот инструмент</translation>
+    </message>
+    <message>
+        <source>Typed</source>
+        <translation>Ввод</translation>
+    </message>
+    <message>
+        <source>Starred</source>
+        <translation>Избранное</translation>
+    </message>
+    <message>
+        <source>History &amp; privacy</source>
+        <translation>История и конфиденциальность</translation>
     </message>
 </context>
 </TS>
