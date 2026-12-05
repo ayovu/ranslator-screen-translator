@@ -4748,6 +4748,11 @@ class Window : public GlassWindow {
             box->setAttribute(Qt::WA_DeleteOnClose);
             box->setDefaultButton(QMessageBox::Save);
             box->setWindowModality(Qt::WindowModal);
+            // An ordinary opaque window, measured with the style sheet's font so the question
+            // is not cut off.
+            box->setAttribute(Qt::WA_TranslucentBackground, false);
+            box->ensurePolished();
+            box->adjustSize();
             connect(box, &QMessageBox::finished, dialog, [=, this] {
                 const auto choice = box->standardButton(box->clickedButton());
                 if (choice == QMessageBox::Discard) {

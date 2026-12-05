@@ -2034,6 +2034,14 @@ class UiTests : public QObject {
         typing = dialog->findChild<QCheckBox *>("translateAsYouType");
         typing->toggle();
         dialog->reject();
+        {
+            // The question is an opaque window in the theme's colours, not see-through black.
+            auto *box = dialog->findChild<QMessageBox *>("unsavedSettings");
+            QVERIFY(box && !box->testAttribute(Qt::WA_TranslucentBackground));
+            const QColor corner = box->grab().toImage().pixelColor(3, 3);
+            QCOMPARE(corner.alpha(), 255);
+            QCOMPARE(corner.lightness() > 128, !Design::theme().dark);
+        }
         answer(QMessageBox::Cancel);
         QVERIFY(dialog && dialog->isVisible());
         const auto start = messages.size();

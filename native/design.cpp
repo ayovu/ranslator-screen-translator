@@ -237,6 +237,7 @@ void configure(const QJsonObject &config) {
     QString sheet = QString(R"(
       QWidget { color: %1; background: transparent; font-size: 14px; selection-color: white; }
       QLabel { background: transparent; border: none; }
+      QMessageBox { background: %5; }
       QLabel#heading { font-size: 26px; font-weight: 600; letter-spacing: -0.7px; }
       QLabel#sectionHeading { font-size: 16px; font-weight: 600; letter-spacing: -0.2px; padding-top: 14px; }
       QLabel#brand { font-size: 17px; font-weight: 600; letter-spacing: -0.4px; }
