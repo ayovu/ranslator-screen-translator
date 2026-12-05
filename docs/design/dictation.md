@@ -57,8 +57,12 @@ The WAV lives in the session's temporary directory and is deleted after transcri
   `~/.local/share/whisper.cpp`, `~/.cache/whisper.cpp`, `~/.cache/whisper`,
   `/usr/share/whisper.cpp/models` (preference: large-v3-turbo, small, base, medium, large,
   tiny; multilingual before `.en`).
+- voxtype and whisper-cpp receive only the primary language subtag (`pt-BR` → `pt`,
+  `zh-Hans` → `zh`): both know bare codes only and treat a region or script as an unknown
+  language.
 - **custom**: an argv array with `{wav}` and `{language}` placeholders, never a shell string.
-  Settings edits it as one line split with quote-aware rules and stores the array.
+  Settings edits it as one line split with quote-aware rules and stores the array. `{language}`
+  is the code exactly as configured.
 - **auto**: voxtype → whisper-cpp with a model → custom (if set).
 
 Every command runs through `host::run` (desktop search path, Flatpak host spawning,

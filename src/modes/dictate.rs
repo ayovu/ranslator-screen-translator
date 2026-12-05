@@ -137,6 +137,12 @@ fn valid_language(value: &str) -> bool {
         })
 }
 
+/// The primary language subtag (`pt-BR` → `pt`, `zh-Hans` → `zh`). whisper.cpp and Voxtype know
+/// only bare codes and reject a region or script as an unknown language; `auto` is unchanged.
+pub fn primary_language(language: &str) -> &str {
+    language.split(['-', '_']).next().unwrap_or(language)
+}
+
 /// Replaces `{wav}` and `{language}` inside each argument. Arguments stay separate: a path
 /// with spaces or quotes is still one argument.
 pub fn substitute(template: &[String], wav: &str, language: &str) -> Vec<String> {
@@ -160,7 +166,10 @@ pub struct Invocation {
 pub fn voxtype_command(program: &str, wav: &str, language: &str) -> Vec<String> {
     let mut argv = vec![program.to_string(), "-q".to_string()];
     if language != "auto" {
-        argv.extend(["--language".to_string(), language.to_string()]);
+        argv.extend([
+            "--language".to_string(),
+            primary_language(language).to_string(),
+        ]);
     }
     argv.extend(["transcribe".to_string(), wav.to_string()]);
     argv
@@ -168,7 +177,15 @@ pub fn voxtype_command(program: &str, wav: &str, language: &str) -> Vec<String> 
 
 pub fn whisper_cpp_command(program: &str, model: &str, wav: &str, language: &str) -> Vec<String> {
     [
-        program, "-m", model, "-f", wav, "-nt", "-np", "-l", language,
+        program,
+        "-m",
+        model,
+        "-f",
+        wav,
+        "-nt",
+        "-np",
+        "-l",
+        primary_language(language),
     ]
     .iter()
     .map(|value| value.to_string())
@@ -729,6 +746,36 @@ mod tests {
         assert_eq!(
             plan(&options, &found(), "/w/d.wav").unwrap().argv,
             strings(&["/opt/stt", "-i", "/w/d.wav", "-l", "de"])
+        );
+    }
+
+    #[test]
+    fn whisper_cpp_and_voxtype_receive_only_the_primary_language_subtag() {
+        assert_eq!(primary_language("pt-BR"), "pt");
+        assert_eq!(primary_language("zh_Hans"), "zh");
+        assert_eq!(primary_language("yue"), "yue");
+        assert_eq!(primary_language("auto"), "auto");
+        let mut options = Options {
+            language: "pt-BR".into(),
+            model_path: "/m/ggml-small.bin".into(),
+            ..Options::default()
+        };
+        options.validate().unwrap();
+        let argv = plan(&options, &found(), "/w/d.wav").unwrap().argv;
+        assert_eq!(
+            argv[argv.len() - 4..],
+            strings(&["--language", "pt", "transcribe", "/w/d.wav"])
+        );
+        options.engine = Engine::WhisperCpp;
+        options.language = "zh-Hans".into();
+        let argv = plan(&options, &found(), "/w/d.wav").unwrap().argv;
+        assert_eq!(argv[argv.len() - 2..], strings(&["-l", "zh"]));
+        // A custom command receives the code as configured.
+        options.engine = Engine::Custom;
+        options.custom_command = strings(&["/opt/stt", "{wav}", "{language}"]);
+        assert_eq!(
+            plan(&options, &found(), "/w/d.wav").unwrap().argv,
+            strings(&["/opt/stt", "/w/d.wav", "zh-Hans"])
         );
     }
 
