@@ -2826,6 +2826,21 @@ class Window : public GlassWindow {
         theme->addItem(UiText::tr("Dark"), "dark");
         theme->setCurrentIndex(theme->findData(config["appearance"].toString("system")));
         appearance->addRow(UiText::tr("Color scheme"), theme);
+        auto *interfaceLanguage = new GlassComboBox;
+        interfaceLanguage->setObjectName("interfaceLanguage");
+        // Language names stay in their own language so people can find theirs.
+        interfaceLanguage->addItem(UiText::tr("Follow system"), "system");
+        interfaceLanguage->addItem(QStringLiteral("English"), "en");
+        interfaceLanguage->addItem(QStringLiteral("Русский"), "ru");
+        const auto currentInterface = config["ui_language"].toString("system");
+        interfaceLanguage->setCurrentIndex(
+            std::max(0, interfaceLanguage->findData(currentInterface)));
+        appearance->addRow(UiText::tr("Interface language"), interfaceLanguage);
+        auto *interfaceHelp = label(UiText::tr("Restart Ranslator to apply a new interface "
+                                               "language. Translation languages are separate."),
+                                    "muted");
+        interfaceHelp->setWordWrap(true);
+        appearance->addRow(interfaceHelp);
         auto *opaque = new QCheckBox(UiText::tr("Reduce transparency"));
         opaque->setChecked(config["reduce_transparency"].toBool());
         auto *motion = new QCheckBox(UiText::tr("Reduce motion"));
@@ -2900,6 +2915,7 @@ class Window : public GlassWindow {
             auto candidate = config;
             for (const auto &collect : *modeCollectors)
                 collect(candidate);
+            candidate["ui_language"] = interfaceLanguage->currentData().toString();
             candidate["preferred_language"] = languageValue(preferred);
             candidate["popup_mode"] = popupMode->isChecked();
             candidate["fallback_language"] = languageValue(fallback);
@@ -3639,6 +3655,11 @@ extern "C" int ranslator_ui_run(const char *settings, Callback cb, bool backgrou
     app->setOrganizationName("Ranslator");
     app->setDesktopFileName("io.github.ranslator.Ranslator");
     app->setQuitOnLastWindowClosed(false);
+    // Settings → Appearance → Interface language; the environment variable still wins.
+    const auto uiLanguage =
+        QJsonDocument::fromJson(settings).object()["ui_language"].toString("system");
+    if (qEnvironmentVariableIsEmpty("RANSLATOR_UI_LANGUAGE") && uiLanguage != "system")
+        qputenv("RANSLATOR_UI_LANGUAGE", uiLanguage.toUtf8());
     I18n::install(*app);
     bool smoke = QString::fromUtf8(smokePath).size() > 0;
     QLockFile lock(QStandardPaths::writableLocation(QStandardPaths::TempLocation) + "/ranslator-" +

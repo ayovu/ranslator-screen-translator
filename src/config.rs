@@ -87,6 +87,8 @@ pub struct Config {
     pub tessdata_dir: String,
     pub capture_mode: String,
     pub appearance: String,
+    /// Interface language: `system`, or a locale code such as `ru`. Applied at startup.
+    pub ui_language: String,
     pub reduce_transparency: bool,
     pub reduce_motion: bool,
 }
@@ -142,6 +144,7 @@ impl Default for Config {
             tessdata_dir: String::new(),
             capture_mode: "auto".into(),
             appearance: "system".into(),
+            ui_language: "system".into(),
             reduce_transparency: false,
             reduce_motion: false,
         }
@@ -241,6 +244,16 @@ impl Config {
             .contains(&self.cli_runtime.as_str())
         {
             bail!("Choose a supported CLI runtime or Custom command.");
+        }
+        if self.ui_language != "system"
+            && (self.ui_language.is_empty()
+                || self.ui_language.len() > 16
+                || !self
+                    .ui_language
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+        {
+            bail!("Choose System or an installed interface language.");
         }
         if !["system", "light", "dark"].contains(&self.appearance.as_str()) {
             bail!("Choose System, Light, or Dark appearance.");
