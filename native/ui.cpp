@@ -2929,12 +2929,21 @@ class Window : public GlassWindow {
             text->addWidget(detail);
             row->addLayout(text, 1);
             const auto keys = bindingDescription(entry.id.toUtf8().constData());
-            auto *keycap = label(keys.isEmpty() ? UiText::tr("Not set") : keys, "keycap");
-            keycap->setProperty("unset", keys.isEmpty());
-            if (keys.isEmpty())
-                keycap->setToolTip(UiText::tr(
+            if (keys.isEmpty()) {
+                // No shortcut yet: one click leads to the place where it is set.
+                auto *set = button(UiText::tr("Set shortcut…"), "welcomeSetShortcut");
+                set->setToolTip(UiText::tr(
                     "Choose a shortcut in Settings → Shortcuts, or start it from the tray menu."));
-            row->addWidget(keycap, 0, Qt::AlignVCenter);
+                connect(set, &QPushButton::clicked, this, [this, card] {
+                    card->accept();
+                    openSettings();
+                    if (settings)
+                        namedPreviewPage(settings, UiText::tr("Shortcuts"));
+                });
+                row->addWidget(set, 0, Qt::AlignVCenter);
+            } else {
+                row->addWidget(label(keys, "keycap"), 0, Qt::AlignVCenter);
+            }
             rows->addLayout(row);
         }
         layout->addWidget(list);

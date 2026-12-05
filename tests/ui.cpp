@@ -1893,8 +1893,10 @@ class UiTests : public QObject {
         for (auto *keycap : card->findChildren<QLabel *>("keycap"))
             keys.append(keycap->text());
         QVERIFY(keys.contains(shortcutLabel("Ctrl+Alt+O")));
-        QVERIFY(keys.contains("Not set")); // Dictate has no default shortcut.
-        QCOMPARE(keys.size(), 5);
+        // Rows without a shortcut (Dictate has no default) offer to set one instead.
+        const auto unset = card->findChildren<QPushButton *>("welcomeSetShortcut");
+        QVERIFY(!unset.isEmpty());
+        QCOMPARE(keys.size() + unset.size(), 5);
         auto *privacy = card->findChild<QLabel *>("welcomePrivacy");
         QVERIFY(privacy && privacy->text().contains("MyMemory"));
         const auto start = messages.size();
@@ -1914,6 +1916,16 @@ class UiTests : public QObject {
         auto *pages = other.findChild<QStackedWidget *>("settingsPages");
         QVERIFY(pages);
         QCOMPARE(pages->currentIndex(), 1);
+        // "Set shortcut…" opens Settings on the Shortcuts page.
+        config["welcome_shown"] = false;
+        Window third(config, true);
+        third.showWelcome();
+        third.findChild<QDialog *>("welcome")
+            ->findChild<QPushButton *>("welcomeSetShortcut")
+            ->click();
+        pages = third.findChild<QStackedWidget *>("settingsPages");
+        QVERIFY(pages);
+        QCOMPARE(pages->currentIndex(), 2);
     }
     void hand_picked_target_is_remembered_for_selections_and_offered_as_chips() {
         auto config = defaults();
