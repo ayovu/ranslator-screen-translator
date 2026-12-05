@@ -241,6 +241,8 @@ const char *const BackendMessages::sources[] = {
     QT_TRANSLATE_NOOP("Messages", "Your DeepL character quota for this billing period is used up. Wait for it to reset, upgrade the plan, or choose another provider in Settings → Translation."),
     //: src/provider/google.rs
     QT_TRANSLATE_NOOP("Messages", "Google Translate returned no translation. Retry, or choose another provider in Settings → Translation."),
+    //: src/provider/google.rs
+    QT_TRANSLATE_NOOP("Messages", "Google is temporarily limiting requests from your network (\"unusual traffic\"). Try again later, or choose another provider."),
     //: src/provider/http.rs
     QT_TRANSLATE_NOOP("Messages", "%1 returned an unexpected or oversized response. The service may be down or blocking automated requests. %2"),
     //: src/provider/libretranslate.rs

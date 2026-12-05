@@ -1275,7 +1275,13 @@
         <translation>Выделенная область слишком велика для загрузки. Выделите область поменьше.</translation>
     </message>
     <message>
-        <location line="+108"/>
+        <location line="+82"/>
+        <source>Google is temporarily limiting requests from your network (&quot;unusual traffic&quot;). Try again later, or choose another provider.</source>
+        <extracomment>src/provider/google.rs</extracomment>
+        <translation>Google временно ограничивает запросы из вашей сети («необычный трафик»). Повторите попытку позже или выберите другой сервис.</translation>
+    </message>
+    <message>
+        <location line="+28"/>
         <source>MyMemory translates at most 50000 characters per day. Select less text, or choose Google Translate or another provider in Settings → Translation.</source>
         <extracomment>src/provider/mymemory.rs</extracomment>
         <translation>MyMemory переводит не более 50000 символов в день. Выделите меньше текста или выберите Google Translate либо другой сервис в разделе «Настройки → Перевод».</translation>
@@ -1304,7 +1310,7 @@
         <translation type="vanished">TinEye не принимает загрузки из приложений; вставьте изображение на его странице.</translation>
     </message>
     <message>
-        <location line="-112"/>
+        <location line="-114"/>
         <source>Apple Vision could not read this image. To use the bundled engine instead, choose Tesseract in Settings → Text recognition.</source>
         <extracomment>src/ocr.rs</extracomment>
         <translation>Apple Vision не смог прочитать это изображение. Чтобы использовать встроенный движок, выберите Tesseract в разделе «Настройки → Распознавание текста».</translation>
@@ -1490,7 +1496,7 @@
         <translation>Этот сервис не предоставляет список моделей.</translation>
     </message>
     <message>
-        <location line="+22"/>
+        <location line="+24"/>
         <source>LibreTranslate refused the request: %1. Check the server URL and languages in Settings → Translation, or choose another provider.</source>
         <extracomment>src/provider/libretranslate.rs</extracomment>
         <translation>LibreTranslate отклонил запрос: %1. Проверьте адрес сервера и языки в разделе «Настройки → Перевод» или выберите другой сервис.</translation>
@@ -1514,7 +1520,7 @@
         <translation>Сервис перевода не вернул текст</translation>
     </message>
     <message>
-        <location line="-26"/>
+        <location line="-28"/>
         <source>Unsupported provider</source>
         <extracomment>src/provider.rs</extracomment>
         <translation>Неподдерживаемый сервис</translation>
@@ -1568,7 +1574,7 @@
         <translation>Google Translate не вернул перевод. Повторите или выберите другой сервис в разделе «Настройки → Перевод».</translation>
     </message>
     <message>
-        <location line="+2"/>
+        <location line="+4"/>
         <source>%1 returned an unexpected or oversized response. The service may be down or blocking automated requests. %2</source>
         <extracomment>src/provider/http.rs</extracomment>
         <translation>%1 вернул неожиданный или слишком большой ответ. Возможно, сервис недоступен или блокирует автоматические запросы. %2</translation>
@@ -2263,7 +2269,7 @@
     </message>
     <message>
         <location line="+5"/>
-        <location filename="../native/search_panel.cpp" line="+619"/>
+        <location filename="../native/search_panel.cpp" line="+622"/>
         <location filename="../native/visual_search.cpp" line="+38"/>
         <source>Close (Esc)</source>
         <translation>Закрыть (Esc)</translation>
@@ -2677,7 +2683,7 @@ They stay on this computer.</source>
         <translation type="vanished">Авто</translation>
     </message>
     <message>
-        <location filename="../native/search_panel.cpp" line="-272"/>
+        <location filename="../native/search_panel.cpp" line="-273"/>
         <source>Open %1 in your browser. Its results cannot move to another browser, so the image is copied for you to paste there with Ctrl+V.</source>
         <translation>Открыть %1 в браузере. Эти результаты нельзя перенести в браузер, поэтому изображение копируется: вставьте его там через Ctrl+V.</translation>
     </message>
@@ -2687,7 +2693,7 @@ They stay on this computer.</source>
         <translation>Открыть эти результаты в браузере</translation>
     </message>
     <message>
-        <location line="+93"/>
+        <location line="+94"/>
         <source>Choose your cookie settings for %1 below. The search continues afterwards.</source>
         <translation>Выберите ниже настройки cookie для %1. Затем поиск продолжится.</translation>
     </message>
@@ -4503,7 +4509,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Не удалось подготовить выделенную область. Выделите её ещё раз.</translation>
     </message>
     <message>
-        <location line="-49"/>
+        <location line="-50"/>
         <location filename="../native/visual_search.cpp" line="+20"/>
         <source>Could not open the browser. The results link was copied to the clipboard.</source>
         <translation>Не удалось открыть браузер. Ссылка на результаты скопирована в буфер обмена.</translation>
@@ -4520,7 +4526,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Найти картинку</translation>
     </message>
     <message>
-        <location filename="../native/search_panel.cpp" line="+248"/>
+        <location filename="../native/search_panel.cpp" line="+249"/>
         <location filename="../native/visual_search.cpp" line="+6"/>
         <source>Image search engine</source>
         <translation>Поисковая система</translation>

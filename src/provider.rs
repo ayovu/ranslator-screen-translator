@@ -652,7 +652,7 @@ fn fetch(
                 detected: None,
             }
         }
-        "google" => google::translate(config, &agent, text, explicit_source, target, cancel)?,
+        "google" => google::translate(config, text, explicit_source, target, cancel)?,
         "deepl" => deepl::translate(config, &agent, text, explicit_source, target, cancel)?,
         "lingva" => lingva::translate(config, &agent, text, explicit_source, target, cancel)?,
         "libretranslate" => {

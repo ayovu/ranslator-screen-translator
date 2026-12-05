@@ -17,12 +17,12 @@ use crate::{
     config::Config,
     language,
     process::Cancellation,
-    provider::{Translation, google, http},
+    provider::{Translation, google},
 };
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{collections::VecDeque, sync::Mutex, time::Duration};
+use std::{collections::VecDeque, sync::Mutex};
 
 /// Inputs longer than this are sentences, not dictionary words.
 pub const MAX_CHARS: usize = 40;
@@ -36,7 +36,6 @@ const MAX_DEFINITIONS_PER_POS: usize = 2;
 const MAX_DEFINITIONS: usize = 4;
 const TIMEOUT_SECONDS: u64 = 8;
 const CACHE_ENTRIES: usize = 64;
-const NAME: &str = "Google Translate";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -242,35 +241,28 @@ fn fetch(
     cancel: &Cancellation,
 ) -> Result<Option<Entry>> {
     crate::provider::validate_endpoint(endpoint)?;
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(TIMEOUT_SECONDS)))
-        .max_redirects(0)
-        .build()
-        .into();
+    // The dictionary is supplementary: while Google blocks this network, do not add to it.
+    if google::recently_blocked(endpoint) {
+        return Err(google::blocked());
+    }
     let sl = if source.is_empty() || source == "auto" {
         "auto".into()
     } else {
         google::code(source)
     };
     let tl = google::code(target);
-    let response = http::send(NAME, cancel, || {
-        agent
-            .post(endpoint)
-            .query("client", "gtx")
-            .query("sl", &sl)
-            .query("tl", &tl)
-            // English part-of-speech names are stable keys the interface translates.
-            .query("hl", "en")
-            .query("dt", "t")
-            .query("dt", "bd")
-            .query("dt", "md")
-            .query("dt", "ex")
-            .query("dt", "rm")
-            .query("ie", "UTF-8")
-            .query("oe", "UTF-8")
-            .send_form([("q", word)])
-    })?;
-    let value = http::read_json(NAME, response)?;
+    let query = [
+        ("sl", sl.as_str()),
+        ("tl", &tl),
+        // English part-of-speech names are stable keys the interface translates.
+        ("hl", "en"),
+        ("dt", "t"),
+        ("dt", "bd"),
+        ("dt", "md"),
+        ("dt", "ex"),
+        ("dt", "rm"),
+    ];
+    let value = google::request(endpoint, &query, word, TIMEOUT_SECONDS, cancel)?;
     Ok(parse(&value, word, source, target))
 }
 

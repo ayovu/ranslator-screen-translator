@@ -230,6 +230,14 @@ fn words_go_to_google_only_where_the_translation_already_went_unless_allowed() {
 
 /// Answers every connection with `body` and counts the requests; records the last request.
 fn serve(body: String) -> (String, Arc<Mutex<Vec<String>>>) {
+    serve_response(format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    ))
+}
+
+/// Like [`serve`], answering with the complete HTTP `response`.
+fn serve_response(response: String) -> (String, Arc<Mutex<Vec<String>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!(
         "http://{}/translate_a/single",
@@ -266,11 +274,7 @@ fn serve(body: String) -> (String, Arc<Mutex<Vec<String>>>) {
                 .lock()
                 .unwrap()
                 .push(String::from_utf8_lossy(&input).into_owned());
-            let _ = write!(
-                stream,
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
+            let _ = stream.write_all(response.as_bytes());
         }
     });
     (base, log)
@@ -336,6 +340,35 @@ fn unreachable_service_yields_no_entry_and_no_error() {
     );
     let cancel = Arc::new(AtomicBool::new(false));
     assert!(dictionary::lookup(&config, "house", "en", "de", &cancel).is_none());
+}
+
+#[test]
+fn google_block_yields_no_entry_and_pauses_further_lookups() {
+    let (base, log) = serve_response(
+        "HTTP/1.1 302 Found\r\nLocation: https://www.google.com/sorry/index?continue=x\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            .into(),
+    );
+    let mut config = Config {
+        provider: "google".into(),
+        ..Config::default()
+    };
+    config.service_endpoints.insert("google".into(), base);
+    let cancel = Arc::new(AtomicBool::new(false));
+    let translation = Translation {
+        text: "Haus".into(),
+        source: "en".into(),
+        target: "de".into(),
+        provider: "google".into(),
+    };
+    for word in ["house", "garden"] {
+        let request = dictionary::Request::new(&config, word, &translation, "req-1").unwrap();
+        assert!(request.run(&cancel).is_none());
+    }
+    assert_eq!(
+        log.lock().unwrap().len(),
+        1,
+        "a blocked network is left alone"
+    );
 }
 
 /// Contacts the real service with synthetic words: `cargo test --test dictionary -- --ignored`.

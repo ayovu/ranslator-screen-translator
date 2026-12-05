@@ -256,14 +256,24 @@ struct Request {
     body: Vec<u8>,
 }
 
-/// Serves one scripted response per connection, in order, and records the requests.
+/// Serves one scripted JSON response per connection, in order, and records the requests.
 fn serve(responses: Vec<(u16, String)>) -> (String, Arc<Mutex<Vec<Request>>>) {
+    serve_with_headers(
+        responses
+            .into_iter()
+            .map(|(status, body)| (status, "Content-Type: application/json\r\n".into(), body))
+            .collect(),
+    )
+}
+
+/// Like [`serve`], with each response's own header lines (each ending in CRLF).
+fn serve_with_headers(responses: Vec<(u16, String, String)>) -> (String, Arc<Mutex<Vec<Request>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let log = Arc::new(Mutex::new(Vec::new()));
     let recorded = log.clone();
     std::thread::spawn(move || {
-        for (status, response) in responses {
+        for (status, headers, response) in responses {
             let Ok((mut stream, _)) = listener.accept() else {
                 return;
             };
@@ -298,7 +308,7 @@ fn serve(responses: Vec<(u16, String)>) -> (String, Arc<Mutex<Vec<Request>>>) {
             });
             let _ = write!(
                 stream,
-                "HTTP/1.1 {status} Fixture\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
+                "HTTP/1.1 {status} Fixture\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{response}",
                 response.len()
             );
         }
@@ -414,6 +424,132 @@ fn google_rate_limit_is_reported_without_falling_back() {
         memory_log.lock().unwrap().is_empty(),
         "explicit provider must not fall back"
     );
+}
+
+/// Headers of Google's answer when it blocks a network: a redirect to its CAPTCHA page.
+const SORRY_REDIRECT: &str = "Location: https://www.google.com/sorry/index?continue=https://translate.googleapis.com/translate_a/single&q=token\r\nContent-Type: text/html; charset=UTF-8\r\n";
+const SORRY_PAGE: &str = "<html><body>Our systems have detected unusual traffic from your computer network.</body></html>";
+const BLOCK_MESSAGE: &str = "Google is temporarily limiting requests from your network (\"unusual traffic\"). Try again later, or choose another provider.";
+
+#[test]
+fn google_block_is_recognised_but_answers_quoting_the_phrase_are_not() {
+    let sorry = Some("https://www.google.com/sorry/index?continue=x");
+    assert!(google::is_block(302, sorry, "<HTML>302 Moved</HTML>"));
+    assert!(google::is_block(302, Some("/sorry/index?continue=x"), ""));
+    assert!(google::is_block(429, None, SORRY_PAGE));
+    assert!(google::is_block(200, None, SORRY_PAGE));
+    assert!(google::is_block(403, None, "<a href=\"/sorry/index\">"));
+    assert!(!google::is_block(
+        302,
+        Some("https://example.org/"),
+        SORRY_PAGE
+    ));
+    assert!(!google::is_block(302, None, ""));
+    assert!(!google::is_block(429, None, "{}"));
+    assert!(!google::is_block(
+        200,
+        None,
+        &google_reply("необычный трафик", "unusual traffic")
+    ));
+    assert!(!google::is_block(
+        503,
+        None,
+        "<html>Service Unavailable</html>"
+    ));
+}
+
+#[test]
+fn google_sorry_redirect_is_reported_as_a_block_without_retrying_or_falling_back() {
+    let (google, google_log) = serve_with_headers(vec![
+        (302, SORRY_REDIRECT.into(), "<HTML>302 Moved</HTML>".into()),
+        (
+            200,
+            "Content-Type: application/json\r\n".into(),
+            google_reply("Привет", "en"),
+        ),
+    ]);
+    let (memory, memory_log) = serve(vec![(200, "{}".into())]);
+    let config = with_services(&[("google", &google), ("mymemory", &memory)], "google");
+    let error = provider::translate(&config, "Hello there", None, None, &never())
+        .unwrap_err()
+        .to_string();
+    assert_eq!(error, BLOCK_MESSAGE);
+    assert_eq!(
+        google_log.lock().unwrap().len(),
+        1,
+        "a block is not retried"
+    );
+    // An explicitly chosen Google still tries on Retry, and works once the block is over.
+    let result = provider::translate(&config, "Hello", None, None, &never()).unwrap();
+    assert_eq!(result.text, "Привет");
+    assert_eq!(google_log.lock().unwrap().len(), 2);
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(memory_log.lock().unwrap().is_empty());
+}
+
+#[test]
+fn google_block_page_served_directly_is_recognised() {
+    let html = "Content-Type: text/html\r\n";
+    let (google, _) = serve_with_headers(vec![
+        (429, html.into(), SORRY_PAGE.into()),
+        (200, html.into(), SORRY_PAGE.into()),
+        (200, html.into(), "<html>Something else</html>".into()),
+    ]);
+    let config = with_services(&[("google", &google)], "google");
+    for text in ["First text", "Second text"] {
+        let error = provider::translate(&config, text, None, None, &never()).unwrap_err();
+        assert_eq!(error.to_string(), BLOCK_MESSAGE);
+    }
+    let error = provider::translate(&config, "Third text", None, None, &never())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("unexpected or oversized response"),
+        "{error}"
+    );
+}
+
+#[test]
+fn automatic_mode_moves_past_a_blocked_google_and_then_leaves_it_alone() {
+    let closed = TcpListener::bind("127.0.0.1:0").unwrap();
+    let dead = format!("http://{}", closed.local_addr().unwrap());
+    drop(closed);
+    let (google, google_log) = serve_with_headers(vec![
+        (302, SORRY_REDIRECT.into(), String::new()),
+        (
+            200,
+            "Content-Type: application/json\r\n".into(),
+            google_reply("x", "en"),
+        ),
+    ]);
+    let reply = |text: &str| {
+        (
+            200,
+            json!({"responseStatus":200,"responseData":{"translatedText":text}}).to_string(),
+        )
+    };
+    let (memory, memory_log) = serve(vec![reply("Привет всем"), reply("Доброе утро")]);
+    let config = with_services(
+        &[
+            ("ollama", &dead),
+            ("google", &google),
+            ("mymemory", &memory),
+        ],
+        "auto",
+    );
+    let result = provider::translate(&config, "Hello everyone", None, None, &never()).unwrap();
+    assert_eq!(
+        (result.provider.as_str(), result.text.as_str()),
+        ("mymemory", "Привет всем")
+    );
+    // While the block lasts, Automatic mode goes straight to the next engine.
+    let result = provider::translate(&config, "Good morning", None, None, &never()).unwrap();
+    assert_eq!(
+        (result.provider.as_str(), result.text.as_str()),
+        ("mymemory", "Доброе утро")
+    );
+    assert_eq!(google_log.lock().unwrap().len(), 1);
+    assert_eq!(memory_log.lock().unwrap().len(), 2);
 }
 
 #[test]

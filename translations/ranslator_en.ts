@@ -1461,7 +1461,13 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+22"/>
+        <location line="+20"/>
+        <source>Google is temporarily limiting requests from your network (&quot;unusual traffic&quot;). Try again later, or choose another provider.</source>
+        <extracomment>src/provider/google.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+4"/>
         <source>LibreTranslate refused the request: %1. Check the server URL and languages in Settings → Translation, or choose another provider.</source>
         <extracomment>src/provider/libretranslate.rs</extracomment>
         <translation type="unfinished"></translation>
@@ -1509,7 +1515,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-50"/>
+        <location line="-52"/>
         <source>Unsupported provider</source>
         <extracomment>src/provider.rs</extracomment>
         <translation type="unfinished"></translation>
@@ -1563,7 +1569,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+2"/>
+        <location line="+4"/>
         <source>%1 returned an unexpected or oversized response. The service may be down or blocking automated requests. %2</source>
         <extracomment>src/provider/http.rs</extracomment>
         <translation type="unfinished"></translation>
@@ -1839,7 +1845,7 @@
     </message>
     <message>
         <location line="+5"/>
-        <location filename="../native/search_panel.cpp" line="+619"/>
+        <location filename="../native/search_panel.cpp" line="+622"/>
         <location filename="../native/visual_search.cpp" line="+38"/>
         <source>Close (Esc)</source>
         <translation type="unfinished"></translation>
@@ -2164,7 +2170,7 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/search_panel.cpp" line="-272"/>
+        <location filename="../native/search_panel.cpp" line="-273"/>
         <source>Open %1 in your browser. Its results cannot move to another browser, so the image is copied for you to paste there with Ctrl+V.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2174,7 +2180,7 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+93"/>
+        <location line="+94"/>
         <source>Choose your cookie settings for %1 below. The search continues afterwards.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4336,7 +4342,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-49"/>
+        <location line="-50"/>
         <location filename="../native/visual_search.cpp" line="+20"/>
         <source>Could not open the browser. The results link was copied to the clipboard.</source>
         <translation type="unfinished"></translation>
@@ -4353,7 +4359,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/search_panel.cpp" line="+248"/>
+        <location filename="../native/search_panel.cpp" line="+249"/>
         <location filename="../native/visual_search.cpp" line="+6"/>
         <source>Image search engine</source>
         <translation type="unfinished"></translation>

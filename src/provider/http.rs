@@ -88,11 +88,14 @@ pub(crate) fn read_json(name: &str, mut response: Response) -> Result<Value> {
         .with_config()
         .limit(process::OUTPUT_LIMIT)
         .read_json()
-        .map_err(|_| {
-            anyhow::anyhow!(
-                "{name} returned an unexpected or oversized response. The service may be down or blocking automated requests. {SUGGESTION}"
-            )
-        })
+        .map_err(|_| unexpected(name))
+}
+
+/// A response that is not the service's JSON answer, or is too large to read.
+pub(crate) fn unexpected(name: &str) -> anyhow::Error {
+    anyhow::anyhow!(
+        "{name} returned an unexpected or oversized response. The service may be down or blocking automated requests. {SUGGESTION}"
+    )
 }
 
 /// Actionable message for a failed request to a translation service (not an LLM).
