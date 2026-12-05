@@ -19,6 +19,10 @@ struct Command {
     QProcessEnvironment environment;
 };
 Command spectacleCommand(const QString &mode, const QString &path);
+// Polls until `path` holds a complete, readable image or `timeoutMs` passes. Screenshot tools may
+// exit before their output file is flushed; `done(false)` means no usable image appeared.
+void waitForImage(QObject *owner, const QString &path, int timeoutMs,
+                  std::function<void(bool)> done);
 // Host processes cannot see a Flatpak's private /tmp. The app cache is shared with its host.
 QString temporaryDirectoryTemplate();
 bool x11Available();

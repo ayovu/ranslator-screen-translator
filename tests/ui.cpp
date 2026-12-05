@@ -1204,6 +1204,8 @@ class UiTests : public QObject {
         QVERIFY(!args.contains("--fullscreen"));
         QVERIFY(Capture::spectacleArguments("desktop", "a").contains("--fullscreen"));
         QVERIFY(Capture::spectacleArguments("region", "a").contains("--region"));
+        // A resident Spectacle must not take over the request and exit before the file exists.
+        QVERIFY(args.contains("--new-instance"));
         QCOMPARE(args.last(), "/tmp/snapshot.png");
         QCOMPARE(args[args.indexOf("--delay") + 1], "0");
         dialog->close();

@@ -1524,22 +1524,21 @@ class Window : public GlassWindow {
         }
     }
     void loadImage(const QString &path, QScreen *targetScreen = nullptr, bool imageMetadata = false,
-                   bool desktopImage = false) {
+                   bool desktopImage = false, const QString &purpose = "snapshot") {
         QImageReader reader(path);
         const QSize size = reader.size();
         if (!size.isValid() || qint64(size.width()) * size.height() > 120000000) {
-            receive({{"type", "error"},
-                     {"text", UiText::tr("Image is invalid or exceeds 120 megapixels.")}});
+            showCaptureError(UiText::tr("Image is invalid or exceeds 120 megapixels."));
             return;
         }
         auto img = reader.read();
         if (img.isNull()) {
-            receive({{"type", "error"}, {"text", UiText::tr("Could not open screenshot.")}});
+            showCaptureError(UiText::tr("Could not open screenshot."));
             return;
         }
         auto *screen = Capture::imageScreen(
             img, targetScreen ? targetScreen : Capture::fallbackScreen(), imageMetadata);
-        if (const auto purpose = std::exchange(capturePurpose, "snapshot"); purpose != "snapshot") {
+        if (purpose != "snapshot") {
             // Optional modes work on the monitor the shortcut was used on.
             QImage shot = img;
             if (desktopImage || (imageMetadata && img.text("screen").isEmpty())) {
@@ -1566,9 +1565,8 @@ class Window : public GlassWindow {
         if (desktopImage || (imageMetadata && img.text("screen").isEmpty()))
             crops = Capture::desktopCrops(img.size(), geometries);
         if (desktopImage && crops.isEmpty()) {
-            receive({{"type", "error"},
-                     {"text", UiText::tr("The screenshot does not match the monitor layout. Try "
-                                         "Current monitor or System picker.")}});
+            showCaptureError(UiText::tr("The screenshot does not match the monitor layout. Try "
+                                        "Current monitor or System picker."));
             return;
         }
         if (crops.isEmpty()) {
@@ -1579,8 +1577,10 @@ class Window : public GlassWindow {
         hide();
         const auto screenshotPath =
             shots.filePath(QUuid::createUuid().toString(QUuid::Id128) + ".png");
-        if (!QFile::copy(path, screenshotPath)) {
-            setStatus(UiText::tr("Could not prepare screenshot."));
+        if (!ensureShots() || !QFile::copy(path, screenshotPath)) {
+            showCaptureError(UiText::tr("Could not prepare the screenshot in %1. Check free space "
+                                        "and permissions.")
+                                 .arg(shots.path()));
             return;
         }
         snapshotSession = std::make_shared<SnapshotSession>();
@@ -1594,8 +1594,10 @@ class Window : public GlassWindow {
                         return;
                     const auto path =
                         shots.filePath(QUuid::createUuid().toString(QUuid::Id128) + ".png");
-                    if (!crop.save(path))
+                    if (!ensureShots() || !crop.save(path)) {
+                        (*holder)->showError(UiText::tr("Could not prepare this region"));
                         return;
+                    }
                     ocrTargets.insert(path, {{*holder, {}, offset}});
                     send({{"type", "ocr"}, {"path", path}});
                 },
@@ -1617,26 +1619,32 @@ class Window : public GlassWindow {
         }
         send({{"type", "ocr"}, {"path", screenshotPath}});
     }
-    void capturePortal(unsigned generation) {
+    void capturePortal(unsigned generation, const QString &previousFailure = {}) {
+        const auto mode = config["capture_mode"].toString("auto");
         portal.screenshot(
-            [this, generation](QString uri, QString error) {
+            [this, generation, mode, previousFailure](QString uri, QString error) {
                 if (generation != captureGeneration)
                     return;
                 if (!error.isEmpty()) {
-                    receive({{"type", "error"}, {"text", error}});
+                    captureFailed(previousFailure.isEmpty()
+                                      ? error
+                                      : UiText::tr("%1 The screenshot portal also failed: %2")
+                                            .arg(previousFailure, error));
                     return;
                 }
                 QUrl url(uri);
                 if (!url.isLocalFile()) {
-                    receive(
-                        {{"type", "error"},
-                         {"text", UiText::tr("Screenshot portal returned an unsupported URI.")}});
+                    captureFailed(UiText::tr("Screenshot portal returned an unsupported URI."));
                     return;
                 }
-                loadImage(url.toLocalFile(), captureScreen, true,
-                          config["capture_mode"].toString() == "desktop");
+                const auto path = url.toLocalFile();
+                loadCaptured(path, true, mode == "desktop");
+                // A non-interactive portal screenshot is written for this request only; do not
+                // leave copies of the screen in the user's folders.
+                if (mode != "picker" && mode != "region")
+                    QFile::remove(path);
             },
-            config["capture_mode"].toString("auto"));
+            mode);
     }
     // Translate selection reads what is already selected in the frontmost application.
     void readSelection() {
@@ -1666,9 +1674,67 @@ class Window : public GlassWindow {
                (ignoreClipboardUntil.isValid() && ignoreClipboardUntil.elapsed() < 1500);
     }
     // Who receives the next screenshot: Snapshot, or an optional mode (see modes.hpp).
-    QString capturePurpose = "snapshot";
+    QString capturePurpose = "snapshot", retryPurpose = "snapshot";
+    bool captureInFlight = false;
+    QElapsedTimer captureStarted, captureErrorShown;
+    // The tray app runs for days; tmpfiles.d may delete an idle directory under /tmp.
+    bool ensureShots() { return shots.isValid() && QDir().mkpath(shots.path()); }
+    // Every capture ends in loadCaptured(), captureFailed() or captureCancelled(), so a purpose
+    // never leaks into the next screenshot or into Open image.
+    void loadCaptured(const QString &path, bool imageMetadata, bool desktopImage) {
+        captureInFlight = false;
+        loadImage(path, captureScreen, imageMetadata, desktopImage,
+                  std::exchange(capturePurpose, "snapshot"));
+    }
+    void loadCapturedImage(const QImage &captured) {
+        if (captured.isNull()) {
+            captureCancelled();
+            return;
+        }
+        const auto path = shots.filePath(QUuid::createUuid().toString(QUuid::Id128) + ".png");
+        if (ensureShots() && captured.save(path))
+            loadCaptured(path, false, config["capture_mode"].toString() == "desktop");
+        else
+            captureFailed(UiText::tr("Could not save the captured image."));
+        QFile::remove(path);
+    }
+    void captureCancelled() {
+        captureInFlight = false;
+        capturePurpose = "snapshot";
+    }
+    void captureFailed(const QString &text) {
+        captureInFlight = false;
+        retryPurpose = std::exchange(capturePurpose, "snapshot");
+        showCaptureError(text);
+    }
+    // Capture and OCR problems usually happen while every Ranslator window is hidden. Use a surface
+    // the user can see: the open snapshot, a desktop notification, or the quick popup/window.
+    void showCaptureError(const QString &text) {
+        setStatus(text);
+        if (overlay && overlay->isVisible()) {
+            overlay->showError(text);
+            return;
+        }
+        if (!smokeMode && tray && tray->isVisible() && QSystemTrayIcon::supportsMessages()) {
+            captureErrorShown.start();
+            tray->showMessage(
+                UiText::tr("Snapshot failed"),
+                UiText::tr("%1\nTry again, or choose another method in Settings → Screen text.")
+                    .arg(text),
+                QSystemTrayIcon::Warning, 12000);
+            return;
+        }
+        receive({{"type", "error"}, {"text", text}});
+    }
     void capture(const QString &purpose = "snapshot") {
+        // A repeated shortcut (or --snapshot plus a shortcut) must not abort the screenshot that
+        // is about to arrive.
+        if (captureInFlight && purpose == capturePurpose && captureStarted.isValid() &&
+            captureStarted.elapsed() < 1500)
+            return;
         capturePurpose = purpose;
+        captureInFlight = true;
+        captureStarted.start();
         captureNeedsFrameDelay =
             isVisible() || (quick && quick->isVisible()) || (overlay && overlay->isVisible());
         ++quickPlacementGeneration;
@@ -1683,13 +1749,19 @@ class Window : public GlassWindow {
             captureSelector->close();
         if (captureProcess)
             captureProcess->kill();
+        if (!ensureShots()) {
+            captureFailed(UiText::tr("Could not create a temporary folder for the screenshot in "
+                                     "%1. Check free space and permissions.")
+                              .arg(QDir::tempPath()));
+            return;
+        }
         if (gnomeDesktop.available() && !Capture::x11Available() &&
             config["capture_mode"].toString("auto") != "picker") {
             auto start = [this, generation](QJsonObject context, const QString &error) {
                 if (generation != captureGeneration)
                     return;
                 if (!error.isEmpty()) {
-                    receive({{"type", "error"}, {"text", error}});
+                    captureFailed(error);
                     return;
                 }
                 captureScreen = GnomeDesktop::screenForContext(context);
@@ -1719,7 +1791,8 @@ class Window : public GlassWindow {
         if (quick)
             quick->hide();
         closeSnapshots();
-        QTimer::singleShot(wasVisible ? 40 : 0, this, [this, generation, gnomeMonitor] {
+        // Let the compositor unmap our windows before the screen is read (several frames).
+        QTimer::singleShot(wasVisible ? 120 : 0, this, [this, generation, gnomeMonitor] {
             if (generation != captureGeneration)
                 return;
             const auto mode = config["capture_mode"].toString("auto");
@@ -1730,24 +1803,14 @@ class Window : public GlassWindow {
                         if (generation != captureGeneration)
                             return;
                         if (!error.isEmpty()) {
-                            receive({{"type", "error"}, {"text", error}});
+                            captureFailed(error);
                             return;
                         }
                         if (auto *screen = GnomeDesktop::screenForContext(context))
                             captureScreen = screen;
-                        auto finish = [this, generation, mode](QImage captured) {
-                            if (generation != captureGeneration || captured.isNull())
-                                return;
-                            const auto path =
-                                shots.filePath(QUuid::createUuid().toString(QUuid::Id128) + ".png");
-                            if (captured.save(path))
-                                loadImage(path, captureScreen, false,
-                                          config["capture_mode"].toString() == "desktop");
-                            else
-                                receive(
-                                    {{"type", "error"},
-                                     {"text", UiText::tr("Could not save the captured image.")}});
-                            QFile::remove(path);
+                        auto finish = [this, generation](QImage captured) {
+                            if (generation == captureGeneration)
+                                loadCapturedImage(captured);
                         };
                         if (mode == "region")
                             captureSelector =
@@ -1763,22 +1826,12 @@ class Window : public GlassWindow {
                     if (generation != captureGeneration)
                         return;
                     if (!error.isEmpty()) {
-                        receive({{"type", "error"}, { "text", error }});
+                        captureFailed(error);
                         return;
                     }
-                    auto finish = [this, generation, mode](QImage captured) {
-                        if (generation != captureGeneration || captured.isNull())
-                            return;
-                        const auto path =
-                            shots.filePath(QUuid::createUuid().toString(QUuid::Id128) + ".png");
-                        if (captured.save(path))
-                            loadImage(path, captureScreen, false,
-                                      config["capture_mode"].toString() == "desktop");
-                        else
-                            receive({{"type", "error"},
-                                     { "text",
-                                       UiText::tr("Could not save the captured image.") }});
-                        QFile::remove(path);
+                    auto finish = [this, generation](QImage captured) {
+                        if (generation == captureGeneration)
+                            loadCapturedImage(captured);
                     };
                     if (mode == "region" || mode == "picker")
                         captureSelector = Capture::selectRegion(this, image, captureScreen, finish);
@@ -1789,18 +1842,13 @@ class Window : public GlassWindow {
 #endif
             if (mode != "picker" && Capture::x11Available()) {
                 captureSelector = Capture::captureX11(
-                    this, mode, captureScreen, [this, generation](QImage image) {
-                        if (generation != captureGeneration || image.isNull())
+                    this, mode, captureScreen, [this, generation, mode](QImage image) {
+                        if (generation != captureGeneration)
                             return;
-                        const auto path =
-                            shots.filePath(QUuid::createUuid().toString(QUuid::Id128) + ".png");
-                        if (image.save(path))
-                            loadImage(path, captureScreen, false,
-                                      config["capture_mode"].toString() == "desktop");
+                        if (image.isNull() && mode != "region")
+                            captureFailed(UiText::tr("The X11 server did not return a screenshot."));
                         else
-                            receive({{"type", "error"},
-                                     {"text", UiText::tr("Could not save the captured image.")}});
-                        QFile::remove(path);
+                            loadCapturedImage(image);
                     });
                 return;
             }
@@ -1808,47 +1856,93 @@ class Window : public GlassWindow {
                 capturePortal(generation);
                 return;
             }
-            const auto path = shots.filePath(QUuid::createUuid().toString(QUuid::Id128) + ".png");
-            auto *process = new QProcess(this);
-            captureProcess = process;
-            const auto command = Capture::spectacleCommand(mode, path);
-            process->setProcessEnvironment(command.environment);
-            process->setStandardOutputFile(QProcess::nullDevice());
-            process->setStandardErrorFile(QProcess::nullDevice());
-            auto complete = [this, generation, path, mode, process](bool failed) {
-                if (process->property("handled").toBool())
-                    return;
-                process->setProperty("handled", true);
-                process->deleteLater();
-                if (generation == captureGeneration) {
-                    if (!failed && QFile::exists(path))
-                        loadImage(path, captureScreen, mode != "desktop", mode == "desktop");
-                    else if (mode == "auto")
-                        capturePortal(generation);
-                    else
-                        receive(
-                            {{"type", "error"},
-                             {"text",
-                              UiText::tr("Capture cancelled or unavailable. Try System picker in "
-                                         "Settings → Screen text.")}});
-                }
-                QFile::remove(path);
-            };
-            connect(process, &QProcess::finished, this,
-                    [complete](int code, QProcess::ExitStatus status) {
-                        complete(code != 0 || status != QProcess::NormalExit);
-                    });
-            connect(process, &QProcess::errorOccurred, this,
-                    [complete](QProcess::ProcessError error) {
-                        if (error == QProcess::FailedToStart)
-                            complete(true);
-                    });
-            QTimer::singleShot(mode == "region" ? 120000 : 15000, process, [process] {
-                if (process->state() != QProcess::NotRunning)
-                    process->kill();
-            });
-            process->start(command.program, command.arguments);
+            captureWithSpectacle(generation, mode);
         });
+    }
+    void captureWithSpectacle(unsigned generation, const QString &mode) {
+        const auto path = shots.filePath(QUuid::createUuid().toString(QUuid::Id128) + ".png");
+        auto *process = new QProcess(this);
+        captureProcess = process;
+        const auto command = Capture::spectacleCommand(mode, path);
+        process->setProcessEnvironment(command.environment);
+        process->setStandardOutputFile(QProcess::nullDevice());
+        // Keep Spectacle's own explanation for the message and the journal.
+        auto errors = std::make_shared<QByteArray>();
+        connect(process, &QProcess::readyReadStandardError, this, [process, errors] {
+            errors->append(process->readAllStandardError());
+            if (errors->size() > 2048)
+                *errors = errors->right(2048);
+        });
+        auto complete = [this, generation, path, mode, process, errors](const QString &failure) {
+            if (process->property("handled").toBool())
+                return;
+            process->setProperty("handled", true);
+            if (process->state() == QProcess::NotRunning)
+                errors->append(process->readAllStandardError());
+            process->deleteLater();
+            if (generation != captureGeneration) {
+                QFile::remove(path);
+                return;
+            }
+            if (!failure.isEmpty()) {
+                QFile::remove(path);
+                spectacleFailed(generation, mode, failure, *errors);
+                return;
+            }
+            // Exit code 0 can precede the file (for example a hand-off to another Spectacle
+            // instance), so wait for a complete image instead of checking once.
+            Capture::waitForImage(
+                this, path, mode == "region" ? 600 : 3000,
+                [this, generation, path, mode, errors](bool ready) {
+                    if (generation == captureGeneration) {
+                        if (ready)
+                            loadCaptured(path, mode != "desktop", mode == "desktop");
+                        else if (mode == "region")
+                            captureCancelled(); // Esc in Spectacle's area selector.
+                        else
+                            spectacleFailed(
+                                generation, mode,
+                                UiText::tr("Spectacle finished without saving a screenshot."),
+                                *errors);
+                    }
+                    QFile::remove(path);
+                });
+        };
+        connect(process, &QProcess::finished, this,
+                [complete, process](int code, QProcess::ExitStatus status) {
+                    complete(process->property("timedOut").toBool()
+                                 ? UiText::tr("Spectacle did not finish in time.")
+                             : status != QProcess::NormalExit
+                                 ? UiText::tr("Spectacle stopped unexpectedly.")
+                             : code != 0 ? UiText::tr("Spectacle failed with code %1.").arg(code)
+                                         : QString());
+                });
+        connect(process, &QProcess::errorOccurred, this,
+                [complete](QProcess::ProcessError error) {
+                    if (error == QProcess::FailedToStart)
+                        complete(UiText::tr("Spectacle could not be started."));
+                });
+        QTimer::singleShot(mode == "region" ? 120000 : 15000, process, [process] {
+            if (process->state() != QProcess::NotRunning) {
+                process->setProperty("timedOut", true);
+                process->kill();
+            }
+        });
+        process->start(command.program, command.arguments);
+    }
+    void spectacleFailed(unsigned generation, const QString &mode, const QString &failure,
+                         const QByteArray &errors) {
+        const auto detail = QString::fromLocal8Bit(errors).simplified().right(240);
+        qWarning("Ranslator: Spectacle capture failed: %s %s", qPrintable(failure),
+                 qPrintable(detail));
+        const auto reason = detail.isEmpty() ? failure : failure + " (" + detail + ")";
+        // Every non-interactive mode can use the portal, which reaches the same compositor
+        // screenshot service without Spectacle. The region selector cannot be replayed.
+        if (mode != "region") {
+            capturePortal(generation, reason);
+            return;
+        }
+        captureFailed(reason);
     }
     QString validateShortcuts(const QJsonObject &candidate) {
         QSet<QString> used;
@@ -3265,6 +3359,13 @@ class Window : public GlassWindow {
             qApp->quit();
         });
         tray->setContextMenu(menu);
+        // Clicking a recent "Snapshot failed" notification tries the same capture again.
+        connect(tray, &QSystemTrayIcon::messageClicked, this, [this] {
+            if (captureErrorShown.isValid() && captureErrorShown.elapsed() < 15000) {
+                captureErrorShown.invalidate();
+                capture(retryPurpose);
+            }
+        });
         connect(tray, &QSystemTrayIcon::activated, this,
                 [this](QSystemTrayIcon::ActivationReason reason) {
                     if (reason == QSystemTrayIcon::Trigger)
@@ -3517,6 +3618,7 @@ class Window : public GlassWindow {
             ++quickPlacementGeneration;
             quickPending = false;
             ++captureGeneration;
+            captureCancelled();
             portal.cancelScreenshots();
             gnomeDesktop.cancelCapture();
             if (captureSelector)
