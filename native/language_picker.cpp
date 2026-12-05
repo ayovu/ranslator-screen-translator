@@ -11,38 +11,98 @@ constexpr int CustomTagRole = Qt::UserRole + 4;
 // Search aliases for people who type language names in Russian. QLocale only knows each
 // language's own name and its English name; a catalog can add more through "Languages".
 const QHash<QString, QString> &russianNames() {
-    static const QHash<QString, QString> names{
-        {"en", "английский"},    {"es", "испанский"},     {"ru", "русский"},
-        {"de", "немецкий"},      {"fr", "французский"},   {"it", "итальянский"},
-        {"pt", "португальский"}, {"uk", "украинский"},    {"pl", "польский"},
-        {"zh", "китайский"},     {"zh-TW", "китайский традиционный"},
-        {"ja", "японский"},      {"ko", "корейский"},     {"ar", "арабский"},
-        {"hi", "хинди"},         {"tr", "турецкий"},      {"nl", "нидерландский голландский"},
-        {"sv", "шведский"},      {"da", "датский"},       {"nb", "норвежский"},
-        {"nn", "норвежский нюнорск"}, {"fi", "финский"},  {"cs", "чешский"},
-        {"sk", "словацкий"},     {"ro", "румынский"},     {"hu", "венгерский"},
-        {"el", "греческий"},     {"he", "иврит"},         {"fa", "персидский фарси"},
-        {"bn", "бенгальский"},   {"vi", "вьетнамский"},   {"th", "тайский"},
-        {"id", "индонезийский"}, {"ms", "малайский"},     {"ca", "каталанский"},
-        {"bg", "болгарский"},    {"sr", "сербский"},      {"hr", "хорватский"},
-        {"et", "эстонский"},     {"lv", "латышский"},     {"lt", "литовский"},
-        {"be", "белорусский"},   {"kk", "казахский"},     {"uz", "узбекский"},
-        {"ka", "грузинский"},    {"hy", "армянский"},     {"az", "азербайджанский"},
-        {"sl", "словенский"},    {"mk", "македонский"},   {"sq", "албанский"},
-        {"la", "латынь латинский"}, {"ga", "ирландский"}, {"is", "исландский"},
-        {"eo", "эсперанто"},     {"af", "африкаанс"},     {"sw", "суахили"},
-        {"ta", "тамильский"},    {"ur", "урду"},          {"mn", "монгольский"},
-        {"tg", "таджикский"},    {"ky", "киргизский"},    {"tk", "туркменский"},
-        {"yi", "идиш"},          {"cy", "валлийский"},    {"eu", "баскский"},
-        {"gl", "галисийский"},   {"bs", "боснийский"},    {"pa", "панджаби пенджабский"},
-        {"gu", "гуджарати"},     {"mr", "маратхи"},       {"te", "телугу"},
-        {"kn", "каннада"},       {"ml", "малаялам"},      {"si", "сингальский"},
-        {"ne", "непальский"},    {"my", "бирманский"},    {"km", "кхмерский"},
-        {"lo", "лаосский"},      {"am", "амхарский"},     {"so", "сомали"},
-        {"ha", "хауса"},         {"yo", "йоруба"},        {"zu", "зулу"},
-        {"xh", "коса"},          {"mt", "мальтийский"},   {"lb", "люксембургский"},
-        {"fy", "фризский"},      {"tt", "татарский"},     {"ps", "пушту"},
-        {"ku", "курдский"},      {"ug", "уйгурский"},     {"bo", "тибетский"}};
+    static const QHash<QString, QString> names{{"en", "английский"},
+                                               {"es", "испанский"},
+                                               {"ru", "русский"},
+                                               {"de", "немецкий"},
+                                               {"fr", "французский"},
+                                               {"it", "итальянский"},
+                                               {"pt", "португальский"},
+                                               {"uk", "украинский"},
+                                               {"pl", "польский"},
+                                               {"zh", "китайский"},
+                                               {"zh-TW", "китайский традиционный"},
+                                               {"ja", "японский"},
+                                               {"ko", "корейский"},
+                                               {"ar", "арабский"},
+                                               {"hi", "хинди"},
+                                               {"tr", "турецкий"},
+                                               {"nl", "нидерландский голландский"},
+                                               {"sv", "шведский"},
+                                               {"da", "датский"},
+                                               {"nb", "норвежский"},
+                                               {"nn", "норвежский нюнорск"},
+                                               {"fi", "финский"},
+                                               {"cs", "чешский"},
+                                               {"sk", "словацкий"},
+                                               {"ro", "румынский"},
+                                               {"hu", "венгерский"},
+                                               {"el", "греческий"},
+                                               {"he", "иврит"},
+                                               {"fa", "персидский фарси"},
+                                               {"bn", "бенгальский"},
+                                               {"vi", "вьетнамский"},
+                                               {"th", "тайский"},
+                                               {"id", "индонезийский"},
+                                               {"ms", "малайский"},
+                                               {"ca", "каталанский"},
+                                               {"bg", "болгарский"},
+                                               {"sr", "сербский"},
+                                               {"hr", "хорватский"},
+                                               {"et", "эстонский"},
+                                               {"lv", "латышский"},
+                                               {"lt", "литовский"},
+                                               {"be", "белорусский"},
+                                               {"kk", "казахский"},
+                                               {"uz", "узбекский"},
+                                               {"ka", "грузинский"},
+                                               {"hy", "армянский"},
+                                               {"az", "азербайджанский"},
+                                               {"sl", "словенский"},
+                                               {"mk", "македонский"},
+                                               {"sq", "албанский"},
+                                               {"la", "латынь латинский"},
+                                               {"ga", "ирландский"},
+                                               {"is", "исландский"},
+                                               {"eo", "эсперанто"},
+                                               {"af", "африкаанс"},
+                                               {"sw", "суахили"},
+                                               {"ta", "тамильский"},
+                                               {"ur", "урду"},
+                                               {"mn", "монгольский"},
+                                               {"tg", "таджикский"},
+                                               {"ky", "киргизский"},
+                                               {"tk", "туркменский"},
+                                               {"yi", "идиш"},
+                                               {"cy", "валлийский"},
+                                               {"eu", "баскский"},
+                                               {"gl", "галисийский"},
+                                               {"bs", "боснийский"},
+                                               {"pa", "панджаби пенджабский"},
+                                               {"gu", "гуджарати"},
+                                               {"mr", "маратхи"},
+                                               {"te", "телугу"},
+                                               {"kn", "каннада"},
+                                               {"ml", "малаялам"},
+                                               {"si", "сингальский"},
+                                               {"ne", "непальский"},
+                                               {"my", "бирманский"},
+                                               {"km", "кхмерский"},
+                                               {"lo", "лаосский"},
+                                               {"am", "амхарский"},
+                                               {"so", "сомали"},
+                                               {"ha", "хауса"},
+                                               {"yo", "йоруба"},
+                                               {"zu", "зулу"},
+                                               {"xh", "коса"},
+                                               {"mt", "мальтийский"},
+                                               {"lb", "люксембургский"},
+                                               {"fy", "фризский"},
+                                               {"tt", "татарский"},
+                                               {"ps", "пушту"},
+                                               {"ku", "курдский"},
+                                               {"ug", "уйгурский"},
+                                               {"bo", "тибетский"}};
     return names;
 }
 const QHash<QString, QString> &englishAliases() {
@@ -266,13 +326,15 @@ class LanguageDelegate : public QStyledItemDelegate {
         const QFontMetricsF metrics(font);
         const QString secondary = index.data(SecondaryRole).toString();
         const qreal secondaryWidth =
-            secondary.isEmpty() ? 0 : std::min(metrics.horizontalAdvance(secondary) + 4,
-                                               r.width() * .48);
+            secondary.isEmpty()
+                ? 0
+                : std::min(metrics.horizontalAdvance(secondary) + 4, r.width() * .48);
         QColor ink = enabled ? t.ink() : t.secondary();
         p->setPen(ink);
         const QRectF primaryRect = r.adjusted(10, 0, -(secondaryWidth + 16), 0);
-        p->drawText(primaryRect, Qt::AlignLeft | Qt::AlignVCenter,
-                    metrics.elidedText(index.data().toString(), Qt::ElideRight, primaryRect.width()));
+        p->drawText(
+            primaryRect, Qt::AlignLeft | Qt::AlignVCenter,
+            metrics.elidedText(index.data().toString(), Qt::ElideRight, primaryRect.width()));
         if (!secondary.isEmpty()) {
             QFont small = font;
             small.setPixelSize(12);
@@ -280,9 +342,9 @@ class LanguageDelegate : public QStyledItemDelegate {
             p->setPen(t.secondary());
             const QRectF secondaryRect(r.right() - 10 - secondaryWidth, r.top(), secondaryWidth,
                                        r.height());
-            p->drawText(secondaryRect, Qt::AlignRight | Qt::AlignVCenter,
-                        QFontMetricsF(small).elidedText(secondary, Qt::ElideRight,
-                                                        secondaryRect.width()));
+            p->drawText(
+                secondaryRect, Qt::AlignRight | Qt::AlignVCenter,
+                QFontMetricsF(small).elidedText(secondary, Qt::ElideRight, secondaryRect.width()));
         }
         p->restore();
     }
@@ -329,7 +391,8 @@ class LanguageList : public QFrame {
         view->setItemDelegate(new LanguageDelegate(view));
         view->setModel(&model);
         layout->addWidget(view);
-        connect(view, &QListView::clicked, this, [this](const QModelIndex &index) { accept(index); });
+        connect(view, &QListView::clicked, this,
+                [this](const QModelIndex &index) { accept(index); });
         hide();
     }
     QListView *listView() const { return view; }
@@ -401,10 +464,9 @@ class LanguageList : public QFrame {
             return index >= 0 && entry ? addLanguage(index, secondaryFor(*entry)) : nullptr;
         };
         const int autoIndex = picker->findData("auto");
-        const QString autoKeys =
-            Languages::fold(picker->itemText(std::max(0, autoIndex)) + " auto detect automatic " +
-                            (picker->source ? UiText::tr("Detect language")
-                                            : UiText::tr("Automatic target")));
+        const QString autoKeys = Languages::fold(
+            picker->itemText(std::max(0, autoIndex)) + " auto detect automatic " +
+            (picker->source ? UiText::tr("Detect language") : UiText::tr("Automatic target")));
         if (folded.isEmpty()) {
             QStandardItem *automatic = autoIndex >= 0 ? addLanguage(autoIndex, {}) : nullptr;
             if (automatic && current == autoIndex)
@@ -416,7 +478,8 @@ class LanguageList : public QFrame {
                     addHeader(UiText::tr("Recent"));
                     header = true;
                 }
-                if (auto *item = addCode(code); item && !select && item->data(ComboIndexRole) == current)
+                if (auto *item = addCode(code);
+                    item && !select && item->data(ComboIndexRole) == current)
                     select = item;
             }
             addHeader(UiText::tr("All languages"));
@@ -499,10 +562,10 @@ LanguagePicker::LanguagePicker(bool isSource, QWidget *parent)
     committed = "auto";
     auto *edit = lineEdit();
     edit->installEventFilter(this);
+    installEventFilter(this);
     edit->setPlaceholderText(UiText::tr("Search languages"));
-    connect(edit, &QLineEdit::textEdited, this, [this](const QString &text) {
-        openList(text, false);
-    });
+    connect(edit, &QLineEdit::textEdited, this,
+            [this](const QString &text) { openList(text, false); });
     connect(edit, &QLineEdit::textChanged, this, [this, edit](const QString &) {
         if (committing)
             return;
@@ -636,8 +699,8 @@ bool LanguagePicker::finishTyping(bool fromReturn) {
         return false;
     }
     restore();
-    QToolTip::showText(mapToGlobal(QPoint(0, height())), UiText::tr("Unknown language"), this,
-                       {}, 1800);
+    QToolTip::showText(mapToGlobal(QPoint(0, height())), UiText::tr("Unknown language"), this, {},
+                       1800);
     return true;
 }
 void LanguagePicker::wheelEvent(QWheelEvent *event) {
@@ -651,7 +714,9 @@ void LanguagePicker::hideEvent(QHideEvent *event) {
 }
 bool LanguagePicker::eventFilter(QObject *watched, QEvent *event) {
     auto *edit = lineEdit();
-    if (watched == edit) {
+    // QComboBox is its line edit's focus proxy: real key and focus events arrive at the combo
+    // box, which forwards them to the line edit without passing the line edit's filters.
+    if (watched == edit || watched == this) {
         switch (event->type()) {
         case QEvent::KeyPress: {
             auto *key = static_cast<QKeyEvent *>(event);
@@ -707,7 +772,8 @@ bool LanguagePicker::eventFilter(QObject *watched, QEvent *event) {
             return false;
         }
         case QEvent::MouseButtonRelease:
-            if (!isListVisible() && static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton &&
+            if (watched == edit && !isListVisible() &&
+                static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton &&
                 !edit->hasSelectedText())
                 openList({}, true);
             return false;

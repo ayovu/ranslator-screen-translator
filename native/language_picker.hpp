@@ -6,9 +6,9 @@
 // or a regional tag such as zh-TW); the names and aliases only help people find it.
 struct LanguageEntry {
     QString code;
-    QString native;    // In the language itself: "Deutsch".
-    QString english;   // "German".
-    QString localized; // In the interface language when a catalog provides it; else English.
+    QString native;      // In the language itself: "Deutsch".
+    QString english;     // "German".
+    QString localized;   // In the interface language when a catalog provides it; else English.
     QStringList aliases; // ISO 639-2/3 codes and common names in other languages.
 };
 
@@ -38,7 +38,7 @@ class LanguageList;
 class LanguagePicker : public GlassComboBox {
     Q_OBJECT
     friend class LanguageList;
-    LanguageList *list = nullptr;
+    QPointer<LanguageList> list;
     bool source;
     // The last committed value: a code from the list, or a typed language tag.
     QString committed;

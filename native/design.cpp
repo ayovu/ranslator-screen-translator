@@ -758,10 +758,9 @@ void drawGlyph(QPainter &p, const QString &name, QRectF rect, QColor color, bool
     p.restore();
 }
 QImage glyphSheet() {
-    const QStringList names{"select",   "loop",     "scan",       "arrow",    "swap",
-                            "copy",     "close",    "expand",     "settings", "spark",
-                            "language", "keyboard", "appearance", "power",    "pin",
-                            "speak",    "stop",     "check"};
+    const QStringList names{"select",     "loop",   "scan",     "arrow", "swap",     "copy",
+                            "close",      "expand", "settings", "spark", "language", "keyboard",
+                            "appearance", "power",  "pin",      "speak", "stop",     "check"};
     const QList<int> sizes{16, 20, 24, 48};
     const int cell = 60, label = 96, scale = 2;
     const int columns = sizes.size() * 2;

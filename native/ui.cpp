@@ -1407,8 +1407,8 @@ class Window : public GlassWindow {
         syncAutostart();
     }
     void updateLanguageHint() {
-        Languages::seedRecent({config["preferred_language"].toString(),
-                               config["fallback_language"].toString()});
+        Languages::seedRecent(
+            {config["preferred_language"].toString(), config["fallback_language"].toString()});
         const QSignalBlocker blocker(targetLanguage);
         targetLanguage->setItemText(0, UiText::tr("Auto · %1 / %2")
                                            .arg(config["preferred_language"].toString().toUpper(),
@@ -1513,9 +1513,8 @@ class Window : public GlassWindow {
         connect(translated->document(), &QTextDocument::contentsChanged, this,
                 [this] { updateSourceChrome(); });
         connect(listenSource, &QPushButton::clicked, this, [this] {
-            speak(sourceText->toPlainText(), translatedSource.isEmpty()
-                                                 ? languageValue(sourceLanguage)
-                                                 : translatedSource);
+            speak(sourceText->toPlainText(),
+                  translatedSource.isEmpty() ? languageValue(sourceLanguage) : translatedSource);
         });
         connect(listenResult, &QPushButton::clicked, this,
                 [this] { speak(translated->toPlainText(), translatedTarget); });

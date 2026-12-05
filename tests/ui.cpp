@@ -1729,6 +1729,167 @@ class UiTests : public QObject {
                         {"request_id", corrected["request_id"]}});
         QVERIFY(result->toPlainText().isEmpty());
     }
+    static int countTranslations() {
+        int count = 0;
+        for (const auto &message : messages)
+            count += message["type"] == "translate";
+        return count;
+    }
+    static LanguagePicker *picker(QWidget *root, const QString &accessibleName) {
+        for (auto *candidate : root->findChildren<LanguagePicker *>())
+            if (candidate->accessibleName() == accessibleName)
+                return candidate;
+        return nullptr;
+    }
+    void language_catalog_matches_names_codes_and_aliases() {
+        QVERIFY(Languages::catalog().size() > 100);
+        for (const auto code : {"en", "es", "ru", "de", "zh", "zh-TW", "nb", "he", "uk", "fa"})
+            QVERIFY2(Languages::find(code), code);
+        QCOMPARE(Languages::resolve("ger"), QString("de"));
+        QCOMPARE(Languages::resolve("deu"), QString("de"));
+        QCOMPARE(Languages::resolve("Deutsch"), QString("de"));
+        QCOMPARE(Languages::resolve("german"), QString("de"));
+        QCOMPARE(Languages::search("espanol").value(0).second->code, QString("es"));
+        QVERIFY(Languages::resolve("blah").isEmpty());
+        QCOMPARE(Languages::search("немец").value(0).second->code, QString("de"));
+        QCOMPARE(Languages::search("ger").value(0).second->code, QString("de"));
+        QCOMPARE(Languages::search("Deu").value(0).second->code, QString("de"));
+        QVERIFY(LanguagePicker::plausibleTag("pt-BR"));
+        QVERIFY(LanguagePicker::plausibleTag("eo"));
+        QVERIFY(!LanguagePicker::plausibleTag("blah blah"));
+    }
+    void language_picker_filters_navigates_and_never_keeps_invalid_text() {
+        Window window(defaults(), true);
+        window.launch({{"_window", true}});
+        if (QGuiApplication::platformName() == "offscreen")
+            QApplication::setActiveWindow(&window);
+        auto *target = picker(&window, "Translation language");
+        auto *source = window.findChild<QPlainTextEdit *>("sourceText");
+        QVERIFY(target && source);
+        auto *edit = target->lineEdit();
+        edit->setFocus();
+        QTRY_VERIFY(edit->hasFocus());
+        edit->selectAll();
+        QTest::keyClicks(target, "ger");
+        QVERIFY(target->isListVisible());
+        QCOMPARE(target->listView()->currentIndex().data().toString(), QString("German"));
+        // Typing never replaces the text with a guess while the list is open.
+        QCOMPARE(edit->text(), QString("ger"));
+        QTest::keyClick(target, Qt::Key_Return);
+        QVERIFY(!target->isListVisible());
+        QCOMPARE(languageValue(target), QString("de"));
+        QCOMPARE(edit->text(), QString("German"));
+        // Unknown text reverts on focus loss, before anyone reads the value.
+        edit->selectAll();
+        QTest::keyClicks(target, "zzqx");
+        QVERIFY(target->isListVisible());
+        source->setFocus();
+        QTRY_VERIFY(!edit->hasFocus());
+        QVERIFY(!target->isListVisible());
+        QCOMPARE(languageValue(target), QString("de"));
+        QCOMPARE(edit->text(), QString("German"));
+        // Escape restores the previous language.
+        edit->setFocus();
+        edit->selectAll();
+        QTest::keyClicks(target, "fren");
+        QCOMPARE(target->listView()->currentIndex().data().toString(), QString("French"));
+        QTest::keyClick(target, Qt::Key_Escape);
+        QVERIFY(!target->isListVisible());
+        QCOMPARE(languageValue(target), QString("de"));
+        // Arrow keys move through the list; the detect/auto entry is first.
+        QTest::keyClick(target, Qt::Key_Down);
+        QVERIFY(target->isListVisible());
+        QTest::keyClick(target, Qt::Key_Up);
+        QTest::keyClick(target, Qt::Key_Up);
+        QTest::keyClick(target, Qt::Key_Up);
+        QTest::keyClick(target, Qt::Key_Up);
+        QTest::keyClick(target, Qt::Key_Up);
+        QTest::keyClick(target, Qt::Key_Return);
+        QCOMPARE(languageValue(target), QString("auto"));
+        // A provider-specific tag is kept as typed.
+        edit->selectAll();
+        QTest::keyClicks(target, "pt-BR");
+        QTest::keyClick(target, Qt::Key_Return);
+        QCOMPARE(languageValue(target), QString("pt-BR"));
+        // Chosen languages come first next time.
+        QVERIFY(Languages::recent().contains("de"));
+        // The source picker offers detection by name.
+        auto *sourcePicker = picker(&window, "Source language");
+        sourcePicker->showPopup();
+        QVERIFY(sourcePicker->isListVisible());
+        QCOMPARE(sourcePicker->listView()->model()->index(0, 0).data().toString(),
+                 QString("Detect language"));
+        QTest::keyClick(sourcePicker->lineEdit(), Qt::Key_Escape);
+        QVERIFY(!sourcePicker->isListVisible());
+        QVERIFY(window.isVisible());
+    }
+    void translate_as_you_type_waits_for_a_pause_and_skips_unchanged_text() {
+        Window window(defaults(), true);
+        window.launch({{"_window", true}});
+        if (QGuiApplication::platformName() == "offscreen")
+            QApplication::setActiveWindow(&window);
+        auto *source = window.findChild<QPlainTextEdit *>("sourceText");
+        auto *result = window.findChild<QPlainTextEdit *>("translation");
+        QTRY_VERIFY(source->hasFocus());
+        messages.clear();
+        QTest::keyClicks(source, "Hello");
+        QCOMPARE(countTranslations(), 0);
+        QTRY_COMPARE_WITH_TIMEOUT(countTranslations(), 1, 2000);
+        QCOMPARE(sent["text"].toString(), QString("Hello"));
+        const auto first = sent;
+        QTest::qWait(900);
+        QCOMPARE(countTranslations(), 1);
+        // A newer request supersedes the older one; its late reply is ignored.
+        QTest::keyClicks(source, " world");
+        QTRY_COMPARE_WITH_TIMEOUT(countTranslations(), 2, 2000);
+        const auto second = sent;
+        QCOMPARE(second["text"].toString(), QString("Hello world"));
+        window.receive({{"type", "translation"},
+                        {"text", "Hola"},
+                        {"source", "en"},
+                        {"target", "es"},
+                        {"request_id", first["request_id"]}});
+        QVERIFY(result->toPlainText().isEmpty());
+        window.receive({{"type", "translation"},
+                        {"text", "Hola mundo"},
+                        {"source", "en"},
+                        {"target", "es"},
+                        {"request_id", second["request_id"]}});
+        QCOMPARE(result->toPlainText(), QString("Hola mundo"));
+        // Pasting translates without waiting, and keeps the old result until the new one.
+        source->moveCursor(QTextCursor::End);
+        source->insertPlainText(". A pasted sentence.");
+        QTRY_COMPARE_WITH_TIMEOUT(countTranslations(), 3, 300);
+        QCOMPARE(result->toPlainText(), QString("Hola mundo"));
+        QVERIFY(result->property("stale").toBool());
+        // A language change translates again; choosing the same pair does not repeat it.
+        auto *target = picker(&window, "Translation language");
+        setLanguage(target, "de");
+        QMetaObject::invokeMethod(target, "activated", Q_ARG(int, target->currentIndex()));
+        QCOMPARE(countTranslations(), 4);
+        QCOMPARE(sent["target"].toString(), QString("de"));
+        QMetaObject::invokeMethod(target, "activated", Q_ARG(int, target->currentIndex()));
+        QCOMPARE(countTranslations(), 4);
+        // Ctrl+Enter always translates.
+        QTest::keyClick(source, Qt::Key_Return, Qt::ControlModifier);
+        QCOMPARE(countTranslations(), 5);
+    }
+    void translate_as_you_type_can_be_turned_off() {
+        auto config = defaults();
+        config["translate_as_you_type"] = false;
+        Window window(config, true);
+        window.launch({{"_window", true}});
+        if (QGuiApplication::platformName() == "offscreen")
+            QApplication::setActiveWindow(&window);
+        auto *source = window.findChild<QPlainTextEdit *>("sourceText");
+        QTRY_VERIFY(source->hasFocus());
+        messages.clear();
+        QTest::keyClicks(source, "Hello");
+        QTest::qWait(900);
+        QCOMPARE(countTranslations(), 0);
+        named(&window, "Translate")->click();
+        QCOMPARE(countTranslations(), 1);
+    }
     void full_translator_focuses_a_visible_editor_every_time_it_opens() {
         Window window(defaults(), true);
         window.launch({{"_window", true}});
