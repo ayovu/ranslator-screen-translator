@@ -1923,6 +1923,68 @@ class UiTests : public QObject {
         popup.begin(config, nullptr, false);
         QCOMPARE(languageValue(popup.findChild<QComboBox *>("quickTargetLanguage")), QString("es"));
     }
+    // German text selected while German is the remembered target is translated into the
+    // automatic target. The pickers then show that target, so the next edit does not ask for
+    // German into German; the remembered target itself stays for later selections.
+    void rerouted_selection_shows_the_automatic_target() {
+        auto config = defaults();
+        config["preferred_language"] = "en";
+        config["fallback_language"] = "es";
+        config["last_target"] = "de";
+        Window window(config, true);
+        auto *target = window.findChildren<QComboBox *>("language").value(1);
+        auto *source = window.findChild<QPlainTextEdit *>("sourceText");
+        auto *quickSource = window.findChild<QComboBox *>("quickSourceLanguage");
+        auto *quickTarget = window.findChild<QComboBox *>("quickTargetLanguage");
+        QVERIFY(target && source && quickSource && quickTarget);
+        window.receive(
+            {{"type", "selected"}, {"text", "Guten Morgen"}, {"request_id", "selection-3"}});
+        QCOMPARE(languageValue(target), QString("de"));
+        QCOMPARE(languageValue(quickTarget), QString("de"));
+        window.receive({{"type", "translation"},
+                        {"text", "Good morning"},
+                        {"source", "de"},
+                        {"target", "en"},
+                        {"request_id", "selection-3"}});
+        QCOMPARE(languageValue(target), QString("auto"));
+        QCOMPARE(target->itemText(0), QString("English (auto)"));
+        QCOMPARE(languageValue(quickTarget), QString("auto"));
+        QCOMPARE(quickTarget->itemText(0), QString("English (auto)"));
+        // Another source in the popup asks for the automatic target and remembers nothing.
+        messages.clear();
+        quickSource->setCurrentIndex(quickSource->findData("fr"));
+        emit quickSource->activated(quickSource->currentIndex());
+        QCOMPARE(sent["type"].toString(), QString("translate"));
+        QCOMPARE(sent["target"].toString(), QString("auto"));
+        for (const auto &message : std::as_const(messages))
+            QVERIFY(message["type"].toString() != "ui_state");
+        // An edit in the window too.
+        source->setPlainText("Guten Morgen, Welt");
+        named(&window, "Translate")->click();
+        QCOMPARE(sent["target"].toString(), QString("auto"));
+        // A target chosen in the window is kept whatever language the reply is in.
+        auto *picker = qobject_cast<LanguagePicker *>(target);
+        picker->setValue("fr");
+        named(&window, "Translate")->click();
+        QCOMPARE(sent["target"].toString(), QString("fr"));
+        window.receive({{"type", "translation"},
+                        {"text", "Good morning, world"},
+                        {"source", "de"},
+                        {"target", "en"},
+                        {"request_id", sent["request_id"]}});
+        QCOMPARE(languageValue(target), QString("fr"));
+        // A selection answered in a variant of the remembered language is not rerouted.
+        config["last_target"] = "zh";
+        Window regional(config, true);
+        auto *regionalTarget = regional.findChildren<QComboBox *>("language").value(1);
+        regional.receive({{"type", "selected"}, {"text", "Hello"}, {"request_id", "selection-4"}});
+        regional.receive({{"type", "translation"},
+                          {"text", "你好"},
+                          {"source", "en"},
+                          {"target", "zh-CN"},
+                          {"request_id", "selection-4"}});
+        QCOMPARE(languageValue(regionalTarget), QString("zh"));
+    }
     void escape_leaves_the_text_field_before_hiding_the_translator() {
         Window window(defaults(), true);
         window.launch({{"_window", true}});
@@ -4249,6 +4311,33 @@ class UiTests : public QObject {
         QCOMPARE(sent["type"].toString(), "ocr_selected");
         QVERIFY(!remembered->findChild<QWidget *>("snapshotCard1"));
         remembered->close();
+        // A card for text already in the remembered language comes back in the automatic
+        // target, and its picker says so.
+        auto *kept = new SnapshotView(image, false, {});
+        QTest::qWait(20);
+        kept->setWords({QJsonObject{{"x", 100},
+                                    {"y", 300},
+                                    {"width", 120},
+                                    {"height", 30},
+                                    {"line", "1"},
+                                    {"text", "Bonjour"}}});
+        QTest::keyClick(kept, Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(kept, Qt::Key_Return, Qt::ShiftModifier);
+        QTest::keyRelease(kept, Qt::Key_Shift);
+        QTest::keyRelease(kept, Qt::Key_Control);
+        QCOMPARE(sent["type"].toString(), "snapshot_request");
+        auto *keptCard = kept->findChild<QWidget *>("snapshotCard1");
+        QVERIFY(keptCard);
+        auto rerouted = sent;
+        rerouted["phase"] = "translation";
+        rerouted["text"] = "Hello";
+        rerouted["source"] = "fr";
+        rerouted["target"] = "en";
+        kept->receiveRegion(rerouted);
+        auto *keptTarget = keptCard->findChild<QComboBox *>("snapshotTargetLanguage");
+        QCOMPARE(languageValue(keptTarget), "auto");
+        QCOMPARE(keptTarget->currentText(), "English (auto)");
+        kept->close();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     }
     // Cards are opaque, so a stacked card never shows the controls of the card beneath, and

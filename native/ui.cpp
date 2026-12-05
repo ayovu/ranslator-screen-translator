@@ -154,6 +154,15 @@ static QString routeText(const QString &source, const QString &target) {
 static QString automaticTarget(const QString &code) {
     return UiText::tr("%1 (auto)").arg(languageName(code));
 }
+// Whether a reply went into another language than the one requested ("de", answered in "en");
+// a regional variant of the requested language ("zh", answered in "zh-CN") does not count.
+static bool otherLanguage(const QString &requested, const QString &answered) {
+    const auto base = [](const QString &code) {
+        return code.section('-', 0, 0).section('_', 0, 0).toLower();
+    };
+    return !requested.isEmpty() && requested != "auto" && !answered.isEmpty() &&
+           answered != "auto" && base(requested) != base(answered);
+}
 // A failed translation reads as one plain sentence; the whole message stays in the tooltip.
 static QString firstSentence(const QString &message) {
     auto text = message.trimmed().section('\n', 0, 0).trimmed();
@@ -945,6 +954,8 @@ class SnapshotView : public QWidget {
         QRectF bounds;
         QJsonObject request;
         int requestId = 0;
+        // The target is the remembered one, not chosen in this session or on this card.
+        bool rememberedTarget = false;
     };
     QMap<int, Region> regions;
     std::shared_ptr<SnapshotSession> sharedSession;
@@ -1265,6 +1276,9 @@ class SnapshotView : public QWidget {
             toolbar->setEnabled(!reading);
         };
         card->requested = [this, id](QString source, QString target) {
+            if (auto it = regions.find(id);
+                it != regions.end() && target != it->request["target"].toString())
+                it->rememberedTarget = false;
             requestRegion(id, source, target);
         };
         card->dismissed = [this, id] {
@@ -1321,6 +1335,7 @@ class SnapshotView : public QWidget {
         chosen.clear();
         syncActions();
         card->setTarget(sharedSession->target);
+        regions[id].rememberedTarget = !sharedSession->targetChosen;
         requestRegion(id, "auto", sharedSession->target);
     }
     QRectF imageRect() const {
@@ -1705,8 +1720,18 @@ class SnapshotView : public QWidget {
                 if (copySelection)
                     QApplication::clipboard()->setText(text);
                 update();
-            } else
+            } else {
+                // Text already in the remembered target language went to the automatic
+                // target; the card's picker shows that, so a change of source asks for it too.
+                if (region.rememberedTarget && value["phase"].toString() != "error" &&
+                    otherLanguage(region.request["target"].toString(),
+                                  value["target"].toString())) {
+                    region.rememberedTarget = false;
+                    region.request["target"] = "auto";
+                    region.card->setTarget("auto");
+                }
                 region.card->display(value);
+            }
             return;
         }
     }
@@ -2262,6 +2287,13 @@ class QuickPopup : public GlassWindow {
         }
         Activation::bringToFront(this);
         QTimer::singleShot(120, this, [this] { opening = false; });
+    }
+    // The controller chose the target itself (the selection was already in the remembered
+    // target language): the picker shows the automatic entry, and a change of source asks
+    // for it too.
+    void useAutomaticTarget() {
+        requestedTarget = "auto";
+        setLanguage(target, "auto");
     }
     void busy() {
         result->clear();
@@ -5501,6 +5533,17 @@ class Window : public GlassWindow {
             translated->setPlaceholderText(UiText::tr("Your words,\nin another language."));
             translated->setPlainText(value["text"].toString());
             translationError->hide();
+            // A selection already in the remembered target language was translated into the
+            // automatic target instead. Show that choice, so an edit or a new source language
+            // does not ask for the remembered language again.
+            if (translationRequest.startsWith("selection-") &&
+                otherLanguage(lastRequest["target"].toString(), translatedTarget)) {
+                setLanguage(targetLanguage, "auto");
+                lastRequest["target"] = "auto";
+                lastRequestKey = requestKey();
+                if (quick)
+                    quick->useAutomaticTarget();
+            }
             if (quickSession && (quick->isVisible() || quickPending))
                 quick->display(value);
             copyButton->setEnabled(true);
