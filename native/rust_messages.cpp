@@ -53,6 +53,10 @@ const char *const BackendMessages::sources[] = {
     QT_TRANSLATE_NOOP("Messages", "A language download is still stopping. Try again in a moment."),
     //: src/controller.rs
     QT_TRANSLATE_NOOP("Messages", "Model lookup settings are invalid."),
+    //: src/history.rs
+    QT_TRANSLATE_NOOP("Messages", "Could not read translation history"),
+    //: src/history.rs
+    QT_TRANSLATE_NOOP("Messages", "History path has no parent"),
     //: src/host.rs
     QT_TRANSLATE_NOOP("Messages", "Could not create a host runtime workspace"),
     //: src/host.rs
@@ -160,7 +164,11 @@ const char *const BackendMessages::sources[] = {
     //: src/ocr.rs
     QT_TRANSLATE_NOOP("Messages", "Apple Vision could not read this image. To use the bundled engine instead, choose Tesseract in Settings → Screen text."),
     //: src/ocr.rs
+    QT_TRANSLATE_NOOP("Messages", "No image to read."),
+    //: src/ocr.rs
     QT_TRANSLATE_NOOP("Messages", "OCR returned invalid UTF-8"),
+    //: src/ocr.rs
+    QT_TRANSLATE_NOOP("Messages", "OCR stopped unexpectedly."),
     //: src/packs.rs
     QT_TRANSLATE_NOOP("Messages", "Choose one or more languages from the catalog."),
     //: src/packs.rs
