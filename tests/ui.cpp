@@ -1239,6 +1239,8 @@ class UiTests : public QObject {
         QVERIFY(!args.contains("--fullscreen"));
         QVERIFY(Capture::spectacleArguments("desktop", "a").contains("--fullscreen"));
         QVERIFY(Capture::spectacleArguments("region", "a").contains("--region"));
+        // A resident Spectacle must not take over the request and exit before the file exists.
+        QVERIFY(args.contains("--new-instance"));
         QCOMPARE(args.last(), "/tmp/snapshot.png");
         QCOMPARE(args[args.indexOf("--delay") + 1], "0");
         dialog->close();
@@ -2612,6 +2614,224 @@ class UiTests : public QObject {
         QCOMPARE(mode["target"].toString(), "auto");
         QVERIFY(mode["show_original_on_hover"].toBool());
         QVERIFY(mode["enabled"].toBool());
+    }
+
+    void wait_for_image_accepts_only_a_complete_file_that_arrives_late() {
+        QTemporaryDir directory;
+        const auto path = directory.filePath("late.png");
+        QImage image(64, 32, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        QTimer::singleShot(150, [&] { image.save(path); });
+        int result = -1;
+        Capture::waitForImage(this, path, 3000, [&](bool ready) { result = ready; });
+        QTRY_COMPARE_WITH_TIMEOUT(result, 1, 3000);
+        result = -1;
+        Capture::waitForImage(this, directory.filePath("missing.png"), 250,
+                              [&](bool ready) { result = ready; });
+        QTRY_COMPARE_WITH_TIMEOUT(result, 0, 2000);
+        QFile broken(directory.filePath("broken.png"));
+        QVERIFY(broken.open(QIODevice::WriteOnly));
+        broken.write("not an image");
+        broken.close();
+        result = -1;
+        Capture::waitForImage(this, broken.fileName(), 300, [&](bool ready) { result = ready; });
+        QTRY_COMPARE_WITH_TIMEOUT(result, 0, 2000);
+    }
+    void spectacle_hand_off_failures_and_repeats_end_visibly_and_reset_the_purpose() {
+#ifdef Q_OS_LINUX
+        // A fake Spectacle reproduces a hand-off to a resident instance: it exits with code 0
+        // before the screenshot exists. Region mode never falls back to the real portal.
+        QTemporaryDir temporary;
+        const auto imagePath = temporary.filePath("screen.png");
+        QImage screen(640, 400, QImage::Format_RGB32);
+        screen.fill(Qt::white);
+        QVERIFY(screen.save(imagePath));
+        const auto log = temporary.filePath("calls.log");
+        QFile script(temporary.filePath("spectacle"));
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write("#!/bin/sh\necho \"$@\" >> \"$RANSLATOR_TEST_SPECTACLE_LOG\"\n"
+                     "if [ \"$RANSLATOR_TEST_SPECTACLE\" = fail ]; then echo 'KWin refused the "
+                     "screenshot' >&2; exit 1; fi\n"
+                     "out=; while [ \"$#\" -gt 0 ]; do [ \"$1\" = --output ] && out=$2; shift; "
+                     "done\n(sleep 0.2; cp -- \"$RANSLATOR_TEST_IMAGE\" \"$out\") &\nexit 0\n");
+        script.close();
+        QVERIFY(script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        const auto oldPath = qgetenv("PATH"), oldDesktop = qgetenv("XDG_CURRENT_DESKTOP");
+        qputenv("PATH", temporary.path().toUtf8() + ":" + oldPath);
+        qputenv("XDG_CURRENT_DESKTOP", "KDE");
+        qputenv("RANSLATOR_TEST_IMAGE", imagePath.toUtf8());
+        qputenv("RANSLATOR_TEST_SPECTACLE_LOG", log.toUtf8());
+        qputenv("RANSLATOR_TEST_SPECTACLE", "late");
+        const auto restore = qScopeGuard([=] {
+            qputenv("PATH", oldPath);
+            qputenv("XDG_CURRENT_DESKTOP", oldDesktop);
+            qunsetenv("RANSLATOR_TEST_IMAGE");
+            qunsetenv("RANSLATOR_TEST_SPECTACLE_LOG");
+            qunsetenv("RANSLATOR_TEST_SPECTACLE");
+        });
+        auto visibleViews = [] {
+            int count = 0;
+            for (auto *widget : QApplication::topLevelWidgets())
+                if (auto *view = dynamic_cast<SnapshotView *>(widget); view && view->isVisible())
+                    ++count;
+            return count;
+        };
+        auto config = defaults();
+        config["capture_mode"] = "region";
+        config["popup_mode"] = true;
+        Window window(config, true);
+        messages.clear();
+        window.receive({{"type", "capture"}});
+        // A second press while the first capture runs must not kill it.
+        window.receive({{"type", "capture"}});
+        QTRY_COMPARE_WITH_TIMEOUT(visibleViews(), 1, 5000);
+        QFile calls(log);
+        QVERIFY(calls.open(QIODevice::ReadOnly));
+        const auto invocations = QString::fromUtf8(calls.readAll()).trimmed().split('\n');
+        calls.close();
+        QCOMPARE(invocations.size(), 1);
+        QVERIFY(invocations.first().contains("--new-instance"));
+        QVERIFY(std::any_of(messages.begin(), messages.end(),
+                            [](auto v) { return v["type"] == "ocr"; }));
+        // A failure reaches a visible surface with Spectacle's reason, and the next opened image
+        // is a Snapshot again even though an optional mode requested the failed capture.
+        window.receive({{"type", "cancelled"}});
+        for (auto *widget : QApplication::topLevelWidgets())
+            if (auto *view = dynamic_cast<SnapshotView *>(widget))
+                view->close();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        qputenv("RANSLATOR_TEST_SPECTACLE", "fail");
+        Modes::action("screen_translate");
+        auto *quickText = window.findChild<QPlainTextEdit *>("quickTranslation");
+        QVERIFY(quickText);
+        QTRY_VERIFY_WITH_TIMEOUT(quickText->toPlainText().contains("code 1"), 5000);
+        QVERIFY(quickText->toPlainText().contains("KWin refused the screenshot"));
+        QVERIFY(quickText->window()->isVisible());
+        window.launch({{ "_image", imagePath }});
+        QTRY_COMPARE_WITH_TIMEOUT(visibleViews(), 1, 3000);
+        for (auto *widget : QApplication::topLevelWidgets())
+            if (auto *view = dynamic_cast<SnapshotView *>(widget))
+                view->close();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+#else
+        QSKIP("Spectacle is a Linux capture backend.");
+#endif
+    }
+    void launcher_activation_token_is_forwarded_and_brings_settings_to_the_front() {
+        const auto oldToken = qgetenv("XDG_ACTIVATION_TOKEN");
+        const auto restore = qScopeGuard([=] {
+            if (oldToken.isEmpty())
+                qunsetenv("XDG_ACTIVATION_TOKEN");
+            else
+                qputenv("XDG_ACTIVATION_TOKEN", oldToken);
+        });
+        qputenv("XDG_ACTIVATION_TOKEN", "launcher-token");
+        QCOMPARE(Activation::launchContext()["_activation_token"].toString(), "launcher-token");
+        qunsetenv("XDG_ACTIVATION_TOKEN");
+        Window window(defaults(), true);
+        window.launch({{"_settings", true}, {"_activation_token", "second-instance-token"}});
+        auto *dialog = window.findChild<QDialog *>();
+        QVERIFY(dialog && dialog->isVisible());
+        // The forwarded token is used once, by the window the launcher asked for.
+        QVERIFY(Activation::pendingToken().isEmpty());
+        // An existing dialog behind other windows or minimized comes back and is activated.
+        QWidget other;
+        other.show();
+        other.activateWindow();
+        QTRY_VERIFY(other.isActiveWindow());
+        dialog->showMinimized();
+        window.launch({{"_settings", true}, {"_activation_token", "another-token"}});
+        QCOMPARE(window.findChild<QDialog *>(), dialog);
+        QVERIFY(!(dialog->windowState() & Qt::WindowMinimized));
+        QTRY_VERIFY(dialog->isActiveWindow());
+        QVERIFY(Activation::pendingToken().isEmpty());
+        // Tokens a tray activation stores in the environment are consumed the same way.
+        qputenv("XDG_ACTIVATION_TOKEN", "tray-token");
+        other.activateWindow();
+        QTRY_VERIFY(other.isActiveWindow());
+        window.launch({{"_window", true}});
+        QTRY_VERIFY(window.isActiveWindow());
+        QVERIFY(qEnvironmentVariable("XDG_ACTIVATION_TOKEN").isEmpty());
+        dialog->close();
+    }
+    void snapshot_toolbar_floats_moves_and_offers_session_actions() {
+        QImage image(1200, 800, QImage::Format_RGB32);
+        image.fill(QColor("#f4f1ea"));
+        QPainter painter(&image);
+        QFont font("DejaVu Sans");
+        font.setPixelSize(34);
+        painter.setFont(font);
+        painter.setPen(Qt::black);
+        painter.drawText(QPoint(140, 60), "Synthetic heading near the top");
+        painter.drawText(QPoint(140, 420), "Hello world");
+        painter.end();
+        toolbarFraction = {.5, -1};
+        auto *view = new SnapshotView(image, false, {});
+        QTest::qWait(30);
+        auto *bar = view->findChild<QWidget *>("snapshotBar");
+        QVERIFY(bar && bar->parentWidget() == view && !view->layout());
+        const double scale = qMin(view->width() / 1200.0, view->height() / 800.0);
+        const QPoint origin((view->width() - 1200 * scale) / 2, (view->height() - 800 * scale) / 2);
+        view->setWords({QJsonObject{{"x", 140},
+                                    {"y", 390},
+                                    {"width", 90},
+                                    {"height", 36},
+                                    {"line", "1"},
+                                    {"text", "Hello"}},
+                        QJsonObject{{"x", 240},
+                                    {"y", 390},
+                                    {"width", 90},
+                                    {"height", 36},
+                                    {"line", "1"},
+                                    {"text", "world"}}});
+        auto *translateSelection = named(view, "Translate selection");
+        QVERIFY(translateSelection && !translateSelection->isEnabled());
+        named(view, "Copy text")->click();
+        QCOMPARE(QApplication::clipboard()->text(), "Hello world");
+        for (const auto &name : {"Open in translator", "Keep open", "Zoom in", "Zoom out", "Fit"})
+            QVERIFY2(named(view, name) && named(view, name)->isVisible(), name);
+        QVERIFY(view->findChild<QPushButton *>("snapshotScreenTranslate"));
+        QVERIFY(view->findChild<QPushButton *>("snapshotVisualSearch"));
+        if (const auto directory = qEnvironmentVariable("RANSLATOR_TEST_RENDER_DIR");
+            !directory.isEmpty())
+            view->grab().save(directory + "/snapshot-toolbar.png");
+        // The grip moves the bar; the place is kept for the next snapshot in this session.
+        auto *grip = view->findChild<QLabel *>("snapshotBarGrip");
+        const QPoint before = bar->pos();
+        QTest::mousePress(grip, Qt::LeftButton, Qt::NoModifier, QPoint(5, 5));
+        QTest::mouseMove(grip, QPoint(45, 305));
+        QTest::mouseRelease(grip, Qt::LeftButton, Qt::NoModifier, QPoint(45, 305));
+        QVERIFY(bar->pos() != before);
+        QVERIFY(view->rect().contains(bar->geometry()));
+        auto *next = new SnapshotView(image, false, {});
+        QTest::qWait(30);
+        QCOMPARE(next->findChild<QWidget *>("snapshotBar")->pos(), bar->pos());
+        next->close();
+        // Keep open and a session target turn selections into cards with that target.
+        named(view, "Keep open")->click();
+        auto *target = view->findChild<QComboBox *>("snapshotSessionTarget");
+        target->setCurrentIndex(target->findData("de"));
+        QMetaObject::invokeMethod(target, "activated", Q_ARG(int, target->currentIndex()));
+        QTest::mousePress(view, Qt::LeftButton, Qt::NoModifier,
+                          origin + QPoint(130 * scale, 385 * scale));
+        QTest::mouseMove(view, origin + QPoint(340 * scale, 430 * scale));
+        QTest::mouseRelease(view, Qt::LeftButton, Qt::NoModifier,
+                            origin + QPoint(340 * scale, 430 * scale));
+        QCOMPARE(sent["type"].toString(), "snapshot_request");
+        QCOMPARE(sent["target"].toString(), "de");
+        auto *card = view->findChild<QWidget *>("snapshotCard1");
+        QVERIFY(card && card->isVisible());
+        // Cards avoid the bar itself, not the whole band above its bottom edge.
+        card->move(bar->pos());
+        QMetaObject::invokeMethod(view, [view] { view->resize(view->size()); });
+        QTest::mousePress(card->findChild<QWidget *>("cardDragHandle"), Qt::LeftButton,
+                          Qt::NoModifier, QPoint(60, 10));
+        QTest::mouseRelease(card->findChild<QWidget *>("cardDragHandle"), Qt::LeftButton,
+                            Qt::NoModifier, QPoint(60, 10));
+        QVERIFY(!card->geometry().intersects(bar->geometry()));
+        view->close();
+        toolbarFraction = {.5, -1};
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     }
 };
 QTEST_MAIN(UiTests)

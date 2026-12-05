@@ -1,5 +1,6 @@
 #include "accessibility.hpp"
 #include "actions.hpp"
+#include "activation.hpp"
 #include "autostart.hpp"
 #include "capture.hpp"
 #include "design.hpp"
@@ -251,7 +252,8 @@ class SnapshotCard : public GlassSurface {
                 moving = true;
                 dragOrigin = mouse->globalPosition().toPoint();
                 originalPosition = pos();
-                header->grabMouse();
+                if (!QGuiApplication::platformName().startsWith("wayland"))
+                    header->grabMouse();
                 header->setCursor(Qt::ClosedHandCursor);
                 return true;
             }
@@ -267,7 +269,8 @@ class SnapshotCard : public GlassSurface {
             if (moved)
                 moved();
             moving = false;
-            header->releaseMouse();
+            if (QWidget::mouseGrabber() == header)
+                header->releaseMouse();
             header->setCursor(Qt::OpenHandCursor);
             return true;
         }
@@ -425,6 +428,10 @@ class SnapshotCard : public GlassSurface {
         excerpt->setToolTip(text);
         setAccessibleDescription(text);
     }
+    void setTarget(const QString &value) {
+        setLanguage(target, value);
+        requestedTarget = value;
+    }
     void busy() {
         result->clear();
         result->setPlaceholderText(UiText::tr("Waiting to translate…"));
@@ -447,8 +454,101 @@ class SnapshotView;
 struct SnapshotSession {
     QString id = QUuid::createUuid().toString(QUuid::Id128);
     int nextCard = 0, nextRequest = 0;
-    bool multiple = false;
+    bool multiple = false, keepOpen = false;
+    // Target language for new selections, chosen in the toolbar.
+    QString target = "auto";
     QList<QPointer<SnapshotView>> views;
+};
+
+// Where the user left the snapshot toolbar, as fractions of the free space (session only).
+static QPointF toolbarFraction{.5, -1};
+
+// Floating snapshot controls: moved with the grip, translucent until the pointer is over them.
+class SnapshotToolbar : public GlassSurface {
+    bool dragging = false;
+    QPoint dragOffset;
+
+  protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const auto &theme = Design::theme();
+        const bool solid = theme.reducedTransparency || theme.highContrast || underMouse() ||
+                           dragging || isAncestorOf(QApplication::focusWidget());
+        // About 75% opaque at rest so the frozen text below stays readable.
+        const int alpha = solid ? 246 : 188;
+        p.setBrush(theme.dark ? QColor(38, 38, 42, alpha) : QColor(250, 250, 252, alpha));
+        p.setPen(QPen(theme.dark ? QColor(255, 255, 255, 28) : QColor(0, 0, 0, 22), 1));
+        p.drawRoundedRect(QRectF(rect()).adjusted(.7, .7, -.7, -.7), 16, 16);
+    }
+    void enterEvent(QEnterEvent *event) override {
+        GlassSurface::enterEvent(event);
+        update();
+    }
+    void leaveEvent(QEvent *event) override {
+        GlassSurface::leaveEvent(event);
+        update();
+    }
+    bool eventFilter(QObject *object, QEvent *event) override {
+        if (object != grip)
+            return GlassSurface::eventFilter(object, event);
+        if (event->type() == QEvent::MouseButtonPress) {
+            auto *mouse = static_cast<QMouseEvent *>(event);
+            if (mouse->button() != Qt::LeftButton)
+                return false;
+            dragging = true;
+            dragOffset = mouse->globalPosition().toPoint() - pos();
+            grip->setCursor(Qt::ClosedHandCursor);
+            return true;
+        }
+        if (dragging &&
+            (event->type() == QEvent::MouseMove || event->type() == QEvent::MouseButtonRelease)) {
+            auto *mouse = static_cast<QMouseEvent *>(event);
+            moveWithin(mouse->globalPosition().toPoint() - dragOffset);
+            if (event->type() == QEvent::MouseButtonRelease) {
+                dragging = false;
+                grip->setCursor(Qt::OpenHandCursor);
+                update();
+                if (moved)
+                    moved();
+            }
+            return true;
+        }
+        if (event->type() == QEvent::MouseButtonDblClick) {
+            // Double-clicking the grip returns the bar to its default place.
+            toolbarFraction = {.5, -1};
+            if (reset)
+                reset();
+            return true;
+        }
+        return GlassSurface::eventFilter(object, event);
+    }
+
+  public:
+    QLabel *grip;
+    std::function<void()> moved, reset;
+    explicit SnapshotToolbar(QWidget *parent) : GlassSurface(parent) {
+        setObjectName("snapshotBar");
+        setProperty("overlayToolbar", true);
+        setAttribute(Qt::WA_Hover);
+        setAttribute(Qt::WA_NoMousePropagation);
+        setCursor(Qt::ArrowCursor);
+        grip = new QLabel("⋮⋮", this);
+        grip->setObjectName("snapshotBarGrip");
+        grip->setAccessibleName(UiText::tr("Move the snapshot toolbar"));
+        grip->setToolTip(UiText::tr("Drag to move · Double-click to reset"));
+        grip->setCursor(Qt::OpenHandCursor);
+        grip->setAlignment(Qt::AlignCenter);
+        grip->setFixedSize(22, 30);
+        grip->installEventFilter(this);
+    }
+    void moveWithin(QPoint point) {
+        if (!parentWidget())
+            return;
+        const auto area = parentWidget()->rect().adjusted(8, 8, -8, -8);
+        move(qBound(area.left(), point.x(), qMax(area.left(), area.right() - width())),
+             qBound(area.top(), point.y(), qMax(area.top(), area.bottom() - height())));
+    }
 };
 
 class SnapshotView : public QWidget {
@@ -466,6 +566,9 @@ class SnapshotView : public QWidget {
     double zoom = 1.0;
     QLabel *zoomLabel = nullptr;
     QPushButton *selectAllAction = nullptr, *translateAllAction = nullptr;
+    QPushButton *translateSelectionAction = nullptr, *copyAction = nullptr;
+    QPushButton *keepOpenAction = nullptr, *openAction = nullptr;
+    QComboBox *sessionTarget = nullptr;
     QSet<int> chosen;
     struct Region {
         SnapshotCard *card;
@@ -482,7 +585,7 @@ class SnapshotView : public QWidget {
     QTemporaryDir regionShots;
     bool keepSelection = false;
     int activeCard = 0;
-    QWidget *toolbar = nullptr;
+    SnapshotToolbar *toolbar = nullptr;
     QRectF mapImageRect(const QRectF &raw) const {
         const auto area = imageRect();
         const double scale = area.width() / image.width();
@@ -499,16 +602,95 @@ class SnapshotView : public QWidget {
         return {(selection.topLeft() - area.topLeft()) * scale, selection.size() * scale};
     }
     void updateHint() {
-        hint->setText(
-            sharedSession->multiple
-                ? UiText::tr("Select more text · Drag cards · Esc to leave")
-                : UiText::tr(
-                      "Select text · Hold Shift or Ctrl to keep the snapshot · Esc to leave"));
+        hint->setStyleSheet({});
+        hint->setText(cardsMode()
+                          ? UiText::tr("Select more text · Drag cards · Esc to leave")
+                          : UiText::tr("Select text · Keep open (or hold Shift) for several "
+                                       "translations · Esc to leave"));
     }
+    // Selections become cards in this snapshot instead of one quick translation.
+    bool cardsMode() const {
+        return sharedSession->multiple || sharedSession->keepOpen ||
+               sharedSession->target != "auto";
+    }
+    QString selectedText(bool fallbackToAll) const {
+        QString text, line;
+        for (int i = 0; i < words.size(); ++i) {
+            if (!chosen.contains(i) && !(fallbackToAll && chosen.isEmpty()))
+                continue;
+            const auto word = words[i].toObject();
+            const auto next = word["line"].toString();
+            if (!text.isEmpty())
+                text += next == line ? " " : "\n";
+            text += word["text"].toString();
+            line = next;
+        }
+        return text;
+    }
+    void copyText() {
+        const auto text = selectedText(true);
+        if (text.isEmpty())
+            return;
+        QApplication::clipboard()->setText(text);
+        hint->setText(chosen.isEmpty() ? UiText::tr("Copied all recognized text.")
+                                       : UiText::tr("Copied the selected text."));
+    }
+    void syncActions() {
+        if (translateSelectionAction)
+            translateSelectionAction->setEnabled(!chosen.isEmpty());
+        if (copyAction)
+            copyAction->setEnabled(!words.isEmpty());
+        if (openAction)
+            openAction->setEnabled(!words.isEmpty());
+    }
+    void syncSession() {
+        {
+            const QSignalBlocker blocker(keepOpenAction);
+            keepOpenAction->setChecked(sharedSession->keepOpen || sharedSession->multiple);
+        }
+        setLanguage(sessionTarget, sharedSession->target);
+        updateHint();
+    }
+    // Reuses this screenshot for another mode instead of capturing the screen again.
+    void handOver(const QString &mode) {
+        const auto &host = Modes::host();
+        if (host.config && !Modes::enabled(host.config(), mode)) {
+            if (host.status)
+                host.status(UiText::tr("%1 is turned off. Enable it in Settings → Modes.")
+                                .arg(Modes::title(mode)));
+            return;
+        }
+        const auto shot = image;
+        QPointer<QScreen> output = screen();
+        close();
+        Modes::captured(mode, shot, output);
+    }
+    void placeToolbar() {
+        toolbar->adjustSize();
+        toolbar->resize(qMin(toolbar->sizeHint().width(), width() - 16),
+                        toolbar->sizeHint().height());
+        const QSize free = size() - toolbar->size();
+        toolbar->moveWithin(toolbarFraction.y() < 0
+                                ? QPoint(free.width() / 2, 24)
+                                : QPoint(qRound(toolbarFraction.x() * free.width()),
+                                         qRound(toolbarFraction.y() * free.height())));
+    }
+    // Cards stay inside the screen and off the toolbar's rectangle, not the band above it.
     QPoint boundedPosition(QPoint point, QSize size) const {
-        const int top = toolbar ? toolbar->geometry().bottom() + 12 : 90;
-        return {qBound(8, point.x(), qMax(8, width() - size.width() - 8)),
-                qBound(top, point.y(), qMax(top, height() - size.height() - 8))};
+        QPoint position(qBound(8, point.x(), qMax(8, width() - size.width() - 8)),
+                        qBound(8, point.y(), qMax(8, height() - size.height() - 8)));
+        if (!toolbar || !toolbar->isVisible())
+            return position;
+        const auto bar = toolbar->geometry().adjusted(-10, -10, 10, 10);
+        if (!QRect(position, size).intersects(bar))
+            return position;
+        const int below = bar.bottom() + 1, above = bar.top() - size.height();
+        const bool fitsBelow = below + size.height() <= height() - 8, fitsAbove = above >= 8;
+        if (fitsBelow && (!fitsAbove || qAbs(below - position.y()) <= qAbs(above - position.y())))
+            position.setY(below);
+        else if (fitsAbove)
+            position.setY(above);
+        return position;
     }
     void activateCard(int id) {
         activeCard = id;
@@ -554,7 +736,7 @@ class SnapshotView : public QWidget {
         sharedSession->multiple = true;
         for (auto view : sharedSession->views)
             if (view)
-                view->updateHint();
+                view->syncSession();
         static const QColor colors[] = {QColor("#477edb"), QColor("#ad59be"), QColor("#258b80"),
                                         QColor("#bf7c2f"), QColor("#ce597a"), QColor("#6474bd")};
         const int id = ++sharedSession->nextCard;
@@ -634,7 +816,9 @@ class SnapshotView : public QWidget {
         card->show();
         activateCard(id);
         chosen.clear();
-        requestRegion(id, "auto", "auto");
+        syncActions();
+        card->setTarget(sharedSession->target);
+        requestRegion(id, "auto", sharedSession->target);
     }
     QRectF imageRect() const {
         QSizeF size = image.size();
@@ -668,6 +852,7 @@ class SnapshotView : public QWidget {
                     : region.intersects(box))
                 chosen.insert(i);
         }
+        syncActions();
     }
     void finish() {
         if (activated)
@@ -688,7 +873,7 @@ class SnapshotView : public QWidget {
             }
         if (text.isEmpty())
             return;
-        if (sharedSession->multiple || keepSelection) {
+        if (cardsMode() || keepSelection) {
             addRegion(text, boxes, bounds);
             return;
         }
@@ -760,6 +945,8 @@ class SnapshotView : public QWidget {
     }
     void resizeEvent(QResizeEvent *event) override {
         QWidget::resizeEvent(event);
+        if (toolbar)
+            placeToolbar();
         for (auto &region : regions) {
             if (region.card->isReading())
                 region.card->fitReader();
@@ -883,7 +1070,7 @@ class SnapshotView : public QWidget {
                     .toAlignedRect()
                     .adjusted(-12, -12, 12, 12)
                     .intersected(image.rect());
-            if (sharedSession->multiple || keepSelection) {
+            if (cardsMode() || keepSelection) {
                 if (!crop.isEmpty()) {
                     const auto path =
                         regionShots.filePath(QUuid::createUuid().toString(QUuid::Id128) + ".png");
@@ -939,7 +1126,18 @@ class SnapshotView : public QWidget {
         if (e->matches(QKeySequence::SelectAll)) {
             for (int i = 0; i < words.size(); ++i)
                 chosen.insert(i);
+            syncActions();
             update();
+        }
+        if (e->matches(QKeySequence::Copy))
+            copyText();
+        if (e->modifiers().testFlag(Qt::ControlModifier)) {
+            if (e->key() == Qt::Key_Plus || e->key() == Qt::Key_Equal)
+                setZoom(zoom * 1.4, rect().center());
+            else if (e->key() == Qt::Key_Minus)
+                setZoom(zoom / 1.4, rect().center());
+            else if (e->key() == Qt::Key_0)
+                setZoom(1, rect().center());
         }
         if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) {
             keepSelection = e->modifiers().testFlag(Qt::ShiftModifier) ||
@@ -983,6 +1181,7 @@ class SnapshotView : public QWidget {
         ready = true;
         selectAllAction->setEnabled(!words.isEmpty());
         translateAllAction->setEnabled(!words.isEmpty());
+        syncActions();
         QStringList recognized;
         for (auto w : words)
             recognized << w.toObject()["text"].toString();
@@ -997,6 +1196,7 @@ class SnapshotView : public QWidget {
         update();
     }
     void showError(const QString &text) {
+        hint->setStyleSheet("color:#e5484d;");
         hint->setText(UiText::tr("%1 · Select an area to retry").arg(text));
         ready = false;
         submitted = false;
@@ -1015,63 +1215,105 @@ class SnapshotView : public QWidget {
             recognized << entry.toObject()["text"].toString();
         setAccessibleDescription(recognized.join(' '));
         setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
-        auto *controls = new QVBoxLayout;
-        controls->setContentsMargins(18, 10, 18, 10);
-        controls->setSpacing(8);
+        toolbar = new SnapshotToolbar(this);
+        auto *controls = new QVBoxLayout(toolbar);
+        controls->setContentsMargins(14, 8, 14, 10);
+        controls->setSpacing(6);
+        auto *top = new QHBoxLayout;
+        top->setSpacing(8);
+        top->addWidget(toolbar->grip);
         hint = label(UiText::tr("Select text · Reading screen…"), "muted");
         hint->setWordWrap(true);
-        hint->setAlignment(Qt::AlignCenter);
-        controls->addWidget(hint);
+        top->addWidget(hint, 1);
+        auto *cancel = iconButton("close", UiText::tr("Cancel"));
+        cancel->setToolTip(UiText::tr("Leave the snapshot (Esc)"));
+        top->addWidget(cancel);
+        controls->addLayout(top);
         auto *actions = new QHBoxLayout;
-        actions->setSpacing(8);
-        auto *less = button("−"), *more = button("+");
-        less->setAccessibleName(UiText::tr("Zoom out"));
-        more->setAccessibleName(UiText::tr("Zoom in"));
-        zoomLabel = label("100%");
-        auto *fit = button(UiText::tr("Fit"));
+        actions->setSpacing(6);
         auto *all = button(UiText::tr("Select all"));
+        all->setToolTip(UiText::tr("Select all recognized text (Ctrl+A)"));
         selectAllAction = all;
         all->setEnabled(false);
+        copyAction = button(UiText::tr("Copy text"));
+        copyAction->setToolTip(
+            UiText::tr("Copy the selected text, or all recognized text, without translating "
+                       "(Ctrl+C)"));
+        copyAction->setEnabled(false);
         auto *translate = button(UiText::tr("Translate selection"));
+        translate->setToolTip(UiText::tr("Translate the selected words (Enter)"));
+        translateSelectionAction = translate;
+        translate->setEnabled(false);
         auto *translateAll = button(UiText::tr("Translate all"), "primary");
         translateAllAction = translateAll;
         translateAll->setEnabled(false);
-        auto *cancel = button(UiText::tr("Cancel"));
-        auto *advanced = button(UiText::tr("Zoom"));
-        advanced->setAccessibleName(UiText::tr("Snapshot zoom controls"));
-        advanced->setCheckable(true);
-        for (auto *action : {all, translate, translateAll, advanced, cancel})
+        sessionTarget = languages(false);
+        compactLanguage(sessionTarget, "snapshotSessionTarget");
+        sessionTarget->setItemText(0, UiText::tr("Auto target"));
+        sessionTarget->setAccessibleName(UiText::tr("Target language for new selections"));
+        sessionTarget->setToolTip(sessionTarget->accessibleName());
+        sessionTarget->setMinimumWidth(130);
+        setLanguage(sessionTarget, sharedSession->target);
+        keepOpenAction = button(UiText::tr("Keep open"));
+        keepOpenAction->setCheckable(true);
+        keepOpenAction->setChecked(sharedSession->keepOpen || sharedSession->multiple);
+        keepOpenAction->setToolTip(
+            UiText::tr("Keep the snapshot open and show each selection as a card (or hold Shift)"));
+        for (QWidget *action : QList<QWidget *>{all, copyAction, translate, translateAll,
+                                                sessionTarget, keepOpenAction})
             actions->addWidget(action);
         controls->addLayout(actions);
-        auto *zoomControls = new QWidget;
-        auto *zoomActions = new QHBoxLayout(zoomControls);
-        zoomActions->setContentsMargins(0, 0, 0, 0);
-        zoomActions->addStretch();
-        for (QWidget *action : QList<QWidget *>{less, zoomLabel, more, fit})
-            zoomActions->addWidget(action);
-        zoomActions->addStretch();
-        controls->addWidget(zoomControls);
-        zoomControls->hide();
-        connect(advanced, &QPushButton::toggled, zoomControls, &QWidget::setVisible);
-        auto *bar = new GlassSurface;
-        toolbar = bar;
-        bar->setProperty("overlayToolbar", true);
-        bar->setObjectName("snapshotBar");
-        bar->setLayout(controls);
-        auto *layout = new QVBoxLayout(this);
-        layout->setContentsMargins(24, 24, 24, 24);
-        layout->addWidget(bar, 0, Qt::AlignHCenter);
-        layout->addStretch();
-        connect(less, &QPushButton::clicked, this,
+        auto *more = new QHBoxLayout;
+        more->setSpacing(6);
+        auto *zoomOut = button("−"), *zoomIn = button("+");
+        zoomOut->setAccessibleName(UiText::tr("Zoom out"));
+        zoomOut->setToolTip(UiText::tr("Zoom out (Ctrl+-)"));
+        zoomIn->setAccessibleName(UiText::tr("Zoom in"));
+        zoomIn->setToolTip(UiText::tr("Zoom in (Ctrl++)"));
+        zoomLabel = label("100%");
+        zoomLabel->setMinimumWidth(42);
+        zoomLabel->setAlignment(Qt::AlignCenter);
+        auto *fit = button(UiText::tr("Fit"));
+        fit->setToolTip(UiText::tr("Fit the screenshot (Ctrl+0)"));
+        auto *open = button(UiText::tr("Open in translator"));
+        open->setToolTip(UiText::tr("Edit and translate the selected or recognized text in the "
+                                    "full translator"));
+        openAction = open;
+        open->setEnabled(false);
+        auto *screenMode = button(Modes::title("screen_translate"));
+        screenMode->setObjectName("snapshotScreenTranslate");
+        screenMode->setToolTip(UiText::tr("Translate every block of text on this screen"));
+        auto *searchMode = button(Modes::title("visual_search"));
+        searchMode->setObjectName("snapshotVisualSearch");
+        searchMode->setToolTip(UiText::tr("Search an area of this screenshot on the web"));
+        for (QWidget *action : QList<QWidget *>{zoomOut, zoomLabel, zoomIn, fit})
+            more->addWidget(action);
+        more->addStretch();
+        for (QWidget *action : QList<QWidget *>{open, screenMode, searchMode})
+            more->addWidget(action);
+        controls->addLayout(more);
+        toolbar->moved = [this] {
+            const QSize free = size() - toolbar->size();
+            toolbarFraction = {free.width() > 0 ? qreal(toolbar->x()) / free.width() : .5,
+                               free.height() > 0 ? qreal(toolbar->y()) / free.height() : 0};
+            for (auto &region : regions)
+                if (!region.card->isReading())
+                    region.card->move(boundedPosition(region.card->pos(), region.card->size()));
+            update();
+        };
+        placeToolbar();
+        connect(zoomOut, &QPushButton::clicked, this,
                 [this] { setZoom(zoom / 1.4, rect().center()); });
-        connect(more, &QPushButton::clicked, this,
+        connect(zoomIn, &QPushButton::clicked, this,
                 [this] { setZoom(zoom * 1.4, rect().center()); });
         connect(fit, &QPushButton::clicked, this, [this] { setZoom(1, rect().center()); });
         connect(all, &QPushButton::clicked, this, [this] {
             for (int i = 0; i < words.size(); ++i)
                 chosen.insert(i);
+            syncActions();
             update();
         });
+        connect(copyAction, &QPushButton::clicked, this, [this] { copyText(); });
         connect(translate, &QPushButton::clicked, this, [this] {
             const auto modifiers = QApplication::keyboardModifiers();
             keepSelection =
@@ -1086,6 +1328,28 @@ class SnapshotView : public QWidget {
                 modifiers.testFlag(Qt::ShiftModifier) || modifiers.testFlag(Qt::ControlModifier);
             finish();
         });
+        connect(sessionTarget, &QComboBox::activated, this, [this] {
+            sharedSession->target = languageValue(sessionTarget);
+            for (auto view : sharedSession->views)
+                if (view && view != this)
+                    view->syncSession();
+        });
+        connect(keepOpenAction, &QPushButton::toggled, this, [this](bool checked) {
+            sharedSession->keepOpen = checked;
+            for (auto view : sharedSession->views)
+                if (view)
+                    view->syncSession();
+        });
+        connect(open, &QPushButton::clicked, this, [this] {
+            const auto text = selectedText(true);
+            if (text.isEmpty() || !Modes::host().translateText)
+                return;
+            const auto translateText = Modes::host().translateText;
+            close();
+            translateText(text);
+        });
+        connect(screenMode, &QPushButton::clicked, this, [this] { handOver("screen_translate"); });
+        connect(searchMode, &QPushButton::clicked, this, [this] { handOver("visual_search"); });
         connect(cancel, &QPushButton::clicked, this, [this] {
             close();
             send({{"type", "cancel"}});
@@ -1095,9 +1359,9 @@ class SnapshotView : public QWidget {
         setCursor(Qt::IBeamCursor);
         setFocusPolicy(Qt::StrongFocus);
         setAccessibleName(
-            UiText::tr("Screenshot text selection. Hold Shift or Control while selecting for "
-                       "multiple translations. "
-                       "Control A selects all; Enter translates; Escape cancels."));
+            UiText::tr("Screenshot text selection. Turn on Keep open, or hold Shift or Control "
+                       "while selecting, for multiple translations. Control A selects all; "
+                       "Control C copies; Enter translates; Escape cancels."));
         auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), this);
         escape->setContext(Qt::WidgetWithChildrenShortcut);
         connect(escape, &QShortcut::activated, this, [this] {
@@ -1307,9 +1571,7 @@ class QuickPopup : public GlassWindow {
             move(qBound(area.left(), cursor.x() + 18, area.right() - width()),
                  qBound(area.top(), cursor.y() + 20, area.bottom() - height()));
         }
-        show();
-        raise();
-        activateWindow();
+        Activation::bringToFront(this);
         QTimer::singleShot(120, this, [this] { opening = false; });
     }
     void busy() {
@@ -1468,9 +1730,7 @@ class Window : public GlassWindow {
         quickSession = false;
         if (quick)
             quick->hide();
-        show();
-        raise();
-        activateWindow();
+        Activation::bringToFront(this, {}, true);
         sourceText->setFocus(Qt::OtherFocusReason);
         QTimer::singleShot(0, this, [this] {
             if (isVisible() && QApplication::activeWindow() == this)
@@ -1525,22 +1785,21 @@ class Window : public GlassWindow {
         }
     }
     void loadImage(const QString &path, QScreen *targetScreen = nullptr, bool imageMetadata = false,
-                   bool desktopImage = false) {
+                   bool desktopImage = false, const QString &purpose = "snapshot") {
         QImageReader reader(path);
         const QSize size = reader.size();
         if (!size.isValid() || qint64(size.width()) * size.height() > 120000000) {
-            receive({{"type", "error"},
-                     {"text", UiText::tr("Image is invalid or exceeds 120 megapixels.")}});
+            showCaptureError(UiText::tr("Image is invalid or exceeds 120 megapixels."));
             return;
         }
         auto img = reader.read();
         if (img.isNull()) {
-            receive({{"type", "error"}, {"text", UiText::tr("Could not open screenshot.")}});
+            showCaptureError(UiText::tr("Could not open screenshot."));
             return;
         }
         auto *screen = Capture::imageScreen(
             img, targetScreen ? targetScreen : Capture::fallbackScreen(), imageMetadata);
-        if (const auto purpose = std::exchange(capturePurpose, "snapshot"); purpose != "snapshot") {
+        if (purpose != "snapshot") {
             // Optional modes work on the monitor the shortcut was used on.
             QImage shot = img;
             if (desktopImage || (imageMetadata && img.text("screen").isEmpty())) {
@@ -1567,9 +1826,8 @@ class Window : public GlassWindow {
         if (desktopImage || (imageMetadata && img.text("screen").isEmpty()))
             crops = Capture::desktopCrops(img.size(), geometries);
         if (desktopImage && crops.isEmpty()) {
-            receive({{"type", "error"},
-                     {"text", UiText::tr("The screenshot does not match the monitor layout. Try "
-                                         "Current monitor or System picker.")}});
+            showCaptureError(UiText::tr("The screenshot does not match the monitor layout. Try "
+                                        "Current monitor or System picker."));
             return;
         }
         if (crops.isEmpty()) {
@@ -1580,8 +1838,10 @@ class Window : public GlassWindow {
         hide();
         const auto screenshotPath =
             shots.filePath(QUuid::createUuid().toString(QUuid::Id128) + ".png");
-        if (!QFile::copy(path, screenshotPath)) {
-            setStatus(UiText::tr("Could not prepare screenshot."));
+        if (!ensureShots() || !QFile::copy(path, screenshotPath)) {
+            showCaptureError(UiText::tr("Could not prepare the screenshot in %1. Check free space "
+                                        "and permissions.")
+                                 .arg(shots.path()));
             return;
         }
         snapshotSession = std::make_shared<SnapshotSession>();
@@ -1595,8 +1855,10 @@ class Window : public GlassWindow {
                         return;
                     const auto path =
                         shots.filePath(QUuid::createUuid().toString(QUuid::Id128) + ".png");
-                    if (!crop.save(path))
+                    if (!ensureShots() || !crop.save(path)) {
+                        (*holder)->showError(UiText::tr("Could not prepare this region"));
                         return;
+                    }
                     ocrTargets.insert(path, {{*holder, {}, offset}});
                     send({{"type", "ocr"}, {"path", path}});
                 },
@@ -1618,26 +1880,32 @@ class Window : public GlassWindow {
         }
         send({{"type", "ocr"}, {"path", screenshotPath}});
     }
-    void capturePortal(unsigned generation) {
+    void capturePortal(unsigned generation, const QString &previousFailure = {}) {
+        const auto mode = config["capture_mode"].toString("auto");
         portal.screenshot(
-            [this, generation](QString uri, QString error) {
+            [this, generation, mode, previousFailure](QString uri, QString error) {
                 if (generation != captureGeneration)
                     return;
                 if (!error.isEmpty()) {
-                    receive({{"type", "error"}, {"text", error}});
+                    captureFailed(previousFailure.isEmpty()
+                                      ? error
+                                      : UiText::tr("%1 The screenshot portal also failed: %2")
+                                            .arg(previousFailure, error));
                     return;
                 }
                 QUrl url(uri);
                 if (!url.isLocalFile()) {
-                    receive(
-                        {{"type", "error"},
-                         {"text", UiText::tr("Screenshot portal returned an unsupported URI.")}});
+                    captureFailed(UiText::tr("Screenshot portal returned an unsupported URI."));
                     return;
                 }
-                loadImage(url.toLocalFile(), captureScreen, true,
-                          config["capture_mode"].toString() == "desktop");
+                const auto path = url.toLocalFile();
+                loadCaptured(path, true, mode == "desktop");
+                // A non-interactive portal screenshot is written for this request only; do not
+                // leave copies of the screen in the user's folders.
+                if (mode != "picker" && mode != "region")
+                    QFile::remove(path);
             },
-            config["capture_mode"].toString("auto"));
+            mode);
     }
     // Translate selection reads what is already selected in the frontmost application.
     void readSelection() {
@@ -1667,9 +1935,67 @@ class Window : public GlassWindow {
                (ignoreClipboardUntil.isValid() && ignoreClipboardUntil.elapsed() < 1500);
     }
     // Who receives the next screenshot: Snapshot, or an optional mode (see modes.hpp).
-    QString capturePurpose = "snapshot";
+    QString capturePurpose = "snapshot", retryPurpose = "snapshot";
+    bool captureInFlight = false;
+    QElapsedTimer captureStarted, captureErrorShown;
+    // The tray app runs for days; tmpfiles.d may delete an idle directory under /tmp.
+    bool ensureShots() { return shots.isValid() && QDir().mkpath(shots.path()); }
+    // Every capture ends in loadCaptured(), captureFailed() or captureCancelled(), so a purpose
+    // never leaks into the next screenshot or into Open image.
+    void loadCaptured(const QString &path, bool imageMetadata, bool desktopImage) {
+        captureInFlight = false;
+        loadImage(path, captureScreen, imageMetadata, desktopImage,
+                  std::exchange(capturePurpose, "snapshot"));
+    }
+    void loadCapturedImage(const QImage &captured) {
+        if (captured.isNull()) {
+            captureCancelled();
+            return;
+        }
+        const auto path = shots.filePath(QUuid::createUuid().toString(QUuid::Id128) + ".png");
+        if (ensureShots() && captured.save(path))
+            loadCaptured(path, false, config["capture_mode"].toString() == "desktop");
+        else
+            captureFailed(UiText::tr("Could not save the captured image."));
+        QFile::remove(path);
+    }
+    void captureCancelled() {
+        captureInFlight = false;
+        capturePurpose = "snapshot";
+    }
+    void captureFailed(const QString &text) {
+        captureInFlight = false;
+        retryPurpose = std::exchange(capturePurpose, "snapshot");
+        showCaptureError(text);
+    }
+    // Capture and OCR problems usually happen while every Ranslator window is hidden. Use a surface
+    // the user can see: the open snapshot, a desktop notification, or the quick popup/window.
+    void showCaptureError(const QString &text) {
+        setStatus(text);
+        if (overlay && overlay->isVisible()) {
+            overlay->showError(text);
+            return;
+        }
+        if (!smokeMode && tray && tray->isVisible() && QSystemTrayIcon::supportsMessages()) {
+            captureErrorShown.start();
+            tray->showMessage(
+                UiText::tr("Snapshot failed"),
+                UiText::tr("%1\nTry again, or choose another method in Settings → Screen text.")
+                    .arg(text),
+                QSystemTrayIcon::Warning, 12000);
+            return;
+        }
+        receive({{"type", "error"}, {"text", text}});
+    }
     void capture(const QString &purpose = "snapshot") {
+        // A repeated shortcut (or --snapshot plus a shortcut) must not abort the screenshot that
+        // is about to arrive.
+        if (captureInFlight && purpose == capturePurpose && captureStarted.isValid() &&
+            captureStarted.elapsed() < 1500)
+            return;
         capturePurpose = purpose;
+        captureInFlight = true;
+        captureStarted.start();
         captureNeedsFrameDelay =
             isVisible() || (quick && quick->isVisible()) || (overlay && overlay->isVisible());
         ++quickPlacementGeneration;
@@ -1684,13 +2010,19 @@ class Window : public GlassWindow {
             captureSelector->close();
         if (captureProcess)
             captureProcess->kill();
+        if (!ensureShots()) {
+            captureFailed(UiText::tr("Could not create a temporary folder for the screenshot in "
+                                     "%1. Check free space and permissions.")
+                              .arg(QDir::tempPath()));
+            return;
+        }
         if (gnomeDesktop.available() && !Capture::x11Available() &&
             config["capture_mode"].toString("auto") != "picker") {
             auto start = [this, generation](QJsonObject context, const QString &error) {
                 if (generation != captureGeneration)
                     return;
                 if (!error.isEmpty()) {
-                    receive({{"type", "error"}, {"text", error}});
+                    captureFailed(error);
                     return;
                 }
                 captureScreen = GnomeDesktop::screenForContext(context);
@@ -1720,7 +2052,8 @@ class Window : public GlassWindow {
         if (quick)
             quick->hide();
         closeSnapshots();
-        QTimer::singleShot(wasVisible ? 40 : 0, this, [this, generation, gnomeMonitor] {
+        // Let the compositor unmap our windows before the screen is read (several frames).
+        QTimer::singleShot(wasVisible ? 120 : 0, this, [this, generation, gnomeMonitor] {
             if (generation != captureGeneration)
                 return;
             const auto mode = config["capture_mode"].toString("auto");
@@ -1731,24 +2064,14 @@ class Window : public GlassWindow {
                         if (generation != captureGeneration)
                             return;
                         if (!error.isEmpty()) {
-                            receive({{"type", "error"}, {"text", error}});
+                            captureFailed(error);
                             return;
                         }
                         if (auto *screen = GnomeDesktop::screenForContext(context))
                             captureScreen = screen;
-                        auto finish = [this, generation, mode](QImage captured) {
-                            if (generation != captureGeneration || captured.isNull())
-                                return;
-                            const auto path =
-                                shots.filePath(QUuid::createUuid().toString(QUuid::Id128) + ".png");
-                            if (captured.save(path))
-                                loadImage(path, captureScreen, false,
-                                          config["capture_mode"].toString() == "desktop");
-                            else
-                                receive(
-                                    {{"type", "error"},
-                                     {"text", UiText::tr("Could not save the captured image.")}});
-                            QFile::remove(path);
+                        auto finish = [this, generation](QImage captured) {
+                            if (generation == captureGeneration)
+                                loadCapturedImage(captured);
                         };
                         if (mode == "region")
                             captureSelector =
@@ -1764,22 +2087,12 @@ class Window : public GlassWindow {
                     if (generation != captureGeneration)
                         return;
                     if (!error.isEmpty()) {
-                        receive({{"type", "error"}, { "text", error }});
+                        captureFailed(error);
                         return;
                     }
-                    auto finish = [this, generation, mode](QImage captured) {
-                        if (generation != captureGeneration || captured.isNull())
-                            return;
-                        const auto path =
-                            shots.filePath(QUuid::createUuid().toString(QUuid::Id128) + ".png");
-                        if (captured.save(path))
-                            loadImage(path, captureScreen, false,
-                                      config["capture_mode"].toString() == "desktop");
-                        else
-                            receive({{"type", "error"},
-                                     { "text",
-                                       UiText::tr("Could not save the captured image.") }});
-                        QFile::remove(path);
+                    auto finish = [this, generation](QImage captured) {
+                        if (generation == captureGeneration)
+                            loadCapturedImage(captured);
                     };
                     if (mode == "region" || mode == "picker")
                         captureSelector = Capture::selectRegion(this, image, captureScreen, finish);
@@ -1790,18 +2103,14 @@ class Window : public GlassWindow {
 #endif
             if (mode != "picker" && Capture::x11Available()) {
                 captureSelector = Capture::captureX11(
-                    this, mode, captureScreen, [this, generation](QImage image) {
-                        if (generation != captureGeneration || image.isNull())
+                    this, mode, captureScreen, [this, generation, mode](QImage image) {
+                        if (generation != captureGeneration)
                             return;
-                        const auto path =
-                            shots.filePath(QUuid::createUuid().toString(QUuid::Id128) + ".png");
-                        if (image.save(path))
-                            loadImage(path, captureScreen, false,
-                                      config["capture_mode"].toString() == "desktop");
+                        if (image.isNull() && mode != "region")
+                            captureFailed(
+                                UiText::tr("The X11 server did not return a screenshot."));
                         else
-                            receive({{"type", "error"},
-                                     {"text", UiText::tr("Could not save the captured image.")}});
-                        QFile::remove(path);
+                            loadCapturedImage(image);
                     });
                 return;
             }
@@ -1809,47 +2118,92 @@ class Window : public GlassWindow {
                 capturePortal(generation);
                 return;
             }
-            const auto path = shots.filePath(QUuid::createUuid().toString(QUuid::Id128) + ".png");
-            auto *process = new QProcess(this);
-            captureProcess = process;
-            const auto command = Capture::spectacleCommand(mode, path);
-            process->setProcessEnvironment(command.environment);
-            process->setStandardOutputFile(QProcess::nullDevice());
-            process->setStandardErrorFile(QProcess::nullDevice());
-            auto complete = [this, generation, path, mode, process](bool failed) {
-                if (process->property("handled").toBool())
-                    return;
-                process->setProperty("handled", true);
-                process->deleteLater();
-                if (generation == captureGeneration) {
-                    if (!failed && QFile::exists(path))
-                        loadImage(path, captureScreen, mode != "desktop", mode == "desktop");
-                    else if (mode == "auto")
-                        capturePortal(generation);
-                    else
-                        receive(
-                            {{"type", "error"},
-                             {"text",
-                              UiText::tr("Capture cancelled or unavailable. Try System picker in "
-                                         "Settings → Screen text.")}});
-                }
-                QFile::remove(path);
-            };
-            connect(process, &QProcess::finished, this,
-                    [complete](int code, QProcess::ExitStatus status) {
-                        complete(code != 0 || status != QProcess::NormalExit);
-                    });
-            connect(process, &QProcess::errorOccurred, this,
-                    [complete](QProcess::ProcessError error) {
-                        if (error == QProcess::FailedToStart)
-                            complete(true);
-                    });
-            QTimer::singleShot(mode == "region" ? 120000 : 15000, process, [process] {
-                if (process->state() != QProcess::NotRunning)
-                    process->kill();
-            });
-            process->start(command.program, command.arguments);
+            captureWithSpectacle(generation, mode);
         });
+    }
+    void captureWithSpectacle(unsigned generation, const QString &mode) {
+        const auto path = shots.filePath(QUuid::createUuid().toString(QUuid::Id128) + ".png");
+        auto *process = new QProcess(this);
+        captureProcess = process;
+        const auto command = Capture::spectacleCommand(mode, path);
+        process->setProcessEnvironment(command.environment);
+        process->setStandardOutputFile(QProcess::nullDevice());
+        // Keep Spectacle's own explanation for the message and the journal.
+        auto errors = std::make_shared<QByteArray>();
+        connect(process, &QProcess::readyReadStandardError, this, [process, errors] {
+            errors->append(process->readAllStandardError());
+            if (errors->size() > 2048)
+                *errors = errors->right(2048);
+        });
+        auto complete = [this, generation, path, mode, process, errors](const QString &failure) {
+            if (process->property("handled").toBool())
+                return;
+            process->setProperty("handled", true);
+            if (process->state() == QProcess::NotRunning)
+                errors->append(process->readAllStandardError());
+            process->deleteLater();
+            if (generation != captureGeneration) {
+                QFile::remove(path);
+                return;
+            }
+            if (!failure.isEmpty()) {
+                QFile::remove(path);
+                spectacleFailed(generation, mode, failure, *errors);
+                return;
+            }
+            // Exit code 0 can precede the file (for example a hand-off to another Spectacle
+            // instance), so wait for a complete image instead of checking once.
+            Capture::waitForImage(
+                this, path, mode == "region" ? 600 : 3000,
+                [this, generation, path, mode, errors](bool ready) {
+                    if (generation == captureGeneration) {
+                        if (ready)
+                            loadCaptured(path, mode != "desktop", mode == "desktop");
+                        else if (mode == "region")
+                            captureCancelled(); // Esc in Spectacle's area selector.
+                        else
+                            spectacleFailed(
+                                generation, mode,
+                                UiText::tr("Spectacle finished without saving a screenshot."),
+                                *errors);
+                    }
+                    QFile::remove(path);
+                });
+        };
+        connect(process, &QProcess::finished, this,
+                [complete, process](int code, QProcess::ExitStatus status) {
+                    complete(process->property("timedOut").toBool()
+                                 ? UiText::tr("Spectacle did not finish in time.")
+                             : status != QProcess::NormalExit
+                                 ? UiText::tr("Spectacle stopped unexpectedly.")
+                             : code != 0 ? UiText::tr("Spectacle failed with code %1.").arg(code)
+                                         : QString());
+                });
+        connect(process, &QProcess::errorOccurred, this, [complete](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart)
+                complete(UiText::tr("Spectacle could not be started."));
+        });
+        QTimer::singleShot(mode == "region" ? 120000 : 15000, process, [process] {
+            if (process->state() != QProcess::NotRunning) {
+                process->setProperty("timedOut", true);
+                process->kill();
+            }
+        });
+        process->start(command.program, command.arguments);
+    }
+    void spectacleFailed(unsigned generation, const QString &mode, const QString &failure,
+                         const QByteArray &errors) {
+        const auto detail = QString::fromLocal8Bit(errors).simplified().right(240);
+        qWarning("Ranslator: Spectacle capture failed: %s %s", qPrintable(failure),
+                 qPrintable(detail));
+        const auto reason = detail.isEmpty() ? failure : failure + " (" + detail + ")";
+        // Every non-interactive mode can use the portal, which reaches the same compositor
+        // screenshot service without Spectacle. The region selector cannot be replayed.
+        if (mode != "region") {
+            capturePortal(generation, reason);
+            return;
+        }
+        captureFailed(reason);
     }
     QString validateShortcuts(const QJsonObject &candidate) {
         QSet<QString> used;
@@ -2216,8 +2570,9 @@ class Window : public GlassWindow {
     void openSettings() {
         autostart->refresh();
         if (settings) {
-            settings->show();
-            settings->raise();
+            // An existing dialog may be behind other windows; show() and raise() cannot bring it
+            // forward on Wayland.
+            Activation::bringToFront(settings, {}, true);
             return;
         }
         auto *dialog = new GlassDialog(this);
@@ -3028,7 +3383,7 @@ class Window : public GlassWindow {
             }
             send({{"type", "save_config"}, {"config", candidate}});
         });
-        dialog->show();
+        Activation::bringToFront(dialog);
     }
 
   protected:
@@ -3330,6 +3685,13 @@ class Window : public GlassWindow {
             qApp->quit();
         });
         tray->setContextMenu(menu);
+        // Clicking a recent "Snapshot failed" notification tries the same capture again.
+        connect(tray, &QSystemTrayIcon::messageClicked, this, [this] {
+            if (captureErrorShown.isValid() && captureErrorShown.elapsed() < 15000) {
+                captureErrorShown.invalidate();
+                capture(retryPurpose);
+            }
+        });
         connect(tray, &QSystemTrayIcon::activated, this,
                 [this](QSystemTrayIcon::ActivationReason reason) {
                     if (reason == QSystemTrayIcon::Trigger)
@@ -3374,6 +3736,8 @@ class Window : public GlassWindow {
         registerShortcuts();
     }
     void launch(const QJsonObject &command) {
+        // The launcher's activation token lets the requested window take focus on Wayland.
+        Activation::adopt(command);
         const auto image = command["_image"].toString();
         if (!image.isEmpty())
             loadImage(image);
@@ -3586,6 +3950,7 @@ class Window : public GlassWindow {
             ++quickPlacementGeneration;
             quickPending = false;
             ++captureGeneration;
+            captureCancelled();
             portal.cancelScreenshots();
             gnomeDesktop.cancelCapture();
             if (captureSelector)
@@ -3698,6 +4063,8 @@ extern "C" int ranslator_ui_run(const char *settings, Callback cb, bool backgrou
     static int argc = 1;
     static char name[] = "ranslator";
     static char *argv[] = {name, nullptr};
+    // Read before QApplication: the xcb plugin clears DESKTOP_STARTUP_ID while starting.
+    const auto launchContext = Activation::launchContext();
 #ifdef Q_OS_MACOS
     QCoreApplication::setAttribute(Qt::AA_MacDontSwapCtrlAndMeta);
 #endif
@@ -3720,20 +4087,32 @@ extern "C" int ranslator_ui_run(const char *settings, Callback cb, bool backgrou
     QLocalServer server;
     if (!smoke) {
         if (!lock.tryLock(0)) {
-            QLocalSocket socket;
-            socket.connectToServer("io.github.ranslator.Ranslator");
-            if (socket.waitForConnected(1000)) {
-                const auto startup = QJsonDocument::fromJson(settings).object();
-                socket.write(QJsonDocument(QJsonObject{{"_image", startup["_image"]},
-                                                       {"_action", startup["_action"]},
-                                                       {"_quit", startup["_quit"]},
-                                                       {"_settings", startup["_settings"]},
-                                                       {"_window", startup["_window"]}})
-                                 .toJson(QJsonDocument::Compact) +
-                             "\n");
-                socket.waitForBytesWritten(500);
+            const auto startup = QJsonDocument::fromJson(settings).object();
+            QJsonObject request{{"_image", startup["_image"]},
+                                {"_action", startup["_action"]},
+                                {"_quit", startup["_quit"]},
+                                {"_settings", startup["_settings"]},
+                                {"_window", startup["_window"]}};
+            // Forward this launch's activation token so the running instance may take focus.
+            for (auto it = launchContext.begin(); it != launchContext.end(); ++it)
+                request.insert(it.key(), it.value());
+            const auto line = QJsonDocument(request).toJson(QJsonDocument::Compact) + "\n";
+            // The running instance may be busy for a moment (for example while starting).
+            for (int attempt = 0; attempt < 3; ++attempt) {
+                QLocalSocket socket;
+                socket.connectToServer("io.github.ranslator.Ranslator");
+                if (socket.waitForConnected(1000)) {
+                    socket.write(line);
+                    if (socket.bytesToWrite() == 0 || socket.waitForBytesWritten(1000)) {
+                        socket.waitForDisconnected(2000);
+                        return 0;
+                    }
+                }
+                QThread::msleep(250);
             }
-            return 0;
+            fprintf(stderr, "Ranslator is already running but did not answer. Quit it from the "
+                            "tray (or end the process) and start it again.\n");
+            return 1;
         }
         QLocalServer::removeServer("io.github.ranslator.Ranslator");
         server.setSocketOptions(QLocalServer::UserAccessOption);
@@ -3785,7 +4164,9 @@ extern "C" int ranslator_ui_run(const char *settings, Callback cb, bool backgrou
             }
         });
     } else {
-        const auto startup = QJsonDocument::fromJson(settings).object();
+        auto startup = QJsonDocument::fromJson(settings).object();
+        for (auto it = launchContext.begin(); it != launchContext.end(); ++it)
+            startup.insert(it.key(), it.value());
         QTimer::singleShot(0, window, [startup] {
             send({{"type", "ready"}});
             if (startup.contains("_image") || startup.contains("_quit") ||

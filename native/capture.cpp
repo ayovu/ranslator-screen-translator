@@ -1,5 +1,6 @@
 #include "capture.hpp"
 #include "i18n.hpp"
+#include <memory>
 #ifdef Q_OS_MACOS
 #include "macos.hpp"
 #endif
@@ -107,7 +108,11 @@ bool directCaptureAvailable() {
                 : !QStandardPaths::findExecutable("spectacle").isEmpty());
 }
 QStringList spectacleArguments(const QString &mode, const QString &path) {
+    // Spectacle is a unique application. Without --new-instance a resident instance (D-Bus
+    // activated by the Print key, or an open Spectacle window) takes the request and this
+    // process exits with code 0 before the file exists.
     return {"--background",
+            "--new-instance",
             "--nonotify",
             "--delay",
             "0",
@@ -131,6 +136,37 @@ Command spectacleCommand(const QString &mode, const QString &path) {
     }
     command.arguments.append(spectacleArguments(mode, path));
     return command;
+}
+void waitForImage(QObject *owner, const QString &path, int timeoutMs,
+                  std::function<void(bool)> done) {
+    struct State {
+        QElapsedTimer elapsed;
+        qint64 size = -1;
+        int stable = 0;
+    };
+    auto state = std::make_shared<State>();
+    state->elapsed.start();
+    auto *timer = new QTimer(owner);
+    timer->setInterval(50);
+    auto check = [timer, state, path, timeoutMs, done = std::move(done)] {
+        const QFileInfo info(path);
+        const qint64 size = info.exists() ? info.size() : -1;
+        // A complete image has a readable header and a size that stopped growing.
+        state->stable = size > 0 && size == state->size ? state->stable + 1 : 0;
+        state->size = size;
+        bool ready = false;
+        if (state->stable >= 1) {
+            QImageReader reader(path);
+            ready = reader.canRead() && reader.size().isValid();
+        }
+        if (!ready && state->elapsed.elapsed() < timeoutMs)
+            return;
+        timer->stop();
+        timer->deleteLater();
+        done(ready);
+    };
+    QObject::connect(timer, &QTimer::timeout, owner, check);
+    timer->start();
 }
 QString temporaryDirectoryTemplate() {
     if (!QFile::exists("/.flatpak-info"))
