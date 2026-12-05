@@ -449,9 +449,9 @@ class Overlay final : public QWidget {
         modes->setAccessibleName(UiText::tr("Capture mode"));
         row->addWidget(modes);
         row->addWidget(Design::overlayDivider());
-        searchButton = tagged(
-            Design::overlayPrimary("search-area", {UiText::tr("Search image"), UiText::tr("Retry")}),
-            "search");
+        searchButton = tagged(Design::overlayPrimary(
+                                  "search-area", {UiText::tr("Search image"), UiText::tr("Retry")}),
+                              "search");
         searchButton->setAccessibleName(searchButton->text());
         engineBox = new GlassComboBox;
         engineBox->setObjectName("visualSearchEngineChoice");

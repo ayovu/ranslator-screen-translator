@@ -18,8 +18,8 @@ static QByteArray synthetic(int toneMs, int silenceMs) {
     QByteArray pcm;
     const int toneSamples = 16 * toneMs, total = 16 * (toneMs + silenceMs);
     for (int i = 0; i < total; ++i) {
-        const double value = i < toneSamples ? .3 * std::sin(2 * M_PI * 220 * i / 16000.0)
-                                             : (i % 7 - 3) / 32768.0;
+        const double value =
+            i < toneSamples ? .3 * std::sin(2 * M_PI * 220 * i / 16000.0) : (i % 7 - 3) / 32768.0;
         const auto sample = qint16(std::lround(value * 32767));
         pcm.append(char(sample & 0xff));
         pcm.append(char((sample >> 8) & 0xff));
@@ -27,7 +27,9 @@ static QByteArray synthetic(int toneMs, int silenceMs) {
     return pcm;
 }
 
-static QString screenshotDirectory() { return qEnvironmentVariable("RANSLATOR_DICTATE_SCREENSHOTS"); }
+static QString screenshotDirectory() {
+    return qEnvironmentVariable("RANSLATOR_DICTATE_SCREENSHOTS");
+}
 static void screenshot(QWidget *widget, const QString &name) {
     const auto directory = screenshotDirectory();
     if (!directory.isEmpty())
@@ -108,7 +110,8 @@ class DictationTests : public QObject {
         int end = 0;
         QCOMPARE(Dictation::insertAt("", 0, " hello ", &end), QString("hello"));
         QCOMPARE(end, 5);
-        QCOMPARE(Dictation::insertAt("Good morning", 4, "sunny", &end), QString("Good sunny morning"));
+        QCOMPARE(Dictation::insertAt("Good morning", 4, "sunny", &end),
+                 QString("Good sunny morning"));
         QCOMPARE(end, 10);
         QCOMPARE(Dictation::insertAt("Hi.", 3, "Bye.", &end), QString("Hi. Bye."));
         QCOMPARE(Dictation::insertAt("Hi. ", 99, "Bye.", &end), QString("Hi. Bye."));
@@ -161,7 +164,8 @@ class DictationTests : public QObject {
         screenshot(Dictation::pill(), "dictation-transcribing");
 
         // A stale reply is ignored; the current one is inserted and translated.
-        Modes::receive({{"type", "dictate_text"}, {"id", request["id"].toInt() - 1}, {"text", "old"}});
+        Modes::receive(
+            {{"type", "dictate_text"}, {"id", request["id"].toInt() - 1}, {"text", "old"}});
         QVERIFY(translated.isEmpty());
         Modes::receive({{"type", "dictate_text"}, {"id", request["id"]}, {"text", "middle"}});
         QCOMPARE(translated, QStringList{"Before middle after"});
@@ -178,7 +182,8 @@ class DictationTests : public QObject {
         const auto speech = qEnvironmentVariable("RANSLATOR_DICTATE_SPEECH");
         if (speech.isEmpty())
             QSKIP("Set RANSLATOR_DICTATE_SPEECH to a raw synthetic speech recording");
-        Dictation::setRecorderCommand({"/bin/sh", "-c", "cat \"$1\"; exec sleep 30", "fake", speech});
+        Dictation::setRecorderCommand(
+            {"/bin/sh", "-c", "cat \"$1\"; exec sleep 30", "fake", speech});
         Dictation::start();
         QTRY_VERIFY_WITH_TIMEOUT(!lastOfType("dictate_transcribe").isEmpty(), 10000);
         const auto path = lastOfType("dictate_transcribe")["path"].toString();
@@ -191,7 +196,9 @@ class DictationTests : public QObject {
             QFile::remove(keep);
             QVERIFY(QFile::copy(path, keep));
         }
-        Modes::receive({{"type", "dictate_error"}, {"id", lastOfType("dictate_transcribe")["id"]}, {"text", "done"}});
+        Modes::receive({{"type", "dictate_error"},
+                        {"id", lastOfType("dictate_transcribe")["id"]},
+                        {"text", "done"}});
         Dictation::start();
         for (auto *button : Dictation::pill()->findChildren<QPushButton *>())
             if (button->accessibleName() == "Cancel dictation")
@@ -374,7 +381,8 @@ class DictationTests : public QObject {
             Dictation::engineFailure("thread panicked").startsWith("Dictation could not finish"));
 
         Dictation::setRecorderCommand(
-            {"/bin/sh", "-c", "echo 'error: pw_context_connect() failed: Host is down' >&2; exit 1"});
+            {"/bin/sh", "-c",
+             "echo 'error: pw_context_connect() failed: Host is down' >&2; exit 1"});
         Dictation::start();
         QTRY_VERIFY(!statuses.isEmpty());
         QVERIFY2(statuses.last().startsWith("Ranslator can't reach the audio server"),
@@ -479,8 +487,12 @@ class DictationTests : public QObject {
         QList<std::function<void(QJsonObject &)>> collectors;
         Modes::SettingsPage rows;
         rows.addWidget = [form](QWidget *widget) { form->addRow(widget); };
-        rows.addField = [form](const QString &title, QWidget *field) { form->addRow(title, field); };
-        rows.setRowVisible = [form](QWidget *field, bool visible) { form->setRowVisible(field, visible); };
+        rows.addField = [form](const QString &title, QWidget *field) {
+            form->addRow(title, field);
+        };
+        rows.setRowVisible = [form](QWidget *field, bool visible) {
+            form->setRowVisible(field, visible);
+        };
         rows.heading = [](const QString &text) { return new QLabel(text); };
         rows.help = [](const QString &text) { return new QLabel(text); };
         rows.collectors = &collectors;
@@ -512,10 +524,12 @@ class DictationTests : public QObject {
         // Engine discovery replies fill the status line.
         Modes::receive({{"type", "dictate_engines"},
                         {"active", "voxtype"},
-                        {"engines", QJsonArray{QJsonObject{{"id", "voxtype"}, {"label", "Voxtype"},
+                        {"engines", QJsonArray{QJsonObject{{"id", "voxtype"},
+                                                           {"label", "Voxtype"},
                                                            {"available", true},
                                                            {"detail", "/usr/bin/voxtype"}},
-                                               QJsonObject{{"id", "whisper-cpp"}, {"label", "whisper.cpp"},
+                                               QJsonObject{{"id", "whisper-cpp"},
+                                                           {"label", "whisper.cpp"},
                                                            {"available", false}}}}});
         const auto status = page.findChild<QLabel *>("dictateEngineStatus")->text();
         QVERIFY2(status.contains("Voxtype: /usr/bin/voxtype (in use)"), qPrintable(status));

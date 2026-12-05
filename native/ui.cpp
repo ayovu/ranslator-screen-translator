@@ -4501,10 +4501,10 @@ class Window : public GlassWindow {
         connect(autostartToggle, &QCheckBox::toggled, dialog,
                 [this](bool enabled) { changeAutostart(enabled); });
         syncAutostart();
-        auto *modesPage = page(UiText::tr("Modes"),
-                               UiText::tr("Choose which tools Ranslator offers, and how they work."));
-        auto modeCollectors =
-            std::make_shared<QList<std::function<void(QJsonObject &)>>>();
+        auto *modesPage =
+            page(UiText::tr("Modes"),
+                 UiText::tr("Choose which tools Ranslator offers, and how they work."));
+        auto modeCollectors = std::make_shared<QList<std::function<void(QJsonObject &)>>>();
         Modes::SettingsPage modeRows;
         modeRows.addWidget = [modesPage](QWidget *widget) { modesPage->addRow(widget); };
         modeRows.addField = [modesPage](const QString &title, QWidget *field) {

@@ -663,8 +663,7 @@ struct Session : QObject {
         ensurePill();
         auto *translator = Modes::host().window;
         auto *owner = ownerWindow();
-        if (!owner && mayOpenTranslator && translator &&
-            !canPlaceToplevels()) {
+        if (!owner && mayOpenTranslator && translator && !canPlaceToplevels()) {
             translator->show();
             translator->raise();
             owner = translator;
@@ -704,9 +703,8 @@ struct Session : QObject {
         for (const auto &button : std::as_const(buttons))
             if (button) {
                 button->setProperty("recording", state == State::Recording);
-                button->setAccessibleName(state == State::Recording
-                                              ? UiText::tr("Stop dictation")
-                                              : UiText::tr("Dictate"));
+                button->setAccessibleName(state == State::Recording ? UiText::tr("Stop dictation")
+                                                                    : UiText::tr("Dictate"));
                 button->update();
             }
     }
@@ -813,8 +811,7 @@ struct Session : QObject {
             directory = QDir::tempPath();
         path = QDir(directory).filePath(QString("dictation-%1.wav").arg(++request));
         QFile file(path);
-        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate) ||
-            file.write(wav(pcm)) < 0) {
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate) || file.write(wav(pcm)) < 0) {
             fail(UiText::tr("The recording could not be saved in %1.").arg(directory));
             return;
         }
@@ -911,10 +908,11 @@ QString engineSummary(const QJsonObject &message) {
             name = UiText::tr("Custom command");
         QString line;
         if (engine["available"].toBool())
-            line = id == "whisper-cpp" ? UiText::tr("%1: %2 with %3")
-                                             .arg(name, engine["detail"].toString(),
-                                                  QFileInfo(engine["model"].toString()).fileName())
-                                       : UiText::tr("%1: %2").arg(name, engine["detail"].toString());
+            line = id == "whisper-cpp"
+                       ? UiText::tr("%1: %2 with %3")
+                             .arg(name, engine["detail"].toString(),
+                                  QFileInfo(engine["model"].toString()).fileName())
+                       : UiText::tr("%1: %2").arg(name, engine["detail"].toString());
         else if (id == "whisper-cpp" && !engine["detail"].toString().isEmpty())
             line = UiText::tr("%1: no ggml model found").arg(name);
         else if (id == "custom")
@@ -953,8 +951,8 @@ QString recorderFailure(const QString &detail, int exitCode) {
     if (mentions({"device or resource busy"}))
         return UiText::tr("The microphone is in use by another application. Close it, then "
                           "try again.");
-    if (mentions({"no such device", "no such entity", "audio open error", "no target",
-                  "no source", "no capture"}))
+    if (mentions({"no such device", "no such entity", "audio open error", "no target", "no source",
+                  "no capture"}))
         return UiText::tr("No microphone was found. Connect one, or choose an input device in "
                           "your sound settings.");
     // Anything else: the raw line is shown as the details (tooltip), not here.
@@ -990,8 +988,8 @@ QByteArray wav(const QByteArray &pcm) {
     out.writeRawData("RIFF", 4);
     out << quint32(36 + size);
     out.writeRawData("WAVEfmt ", 8);
-    out << quint32(16) << quint16(1) << quint16(1) << quint32(sampleRate)
-        << quint32(bytesPerSecond) << quint16(2) << quint16(16);
+    out << quint32(16) << quint16(1) << quint16(1) << quint32(sampleRate) << quint32(bytesPerSecond)
+        << quint16(2) << quint16(16);
     out.writeRawData("data", 4);
     out << size;
     out.writeRawData(pcm.constData(), pcm.size());
@@ -1057,7 +1055,8 @@ bool receive(const QJsonObject &message) {
             current.engineStatus->setText(engineSummary(message));
         return true;
     }
-    const bool stale = current.state != State::Transcribing || message["id"].toInt() != current.request;
+    const bool stale =
+        current.state != State::Transcribing || message["id"].toInt() != current.request;
     if (type == "dictate_text") {
         if (stale)
             return true;
@@ -1093,8 +1092,8 @@ void attachButton(QBoxLayout *layout, int index) {
     struct Visibility : QObject {
         QPointer<QWidget> target;
         bool eventFilter(QObject *watched, QEvent *event) override {
-            if (target && (event->type() == QEvent::Show ||
-                           event->type() == QEvent::WindowActivate)) {
+            if (target &&
+                (event->type() == QEvent::Show || event->type() == QEvent::WindowActivate)) {
                 // Only ask the window that owns this button: the host may belong to another
                 // translator window that no longer exists (as in tests).
                 const auto &host = Modes::host();
@@ -1140,9 +1139,9 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &options) {
         const auto start = modelPath->text().isEmpty()
                                ? QDir::home().filePath(".local/share/voxtype/models")
                                : QFileInfo(modelPath->text()).absolutePath();
-        const auto file = QFileDialog::getOpenFileName(
-            model, UiText::tr("Choose a whisper.cpp model"), start,
-            UiText::tr("ggml models (*.bin);;All files (*)"));
+        const auto file =
+            QFileDialog::getOpenFileName(model, UiText::tr("Choose a whisper.cpp model"), start,
+                                         UiText::tr("ggml models (*.bin);;All files (*)"));
         if (!file.isEmpty())
             modelPath->setText(file);
     });
