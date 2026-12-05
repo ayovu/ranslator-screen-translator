@@ -132,6 +132,8 @@ const char *const BackendMessages::sources[] = {
     //: src/modes/visual_search.rs
     QT_TRANSLATE_NOOP("Messages", "%1 did not return a results page; its upload service may have changed."),
     //: src/modes/visual_search.rs
+    QT_TRANSLATE_NOOP("Messages", "%1 does not accept uploads from apps; paste the image on its page."),
+    //: src/modes/visual_search.rs
     QT_TRANSLATE_NOOP("Messages", "%1 is limiting requests from this network. Wait a moment and retry."),
     //: src/modes/visual_search.rs
     QT_TRANSLATE_NOOP("Messages", "%1 is temporarily unavailable. Retry later or choose another engine."),
@@ -159,8 +161,6 @@ const char *const BackendMessages::sources[] = {
     QT_TRANSLATE_NOOP("Messages", "The selected area could not be read. Select it again."),
     //: src/modes/visual_search.rs
     QT_TRANSLATE_NOOP("Messages", "The selected area is too large to upload. Select a smaller area."),
-    //: src/modes/visual_search.rs
-    QT_TRANSLATE_NOOP("Messages", "TinEye does not accept uploads from apps; paste the image on its page."),
     //: src/ocr.rs
     QT_TRANSLATE_NOOP("Messages", "Apple Vision could not read this image. To use the bundled engine instead, choose Tesseract in Settings → Text recognition."),
     //: src/ocr.rs

@@ -3076,15 +3076,18 @@ class UiTests : public QObject {
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         QVERIFY(!VisualSearch::overlay());
 
-        // Results open in the browser; TinEye gets the copied image to paste.
+        // Bing results open in the browser; Google Lens and TinEye get the copied image to
+        // paste, so the browser uploads it itself.
         const QList<std::tuple<QString, QString, bool>> results{
-            {"google", "https://www.google.com/search?vsrid=x", false},
+            {"bing", "https://www.bing.com/images/search?view=detailV2&insightsToken=x", false},
+            {"google", "https://www.google.com/?olud", true},
             {"tineye", "https://tineye.com/", true}};
         for (const auto &[id, url, pasted] : results) {
             overlay = openVisualSearch();
             drag(overlay, {{100, 100}, {300, 250}});
             auto *choice = overlay->findChild<QComboBox *>("visualSearchEngineChoice");
             choice->setCurrentIndex(choice->findData(id));
+            QCOMPARE(visualAction(overlay, "search")->toolTip().contains("Ctrl+V"), pasted);
             visualAction(overlay, "search")->click();
             QCOMPARE(host.sent.last()["engine"].toString(), id);
             QApplication::clipboard()->clear();
@@ -3095,10 +3098,12 @@ class UiTests : public QObject {
                             {"paste", pasted}});
             QCOMPARE(host.opened.last(), QUrl(url));
             QCOMPARE(!QApplication::clipboard()->image().isNull(), pasted);
+            if (pasted)
+                QVERIFY(host.statuses.last().contains(id == "google" ? "Google Lens" : "TinEye") &&
+                        host.statuses.last().contains("Ctrl+V"));
             QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
             QVERIFY(!VisualSearch::overlay());
         }
-        QVERIFY(host.statuses.last().contains("TinEye"));
 
         // A failed text request retries as a text request.
         overlay = openVisualSearch();
@@ -3198,7 +3203,9 @@ class UiTests : public QObject {
         auto *privacy = page.findChild<QLabel *>("visualSearchPrivacy");
         QVERIFY(engine && text && custom && after && privacy);
         QCOMPARE(engine->currentData().toString(), "tineye");
-        QVERIFY(privacy->text().contains("TinEye"));
+        QVERIFY(privacy->text().contains("opens TinEye, where you paste it with Ctrl+V"));
+        engine->setCurrentIndex(engine->findData("google"));
+        QVERIFY(privacy->text().contains("opens Google Lens, where you paste it with Ctrl+V"));
         page.show();
         QVERIFY(!custom->isVisible());
         engine->setCurrentIndex(engine->findData("bing"));

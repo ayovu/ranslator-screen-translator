@@ -4,8 +4,9 @@
 //!
 //! * `visual_search_upload` {id, path, engine?}: upload the image to an image search engine and
 //!   reply `visual_search_url` {id, url, engine, paste} with the results page. `paste` is true
-//!   for engines that cannot receive an upload from a desktop app (TinEye): the native side then
-//!   copies the image and opens the engine so the user pastes it. Failures reply
+//!   for the [`PASTE_ENGINES`], which cannot take an upload from the app: the native side then
+//!   copies the image and opens the engine's own upload page, where the user pastes it with
+//!   Ctrl+V, so the browser uploads it itself. Failures reply
 //!   `visual_search_error` {id, text, fallback_url, engine}; `fallback_url` is that engine's own
 //!   upload page, where the copied image can be pasted.
 //! * `visual_search_ocr` {id, path, purpose}: read the text in the image and reply
@@ -34,6 +35,12 @@ use std::{
 
 /// Image search engines, in the order the interface lists them.
 pub const ENGINES: [&str; 4] = ["google", "bing", "yandex", "tineye"];
+/// Engines the browser must upload to itself: the image is copied and pasted on the engine's
+/// page. Google Lens binds its results (`vsrid`) to the client that uploaded the image, so a
+/// results URL from the app's own upload shows "expired" in the browser; a form posted from a
+/// local page loses Google's `SameSite=Lax` consent cookie and stops at the consent page in the
+/// EU. TinEye puts its upload endpoint behind a Cloudflare check that only a browser can pass.
+pub const PASTE_ENGINES: [&str; 2] = ["google", "tineye"];
 /// Web search engines for recognized text.
 pub const TEXT_ENGINES: [&str; 5] = ["google", "bing", "duckduckgo", "yandex", "custom"];
 pub const ACTIONS: [&str; 3] = ["ask", "search", "translate"];
@@ -238,27 +245,19 @@ fn multipart(field: &str, value: &[u8], file: Option<&str>) -> (String, Vec<u8>)
     (format!("multipart/form-data; boundary={boundary}"), bytes)
 }
 
-/// The upload request for `engine` at `origin` (the engine's real origin, or a test server).
+/// The upload request for `engine` (Bing or Yandex) at `origin` (the engine's real origin, or a
+/// test server).
 fn upload_request(engine: &str, origin: &str, image: &[u8]) -> (String, String, Vec<u8>) {
-    let (content_type, body) = match engine {
-        "bing" => multipart("imageBin", base64(image).as_bytes(), None),
-        "yandex" => multipart("upfile", image, Some(image_type(image))),
-        _ => multipart("encoded_image", image, Some(image_type(image))),
-    };
-    let url = match engine {
-        "bing" => format!("{origin}/images/search?view=detailv2&iss=sbiupload&FORM=SBIHMP"),
-        "yandex" => format!(
-            "{origin}/images/search?rpt=imageview&format=json&request={}",
-            encode_component(r#"{"blocks":[{"block":"b-page_type_search-by-image__link"}]}"#)
-        ),
-        _ => {
-            let now = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis();
-            format!("{origin}/upload?ep=ccm&s=&st={now}")
-        }
-    };
+    if engine == "bing" {
+        let (content_type, body) = multipart("imageBin", base64(image).as_bytes(), None);
+        let url = format!("{origin}/images/search?view=detailv2&iss=sbiupload&FORM=SBIHMP");
+        return (url, content_type, body);
+    }
+    let (content_type, body) = multipart("upfile", image, Some(image_type(image)));
+    let url = format!(
+        "{origin}/images/search?rpt=imageview&format=json&request={}",
+        encode_component(r#"{"blocks":[{"block":"b-page_type_search-by-image__link"}]}"#)
+    );
     (url, content_type, body)
 }
 
@@ -291,8 +290,8 @@ fn changed(engine: &str) -> anyhow::Error {
     )
 }
 
-/// Finds the results page in an upload response. Google and Bing redirect to it; Yandex
-/// returns JSON naming the stored image.
+/// Finds the results page in an upload response. Bing redirects to it (as Google does, whose
+/// results only open in the uploading client); Yandex returns JSON naming the stored image.
 pub fn results_url(
     engine: &str,
     origin: &str,
@@ -364,8 +363,11 @@ pub fn results_url(
 /// Uploads `image` and returns the results page. `origin` replaces the engine's real origin
 /// in tests.
 pub fn upload_at(engine: &str, origin: &str, image: &[u8], timeout: Duration) -> Result<String> {
-    if engine == "tineye" {
-        bail!("TinEye does not accept uploads from apps; paste the image on its page.");
+    if PASTE_ENGINES.contains(&engine) {
+        bail!(
+            "{} does not accept uploads from apps; paste the image on its page.",
+            engine_name(engine)
+        );
     }
     let (url, content_type, body) = upload_request(engine, origin, image);
     let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -513,7 +515,7 @@ pub fn handle(context: &Context, message: &Value) {
             let crop = Crop::new(message["path"].as_str().unwrap_or(""));
             let (ticket, cancel) = begin();
             std::thread::spawn(move || {
-                if engine == "tineye" {
+                if PASTE_ENGINES.contains(&engine.as_str()) {
                     // Nothing is uploaded; the native side copies its own image.
                     drop(crop);
                     if finish(ticket, &cancel) {
@@ -705,6 +707,42 @@ mod tests {
     }
 
     #[test]
+    fn google_and_tineye_open_their_paste_pages_without_an_upload() {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let sender = Mutex::new(sender);
+        let config = Config::default();
+        let emit: super::super::Emitter = Arc::new(move |message| {
+            let _ = sender.lock().unwrap().send(message);
+        });
+        let context = Context {
+            config: &config,
+            resolved: &config,
+            emit,
+        };
+        for (engine, url) in [
+            ("google", "https://www.google.com/?olud"),
+            ("tineye", "https://tineye.com/"),
+        ] {
+            // The path does not exist: nothing is read, let alone uploaded. Concurrent tests
+            // may cancel the request, which then answers nothing; ask again.
+            let reply = (0..20)
+                .find_map(|_| {
+                    handle(
+                        &context,
+                        &json!({"type":"visual_search_upload", "id":engine, "engine":engine,
+                            "path":"/nonexistent/visual-search-x.png"}),
+                    );
+                    receiver.recv_timeout(Duration::from_secs(2)).ok()
+                })
+                .unwrap();
+            assert_eq!(reply["type"], "visual_search_url", "{reply}");
+            assert_eq!(reply["url"], url);
+            assert_eq!(reply["paste"], true);
+        }
+        assert!(!PASTE_ENGINES.contains(&"bing") && !PASTE_ENGINES.contains(&"yandex"));
+    }
+
+    #[test]
     fn ocr_words_join_in_reading_order() {
         let word = |text: &str, line: &str| ocr::Word {
             text: text.into(),
@@ -756,14 +794,16 @@ mod tests {
             }
             false
         };
-        // TinEye receives nothing, so its crop is deleted at once.
-        let tineye = crop("visual-search-tineye.png");
-        handle(
-            &context,
-            &json!({"type":"visual_search_upload", "id":1, "engine":"tineye",
-                "path":tineye.to_str().unwrap()}),
-        );
-        assert!(gone(&tineye));
+        // Paste engines receive nothing from the app, so their crops are deleted at once.
+        for engine in PASTE_ENGINES {
+            let pasted = crop(&format!("visual-search-{engine}.png"));
+            handle(
+                &context,
+                &json!({"type":"visual_search_upload", "id":1, "engine":engine,
+                    "path":pasted.to_str().unwrap()}),
+            );
+            assert!(gone(&pasted), "{engine}");
+        }
         // Recognition fails on this file, then the crop is deleted; cancelling changes nothing.
         let unreadable = crop("visual-search-unreadable.png");
         handle(
