@@ -154,6 +154,15 @@ static QString routeText(const QString &source, const QString &target) {
 static QString automaticTarget(const QString &code) {
     return UiText::tr("%1 (auto)").arg(languageName(code));
 }
+// Whether a reply went into another language than the one requested ("de", answered in "en");
+// a regional variant of the requested language ("zh", answered in "zh-CN") does not count.
+static bool otherLanguage(const QString &requested, const QString &answered) {
+    const auto base = [](const QString &code) {
+        return code.section('-', 0, 0).section('_', 0, 0).toLower();
+    };
+    return !requested.isEmpty() && requested != "auto" && !answered.isEmpty() &&
+           answered != "auto" && base(requested) != base(answered);
+}
 // A failed translation reads as one plain sentence; the whole message stays in the tooltip.
 static QString firstSentence(const QString &message) {
     auto text = message.trimmed().section('\n', 0, 0).trimmed();
@@ -196,6 +205,13 @@ class TranslationError : public QWidget {
         // Never squeezed below its text and buttons; the result area gives way instead.
         setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
         hide();
+    }
+    // Called when the row is shown or hidden, so the result area can make room for it.
+    std::function<void(bool)> visibilityChanged;
+    void setVisible(bool visible) override {
+        QWidget::setVisible(visible);
+        if (visibilityChanged)
+            visibilityChanged(visible);
     }
     void showMessage(const QString &message) {
         text->setText(firstSentence(message));
@@ -310,6 +326,7 @@ class SnapshotCard : public GlassSurface {
     QRect compactGeometry;
     QPoint dragOrigin, originalPosition;
     QString requestedSource = "auto", requestedTarget = "auto";
+    QObject *readerKeys = nullptr;
     void request(bool force = false) {
         const auto nextSource = languageValue(source), nextTarget = languageValue(target);
         if (!force && nextSource == requestedSource && nextTarget == requestedTarget)
@@ -483,7 +500,16 @@ class SnapshotCard : public GlassSurface {
         installEventFilter(this);
         for (auto *child : findChildren<QWidget *>())
             child->installEventFilter(this);
-        new ReaderKeyFilter(this, [this] { return reading; }, [this] { setReading(false); });
+        readerKeys =
+            new ReaderKeyFilter(this, [this] { return reading; }, [this] { setReading(false); });
+    }
+    // Destroying the card deletes its children and moves focus out of them; nothing may call
+    // back into the card while its base classes are destroyed.
+    ~SnapshotCard() override {
+        delete readerKeys;
+        for (auto *language : {source, target})
+            if (language->lineEdit())
+                disconnect(language->lineEdit(), nullptr, this, nullptr);
     }
     bool isReading() const { return reading; }
     void focusReadingText() { result->setFocus(); }
@@ -945,6 +971,8 @@ class SnapshotView : public QWidget {
         QRectF bounds;
         QJsonObject request;
         int requestId = 0;
+        // The target is the remembered one, not chosen in this session or on this card.
+        bool rememberedTarget = false;
     };
     QMap<int, Region> regions;
     std::shared_ptr<SnapshotSession> sharedSession;
@@ -1265,6 +1293,9 @@ class SnapshotView : public QWidget {
             toolbar->setEnabled(!reading);
         };
         card->requested = [this, id](QString source, QString target) {
+            if (auto it = regions.find(id);
+                it != regions.end() && target != it->request["target"].toString())
+                it->rememberedTarget = false;
             requestRegion(id, source, target);
         };
         card->dismissed = [this, id] {
@@ -1321,6 +1352,7 @@ class SnapshotView : public QWidget {
         chosen.clear();
         syncActions();
         card->setTarget(sharedSession->target);
+        regions[id].rememberedTarget = !sharedSession->targetChosen;
         requestRegion(id, "auto", sharedSession->target);
     }
     QRectF imageRect() const {
@@ -1705,8 +1737,18 @@ class SnapshotView : public QWidget {
                 if (copySelection)
                     QApplication::clipboard()->setText(text);
                 update();
-            } else
+            } else {
+                // Text already in the remembered target language went to the automatic
+                // target; the card's picker shows that, so a change of source asks for it too.
+                if (region.rememberedTarget && value["phase"].toString() != "error" &&
+                    otherLanguage(region.request["target"].toString(),
+                                  value["target"].toString())) {
+                    region.rememberedTarget = false;
+                    region.request["target"] = "auto";
+                    region.card->setTarget("auto");
+                }
                 region.card->display(value);
+            }
             return;
         }
     }
@@ -1997,6 +2039,7 @@ class SnapshotView : public QWidget {
 };
 
 class QuickPopup : public GlassWindow {
+    QObject *readerKeys = nullptr;
     QPlainTextEdit *result;
     QLabel *caption, *readerHint;
     QPushButton *copy, *reader;
@@ -2168,9 +2211,17 @@ class QuickPopup : public GlassWindow {
             changeProvider();
             opening = false;
         });
-        new ReaderKeyFilter(this, [this] { return reading; }, [this] { setReading(false); });
+        readerKeys =
+            new ReaderKeyFilter(this, [this] { return reading; }, [this] { setReading(false); });
         // Plasma Wayland: a layer-shell overlay can be placed at the pointer; see placement.hpp.
         Placement::useLayerShell(this);
+    }
+    // Nothing may call back into the popup while its base classes are destroyed.
+    ~QuickPopup() override {
+        delete readerKeys;
+        for (auto *language : {source, target})
+            if (language->lineEdit())
+                disconnect(language->lineEdit(), nullptr, this, nullptr);
     }
     // Retry sends the failed request again; Change provider… opens Settings → Translation.
     std::function<void()> retryRequested, changeProvider;
@@ -2262,6 +2313,13 @@ class QuickPopup : public GlassWindow {
         }
         Activation::bringToFront(this);
         QTimer::singleShot(120, this, [this] { opening = false; });
+    }
+    // The controller chose the target itself (the selection was already in the remembered
+    // target language): the picker shows the automatic entry, and a change of source asks
+    // for it too.
+    void useAutomaticTarget() {
+        requestedTarget = "auto";
+        setLanguage(target, "auto");
     }
     void busy() {
         result->clear();
@@ -2963,11 +3021,20 @@ class Window : public GlassWindow {
     }
     // Sends the failed request again: the same text and languages, under a new identity so a
     // late reply to the old one is still ignored. Selections and dictation keep their origin.
+    // Text or languages changed since the failure are translated as they are now instead.
     void retryTranslation() {
-        if (lastRequest.isEmpty()) {
+        const auto failedKey = lastRequest["source"].toString() + QChar(0x1f) +
+                               lastRequest["target"].toString() + QChar(0x1f) +
+                               lastRequest["text"].toString().trimmed();
+        if (lastRequest.isEmpty() || failedKey != requestKey()) {
             translate();
+            if (quickSession && quick && quick->isVisible())
+                quick->busy();
             return;
         }
+        // The pending as-you-type request would repeat this one.
+        if (typingTimer)
+            typingTimer->stop();
         const auto origin = lastRequest["request_id"].toString().section('-', 0, 0);
         translationRequest =
             (origin == "selection" || origin == "dictate" ? origin + "-retry-" : QString()) +
@@ -4700,6 +4767,11 @@ class Window : public GlassWindow {
             box->setAttribute(Qt::WA_DeleteOnClose);
             box->setDefaultButton(QMessageBox::Save);
             box->setWindowModality(Qt::WindowModal);
+            // An ordinary opaque window, measured with the style sheet's font so the question
+            // is not cut off.
+            box->setAttribute(Qt::WA_TranslucentBackground, false);
+            box->ensurePolished();
+            box->adjustSize();
             connect(box, &QMessageBox::finished, dialog, [=, this] {
                 const auto choice = box->standardButton(box->clickedButton());
                 if (choice == QMessageBox::Discard) {
@@ -4915,6 +4987,13 @@ class Window : public GlassWindow {
         translated->setPlaceholderText(UiText::tr("Your words,\nin another language."));
         translated->setAccessibleName(UiText::tr("Translated text"));
         translated->setMinimumHeight(96);
+        // A failure leaves the result empty; its row takes the room, so its buttons are not
+        // cut off in a short window.
+        translationError->visibilityChanged = [this](bool visible) {
+            translated->setMinimumHeight(visible ? 0 : 96);
+            translated->setSizePolicy(QSizePolicy::Expanding,
+                                      visible ? QSizePolicy::Ignored : QSizePolicy::Expanding);
+        };
         translated->setFrameShape(QFrame::NoFrame);
         translated->viewport()->setAutoFillBackground(false);
         resultLayout->addWidget(translated, 1);
@@ -5224,6 +5303,13 @@ class Window : public GlassWindow {
         // Modes must never call back into a destroyed window (tests create several windows).
         if (Modes::host().window == this)
             Modes::setHost({});
+        // Neither may the application or a language field that loses focus as the window
+        // hides while its base classes are destroyed.
+        qApp->removeEventFilter(this);
+        disconnect(qApp, nullptr, this, nullptr);
+        for (auto *language : {sourceLanguage, targetLanguage})
+            if (language && language->lineEdit())
+                disconnect(language->lineEdit(), nullptr, this, nullptr);
     }
     void launch(const QJsonObject &command) {
         // The launcher's activation token lets the requested window take focus on Wayland.
@@ -5501,6 +5587,17 @@ class Window : public GlassWindow {
             translated->setPlaceholderText(UiText::tr("Your words,\nin another language."));
             translated->setPlainText(value["text"].toString());
             translationError->hide();
+            // A selection already in the remembered target language was translated into the
+            // automatic target instead. Show that choice, so an edit or a new source language
+            // does not ask for the remembered language again.
+            if (translationRequest.startsWith("selection-") &&
+                otherLanguage(lastRequest["target"].toString(), translatedTarget)) {
+                setLanguage(targetLanguage, "auto");
+                lastRequest["target"] = "auto";
+                lastRequestKey = requestKey();
+                if (quick)
+                    quick->useAutomaticTarget();
+            }
             if (quickSession && (quick->isVisible() || quickPending))
                 quick->display(value);
             copyButton->setEnabled(true);
@@ -5533,11 +5630,17 @@ class Window : public GlassWindow {
                 copyButton->setEnabled(false);
                 lastRequestKey.clear();
             }
+            // Requests typed in the translator have no "selection-" origin; their failures
+            // stay in it rather than in a quick popup over it.
+            const bool fromWindow =
+                translationFailed && !value["request_id"].toString().startsWith("selection-");
             if (overlay && overlay->isVisible())
                 overlay->showError(value["text"].toString());
             else if (quickSession && (quick->isVisible() || quickPending))
                 quick->error(value["text"].toString(), translationFailed);
-            else if (config["popup_mode"].toBool(true)) {
+            else if (isVisible() && !isMinimized()) {
+                // Shown in the error row or the status line of the open translator.
+            } else if (config["popup_mode"].toBool(true) && !fromWindow) {
                 quickSession = true;
                 quick->begin(config);
                 quick->error(value["text"].toString(), translationFailed);

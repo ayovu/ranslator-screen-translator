@@ -314,6 +314,11 @@ class Pill : public GlassWindow {
         else
             GlassWindow::keyPressEvent(event);
     }
+    void leaveEvent(QEvent *event) override {
+        GlassWindow::leaveEvent(event);
+        if (left)
+            left();
+    }
     void paintEvent(QPaintEvent *event) override {
         if (isWindow()) {
             GlassWindow::paintEvent(event);
@@ -349,7 +354,7 @@ class Pill : public GlassWindow {
     LevelMeter *meter;
     QWidget *actions;
     QPushButton *stopButton, *cancelButton, *retryButton, *settingsButton;
-    std::function<void()> stop, cancel, retry, settings;
+    std::function<void()> stop, cancel, retry, settings, left;
 
     explicit Pill(QWidget *owner) : GlassWindow(owner) {
         setObjectName("dictationPill");
@@ -483,10 +488,12 @@ class Pill : public GlassWindow {
         hint->setMaximumWidth(QWIDGETSIZE_MAX);
         if (failure)
             hint->setFixedWidth(320);
+        // Measures without activating the layout: activation resizes this SetFixedSize pill,
+        // which relayouts the window it is docked in, and that relayout would place the pill
+        // again. Nested layouts keep their cached hints until they are invalidated.
         const auto measure = [this] {
-            layout()->invalidate();
-            layout()->activate();
-            return sizeHint().width();
+            invalidateItems(layout());
+            return layout()->totalSizeHint().width();
         };
         int width = measure();
         if (width > maximum && !failure) {
@@ -498,15 +505,47 @@ class Pill : public GlassWindow {
             const int text = failure ? 320 : hint->sizeHint().width();
             hint->setWordWrap(true);
             hint->setFixedWidth(std::max(110, text - (width - maximum)));
-            measure();
         }
-        adjustSize();
+        // One resize, to the final size; none when the size is unchanged.
+        invalidateItems(layout());
+        layout()->activate();
+    }
+    static void invalidateItems(QLayoutItem *item) {
+        item->invalidate();
+        if (auto *nested = item->layout())
+            for (int i = 0; auto *child = nested->itemAt(i); ++i)
+                invalidateItems(child);
+    }
+    // The rectangle the docked pill is centred under: the source text (translator) or the
+    // window (quick popup).
+    static QRect anchorIn(QWidget *owner) {
+        if (auto *surface = owner->findChild<QWidget *>("sourceEditorSurface");
+            surface && surface->isVisible())
+            return QRect(surface->mapTo(owner, QPoint()), surface->size());
+        if (auto *source = owner->findChild<QPlainTextEdit *>("sourceText");
+            source && source->isVisible())
+            return QRect(source->mapTo(owner, QPoint()), source->size());
+        const int inset = int(Design::windowInset);
+        return owner->rect().adjusted(inset, inset, -inset, -inset);
+    }
+    // Where the docked pill was last placed: its window's size and the anchor.
+    QSize placedOwner;
+    QRect placedAnchor;
+    // Places the docked pill again only when its window was resized or the anchor moved, so a
+    // relayout of the window cannot loop through the pill.
+    void follow() {
+        auto *owner = parentWidget();
+        if (isWindow() || !owner ||
+            (owner->size() == placedOwner && anchorIn(owner) == placedAnchor))
+            return;
+        place();
     }
     // Docked: centred over the bottom of the source text (translator) or of the window
     // (quick popup). Floating (no window to dock in): bottom centre of the screen.
     void place() {
         const int inset = int(Design::windowInset);
         if (isWindow()) {
+            placedOwner = {};
             auto *screen = QGuiApplication::screenAt(QCursor::pos());
             if (!screen)
                 screen = QGuiApplication::primaryScreen();
@@ -520,13 +559,9 @@ class Pill : public GlassWindow {
         auto *owner = parentWidget();
         if (!owner)
             return;
-        QRect anchor = owner->rect().adjusted(inset, inset, -inset, -inset);
-        if (auto *surface = owner->findChild<QWidget *>("sourceEditorSurface");
-            surface && surface->isVisible())
-            anchor = QRect(surface->mapTo(owner, QPoint()), surface->size());
-        else if (auto *source = owner->findChild<QPlainTextEdit *>("sourceText");
-                 source && source->isVisible())
-            anchor = QRect(source->mapTo(owner, QPoint()), source->size());
+        const QRect anchor = anchorIn(owner);
+        placedOwner = owner->size();
+        placedAnchor = anchor;
         // The body keeps 8 px from the anchor's sides; the shadow canvas may overlap them.
         fit(std::max(260, anchor.width() - 16 + 2 * inset));
         const int x = anchor.center().x() + 1 - width() / 2;
@@ -563,6 +598,8 @@ struct Session : QObject {
     bool heardSpeech = false, stopOnSilence = true, stopQueued = false;
     qreal floor = 1, smoothed = 0, peak = 0;
     int request = 0;
+    // A floating failure whose time ran out under the pointer; it goes once the pointer leaves.
+    int lingering = -1;
     QString path;
     QPointer<QLabel> engineStatus;
     // The window whose microphone button started the dictation, and the one the pill is in.
@@ -582,7 +619,7 @@ struct Session : QObject {
             if (type == QEvent::Resize || type == QEvent::LayoutRequest)
                 QTimer::singleShot(0, pill, [this] {
                     if (pill)
-                        pill->place();
+                        pill->follow();
                 });
             else if (type == QEvent::Hide)
                 QTimer::singleShot(0, this, [this] {
@@ -591,6 +628,13 @@ struct Session : QObject {
                     else if (state != State::Idle)
                         showPill(false);
                 });
+        }
+        // A click on a floating failure activates it, so Esc reaches it as well as ×.
+        if (type == QEvent::MouseButtonPress && state == State::Failed && pill &&
+            pill->isWindow() && pill->isVisible()) {
+            if (auto *widget = qobject_cast<QWidget *>(watched);
+                widget && widget->window() == pill && !pill->isActiveWindow())
+                pill->activateWindow();
         }
         if ((type != QEvent::ShortcutOverride && type != QEvent::KeyPress) || state == State::Idle)
             return QObject::eventFilter(watched, event);
@@ -626,6 +670,12 @@ struct Session : QObject {
             pill->settings = [this] {
                 reset();
                 openSettings();
+            };
+            pill->left = [this] {
+                if (state == State::Failed && lingering == request) {
+                    lingering = -1;
+                    expireFailure(request, 3000);
+                }
             };
         }
         return pill;
@@ -858,9 +908,16 @@ struct Session : QObject {
         // floating pill over other apps goes away on its own.
         if (!pill->isWindow())
             return;
-        const int failedRequest = request;
-        QTimer::singleShot(12000, this, [this, failedRequest] {
-            if (state == State::Failed && request == failedRequest && pill && !pill->underMouse())
+        expireFailure(request, 12000);
+    }
+    // A floating failure goes after `ms`, or as soon as the pointer leaves it after that.
+    void expireFailure(int failedRequest, int ms) {
+        QTimer::singleShot(ms, this, [this, failedRequest] {
+            if (state != State::Failed || request != failedRequest || !pill)
+                return;
+            if (pill->underMouse())
+                lingering = failedRequest;
+            else
                 reset();
         });
     }

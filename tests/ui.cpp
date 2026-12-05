@@ -1923,6 +1923,68 @@ class UiTests : public QObject {
         popup.begin(config, nullptr, false);
         QCOMPARE(languageValue(popup.findChild<QComboBox *>("quickTargetLanguage")), QString("es"));
     }
+    // German text selected while German is the remembered target is translated into the
+    // automatic target. The pickers then show that target, so the next edit does not ask for
+    // German into German; the remembered target itself stays for later selections.
+    void rerouted_selection_shows_the_automatic_target() {
+        auto config = defaults();
+        config["preferred_language"] = "en";
+        config["fallback_language"] = "es";
+        config["last_target"] = "de";
+        Window window(config, true);
+        auto *target = window.findChildren<QComboBox *>("language").value(1);
+        auto *source = window.findChild<QPlainTextEdit *>("sourceText");
+        auto *quickSource = window.findChild<QComboBox *>("quickSourceLanguage");
+        auto *quickTarget = window.findChild<QComboBox *>("quickTargetLanguage");
+        QVERIFY(target && source && quickSource && quickTarget);
+        window.receive(
+            {{"type", "selected"}, {"text", "Guten Morgen"}, {"request_id", "selection-3"}});
+        QCOMPARE(languageValue(target), QString("de"));
+        QCOMPARE(languageValue(quickTarget), QString("de"));
+        window.receive({{"type", "translation"},
+                        {"text", "Good morning"},
+                        {"source", "de"},
+                        {"target", "en"},
+                        {"request_id", "selection-3"}});
+        QCOMPARE(languageValue(target), QString("auto"));
+        QCOMPARE(target->itemText(0), QString("English (auto)"));
+        QCOMPARE(languageValue(quickTarget), QString("auto"));
+        QCOMPARE(quickTarget->itemText(0), QString("English (auto)"));
+        // Another source in the popup asks for the automatic target and remembers nothing.
+        messages.clear();
+        quickSource->setCurrentIndex(quickSource->findData("fr"));
+        emit quickSource->activated(quickSource->currentIndex());
+        QCOMPARE(sent["type"].toString(), QString("translate"));
+        QCOMPARE(sent["target"].toString(), QString("auto"));
+        for (const auto &message : std::as_const(messages))
+            QVERIFY(message["type"].toString() != "ui_state");
+        // An edit in the window too.
+        source->setPlainText("Guten Morgen, Welt");
+        named(&window, "Translate")->click();
+        QCOMPARE(sent["target"].toString(), QString("auto"));
+        // A target chosen in the window is kept whatever language the reply is in.
+        auto *picker = qobject_cast<LanguagePicker *>(target);
+        picker->setValue("fr");
+        named(&window, "Translate")->click();
+        QCOMPARE(sent["target"].toString(), QString("fr"));
+        window.receive({{"type", "translation"},
+                        {"text", "Good morning, world"},
+                        {"source", "de"},
+                        {"target", "en"},
+                        {"request_id", sent["request_id"]}});
+        QCOMPARE(languageValue(target), QString("fr"));
+        // A selection answered in a variant of the remembered language is not rerouted.
+        config["last_target"] = "zh";
+        Window regional(config, true);
+        auto *regionalTarget = regional.findChildren<QComboBox *>("language").value(1);
+        regional.receive({{"type", "selected"}, {"text", "Hello"}, {"request_id", "selection-4"}});
+        regional.receive({{"type", "translation"},
+                          {"text", "你好"},
+                          {"source", "en"},
+                          {"target", "zh-CN"},
+                          {"request_id", "selection-4"}});
+        QCOMPARE(languageValue(regionalTarget), QString("zh"));
+    }
     void escape_leaves_the_text_field_before_hiding_the_translator() {
         Window window(defaults(), true);
         window.launch({{"_window", true}});
@@ -1972,6 +2034,14 @@ class UiTests : public QObject {
         typing = dialog->findChild<QCheckBox *>("translateAsYouType");
         typing->toggle();
         dialog->reject();
+        {
+            // The question is an opaque window in the theme's colours, not see-through black.
+            auto *box = dialog->findChild<QMessageBox *>("unsavedSettings");
+            QVERIFY(box && !box->testAttribute(Qt::WA_TranslucentBackground));
+            const QColor corner = box->grab().toImage().pixelColor(3, 3);
+            QCOMPARE(corner.alpha(), 255);
+            QCOMPARE(corner.lightness() > 128, !Design::theme().dark);
+        }
         answer(QMessageBox::Cancel);
         QVERIFY(dialog && dialog->isVisible());
         const auto start = messages.size();
@@ -2228,6 +2298,78 @@ class UiTests : public QObject {
             QCOMPARE(sent["text"].toString(), QString("Hola"));
             QVERIFY(row->isHidden());
         }
+    }
+    // A failure of a request typed in the open translator stays in the translator: no quick
+    // popup covers it. The error row shows its buttons whole.
+    void translator_errors_stay_in_the_translator() {
+        auto config = defaults();
+        config["popup_mode"] = true;
+        Window window(config, true);
+        window.launch({{"_window", true}});
+        auto *source = window.findChild<QPlainTextEdit *>("sourceText");
+        auto *surface = window.findChild<QWidget *>("translationSurface");
+        auto *row = surface->findChild<QWidget *>("translationErrorRow");
+        auto *quick = window.findChild<QPlainTextEdit *>("quickTranslation")->window();
+        source->setPlainText("repository");
+        named(&window, "Translate")->click();
+        window.receive({{"type", "error"},
+                        {"text", "Process exited with exit status: 1. Check the executable, "
+                                 "model, and OCR language data."},
+                        {"request_id", sent["request_id"]}});
+        QVERIFY(!quick->isVisible());
+        QVERIFY(window.isVisible());
+        QVERIFY(!row->isHidden());
+        QCoreApplication::sendPostedEvents();
+        window.layout()->activate();
+        for (auto *button : {named(row, "Retry translation"), named(row, "Change provider…")}) {
+            QVERIFY(button);
+            const QRect inSurface(button->mapTo(surface, QPoint()), button->size());
+            QVERIFY2(surface->rect().contains(inSurface) &&
+                         button->visibleRegion().boundingRect() == button->rect(),
+                     qPrintable(QString("%1: %2 visible of %3")
+                                    .arg(button->text())
+                                    .arg(button->visibleRegion().boundingRect().height())
+                                    .arg(button->height())));
+        }
+    }
+    // Retry after editing translates the text now in the editor, and the pending as-you-type
+    // request does not repeat it; unchanged text is sent again once.
+    void retry_translates_the_current_text_once() {
+        Window window(defaults(), true);
+        window.launch({{"_window", true}});
+        if (QGuiApplication::platformName() == "offscreen")
+            QApplication::setActiveWindow(&window);
+        auto *source = window.findChild<QPlainTextEdit *>("sourceText");
+        auto *row = window.findChild<QWidget *>("translationSurface")
+                        ->findChild<QWidget *>("translationErrorRow");
+        QTRY_VERIFY(source->hasFocus());
+        messages.clear();
+        QTest::keyClicks(source, "Hello");
+        QTRY_COMPARE_WITH_TIMEOUT(countTranslations(), 1, 2000);
+        window.receive(
+            {{"type", "error"}, {"text", "Offline."}, {"request_id", sent["request_id"]}});
+        QVERIFY(!row->isHidden());
+        // Edited, then retried before the typing pause ends.
+        messages.clear();
+        QTest::keyClicks(source, " world");
+        named(row, "Retry translation")->click();
+        QCOMPARE(countTranslations(), 1);
+        QCOMPARE(sent["text"].toString(), QString("Hello world"));
+        QTest::qWait(900);
+        QCOMPARE(countTranslations(), 1);
+        window.receive(
+            {{"type", "error"}, {"text", "Offline."}, {"request_id", sent["request_id"]}});
+        // Unchanged: the same request again, and no as-you-type repeat.
+        messages.clear();
+        const auto failed = sent;
+        QTest::keyClick(source, Qt::Key_Space);
+        QTest::keyClick(source, Qt::Key_Backspace);
+        named(row, "Retry translation")->click();
+        QCOMPARE(countTranslations(), 1);
+        QCOMPARE(sent["text"], failed["text"]);
+        QVERIFY(sent["request_id"] != failed["request_id"]);
+        QTest::qWait(900);
+        QCOMPARE(countTranslations(), 1);
     }
     void language_catalog_matches_names_codes_and_aliases() {
         QVERIFY(Languages::catalog().size() > 100);
@@ -2983,6 +3125,28 @@ class UiTests : public QObject {
         QTest::keySequence(overlay, QKeySequence::Save);
         QCOMPARE(QImage(target).size(), QSize(80, 60));
         QCOMPARE(host.statuses.last(), UiText::tr("Image saved."));
+    }
+    // Enter on the focused "Search image" button searches, whatever the action after select.
+    void visual_search_enter_on_search_image_searches() {
+        VisualSearchHost host({{"action_after_select", "translate"}, {"engine", "bing"}});
+        auto *overlay = openVisualSearch();
+        if (QGuiApplication::platformName() == "offscreen")
+            QApplication::setActiveWindow(overlay);
+        drag(overlay, {{100, 100}, {300, 250}});
+        const auto ocr = host.sent.last();
+        QCOMPARE(ocr["type"].toString(), "visual_search_ocr");
+        Modes::receive({{"type", "visual_search_error"},
+                        {"id", ocr["id"]},
+                        {"text", "The text could not be read."}});
+        // A new selection clears the failure and leaves focus on the primary button.
+        drag(overlay, {{450, 350}, {700, 550}});
+        auto *search = visualAction(overlay, "search");
+        QCOMPARE(search->text(), UiText::tr("Search image"));
+        search->setFocus();
+        QCOMPARE(QApplication::focusWidget(), search);
+        QTest::keyClick(overlay, Qt::Key_Return);
+        QCOMPARE(host.sent.last()["type"].toString(), "visual_search_upload");
+        QCOMPARE(host.sent.last()["engine"].toString(), "bing");
     }
     void visual_search_settings_write_the_mode_options() {
         QWidget page;
@@ -4255,6 +4419,33 @@ class UiTests : public QObject {
         QCOMPARE(sent["type"].toString(), "ocr_selected");
         QVERIFY(!remembered->findChild<QWidget *>("snapshotCard1"));
         remembered->close();
+        // A card for text already in the remembered language comes back in the automatic
+        // target, and its picker says so.
+        auto *kept = new SnapshotView(image, false, {});
+        QTest::qWait(20);
+        kept->setWords({QJsonObject{{"x", 100},
+                                    {"y", 300},
+                                    {"width", 120},
+                                    {"height", 30},
+                                    {"line", "1"},
+                                    {"text", "Bonjour"}}});
+        QTest::keyClick(kept, Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(kept, Qt::Key_Return, Qt::ShiftModifier);
+        QTest::keyRelease(kept, Qt::Key_Shift);
+        QTest::keyRelease(kept, Qt::Key_Control);
+        QCOMPARE(sent["type"].toString(), "snapshot_request");
+        auto *keptCard = kept->findChild<QWidget *>("snapshotCard1");
+        QVERIFY(keptCard);
+        auto rerouted = sent;
+        rerouted["phase"] = "translation";
+        rerouted["text"] = "Hello";
+        rerouted["source"] = "fr";
+        rerouted["target"] = "en";
+        kept->receiveRegion(rerouted);
+        auto *keptTarget = keptCard->findChild<QComboBox *>("snapshotTargetLanguage");
+        QCOMPARE(languageValue(keptTarget), "auto");
+        QCOMPARE(keptTarget->currentText(), "English (auto)");
+        kept->close();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     }
     // Cards are opaque, so a stacked card never shows the controls of the card beneath, and
