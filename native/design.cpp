@@ -1077,8 +1077,7 @@ GlassButton::GlassButton(const QString &text, QWidget *parent) : QPushButton(tex
 QSize GlassButton::sizeHint() const {
     return QSize(fontMetrics().horizontalAdvance(text()) +
                      (property("glyph").toString().isEmpty() ? 32 : 60) +
-                     (property("dropdown").toBool() ? 13 : 0) +
-                     (property("liveDot").toBool() ? 13 : 0),
+                     (property("dropdown").toBool() ? 13 : 0),
                  40);
 }
 void GlassButton::enterEvent(QEnterEvent *event) {
@@ -1185,7 +1184,8 @@ static void paintGlassButton(GlassButton *button, QPainter &p, qreal hover) {
     const qreal gap = button->text().isEmpty() || glyph.isEmpty() ? 0 : 7;
     // A chevron after the label marks a control that opens a list, such as a language chip.
     const bool dropdown = button->property("dropdown").toBool();
-    // A running action (Auto translate) adds a small accent dot after its label.
+    // A running action (Auto translate) adds a small accent dot after its label, inside the
+    // button's own padding so the bar's other labels keep their width.
     const bool live = button->property("liveDot").toBool() && button->isChecked();
     const qreal content =
         (glyph.isEmpty() ? 0 : icon) + gap + textWidth + (dropdown ? 13 : 0) + (live ? 13 : 0);

@@ -203,7 +203,6 @@ class TranslationError : public QWidget {
         text->setAccessibleName(message);
         show();
     }
-    QString message() const { return text->text(); }
 };
 
 // Settings is its own top-level window: a transient of the (often hidden) translator would make
@@ -4960,10 +4959,15 @@ class Window : public GlassWindow {
             ->setObjectName("moreClipboard");
         moreMenu->addAction(UiText::tr("Open image…"), this, [this] { openImage(); });
         connect(moreMenu, &QMenu::aboutToShow, this, [this, modeEntries] {
-            // Shortcuts may change in Settings; disabled modes are not offered.
+            // Shortcuts may change in Settings; disabled modes are not offered. Each mode keeps
+            // its glyph from the welcome card, drawn in the current theme's ink.
+            static const QHash<QString, QString> glyphs{{"screen_translate", "screen"},
+                                                        {"visual_search", "search-area"},
+                                                        {"dictate", "mic"}};
             for (const auto &[id, entry] : modeEntries) {
                 const auto keys = bindingDescription(id.toUtf8().constData());
                 entry->setText(Modes::title(id) + (keys.isEmpty() ? QString() : "\t" + keys));
+                entry->setIcon(Design::icon(glyphs.value(id)));
                 entry->setVisible(Modes::enabled(config, id));
             }
         });
