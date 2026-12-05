@@ -2660,16 +2660,21 @@ class Window : public GlassWindow {
     // Snapshot.
     void trayActivated(QSystemTrayIcon::ActivationReason reason) {
         if (reason == QSystemTrayIcon::Trigger) {
-            const bool inFront = isVisible() && !isMinimized() &&
-                                 (isActiveWindow() ||
-                                  (lastDeactivated.isValid() && lastDeactivated.elapsed() < 400));
-            if (inFront)
-                hide();
-            else
-                showCard();
+            toggleWindow();
         } else if (reason == QSystemTrayIcon::MiddleClick) {
             action("snapshot");
         }
+    }
+    // The tray click and the Show translator shortcut: bring the translator forward with its
+    // text field focused, or hide it when it is already in front.
+    void toggleWindow() {
+        const bool inFront =
+            isVisible() && !isMinimized() &&
+            (isActiveWindow() || (lastDeactivated.isValid() && lastDeactivated.elapsed() < 400));
+        if (inFront)
+            hide();
+        else
+            showCard();
     }
     void translateClipboard() {
         showCard();
@@ -4377,13 +4382,16 @@ class Window : public GlassWindow {
                               UiText::tr("Start each tool from any app with a key combination."));
         QList<ShortcutRecorder *> sequences;
         QList<QSpinBox *> taps;
+        QList<QPushButton *> clears;
         for (const auto &id : shortcutActions) {
             auto b = config[id].toObject();
-            const QString title = id == "translate_selection" ? UiText::tr("Translate selection")
-                                  : id == "once"              ? UiText::tr("Select once")
-                                  : id == "continuous"        ? UiText::tr("Auto translate")
-                                  : id == "snapshot"          ? UiText::tr("Snapshot")
-                                                              : Modes::title(id);
+            const QString title = id == "show_window"           ? UiText::tr("Show translator")
+                                  : id == "translate_selection" ? UiText::tr("Translate selection")
+                                  : id == "translate_clipboard" ? UiText::tr("Translate clipboard")
+                                  : id == "once"                ? UiText::tr("Select once")
+                                  : id == "continuous"          ? UiText::tr("Auto translate")
+                                  : id == "snapshot"            ? UiText::tr("Snapshot")
+                                                                : Modes::title(id);
             auto *row = new QWidget;
             auto *h = new QHBoxLayout(row);
             h->setContentsMargins(0, 0, 0, 0);
@@ -4416,25 +4424,35 @@ class Window : public GlassWindow {
             h->addWidget(seq, 1);
             h->addWidget(tap);
             h->addWidget(off);
-            if (optionalShortcutAction(id)) {
-                // Optional: the other actions remain available without it.
-                off->setObjectName(QString("shortcutClear_%1").arg(id));
-                off->setAccessibleName(UiText::tr("Turn off shortcut: %1").arg(title));
-                off->setEnabled(!seq->sequence().isEmpty());
-                connect(off, &QPushButton::clicked, seq, [seq, off] {
-                    seq->clear();
-                    off->setEnabled(false);
-                });
-            } else {
-                auto policy = off->sizePolicy();
-                policy.setRetainSizeWhenHidden(true);
-                off->setSizePolicy(policy);
-                off->hide();
-            }
+            // Every action is optional: the others remain available without it.
+            off->setObjectName(QString("shortcutClear_%1").arg(id));
+            off->setAccessibleName(UiText::tr("Turn off shortcut: %1").arg(title));
+            off->setEnabled(!seq->sequence().isEmpty());
+            connect(off, &QPushButton::clicked, seq, [seq, off] {
+                seq->clear();
+                off->setEnabled(false);
+            });
             sequences << seq;
             taps << tap;
+            clears << off;
             bindings->addRow(title, row);
         }
+        // Restores every action's default chord and a single press; Save applies it.
+        auto *resetShortcuts = button(UiText::tr("Reset to defaults"), "shortcutsReset");
+        resetShortcuts->setAccessibleName(UiText::tr("Reset all shortcuts to defaults"));
+        connect(resetShortcuts, &QPushButton::clicked, dialog, [sequences, taps, clears] {
+            for (int i = 0; i < shortcutActions.size(); ++i) {
+                sequences[i]->setSequence(defaultShortcut(shortcutActions[i]));
+                taps[i]->setValue(1);
+                clears[i]->setEnabled(!sequences[i]->sequence().isEmpty());
+            }
+        });
+        auto *resetRow = new QWidget;
+        auto *resetLayout = new QHBoxLayout(resetRow);
+        resetLayout->setContentsMargins(0, 0, 0, 0);
+        resetLayout->addStretch();
+        resetLayout->addWidget(resetShortcuts);
+        bindings->addRow(QString(), resetRow);
         auto *tapWindow = new NumberField;
         tapWindow->setRange(150, 2000);
         tapWindow->setSuffix(UiText::tr(" ms"));
@@ -5533,7 +5551,11 @@ class Window : public GlassWindow {
                 quick->hide();
             quickSession = false;
             syncSelectionFocus();
-        } else if (type == "capture")
+        } else if (type == "show_window")
+            toggleWindow();
+        else if (type == "translate_clipboard")
+            translateClipboard();
+        else if (type == "capture")
             capture();
         else if (type == "read_selection")
             readSelection();
