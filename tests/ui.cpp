@@ -3895,13 +3895,19 @@ class UiTests : public QObject {
     // on Wayland (which ignores positions of separate windows) as everywhere else.
     void dictation_pill_docks_in_the_window_that_owns_it() {
         const auto directory = qEnvironmentVariable("RANSLATOR_TEST_RENDER_DIR");
-        const auto restore = qScopeGuard([] {
+        QTranslator catalog;
+        const auto qm = qEnvironmentVariable("RANSLATOR_TEST_QM");
+        if (!qm.isEmpty() && catalog.load(qm))
+            QCoreApplication::installTranslator(&catalog);
+        const QString language = qm.isEmpty() ? "" : "-" + QFileInfo(qm).completeBaseName();
+        const auto restore = qScopeGuard([&catalog] {
+            QCoreApplication::removeTranslator(&catalog);
             Dictation::setRecorderCommand({});
             Design::configure(defaults());
         });
         const auto cancel = [] {
             for (auto *button : Dictation::pill()->findChildren<QPushButton *>())
-                if (button->accessibleName() == "Cancel dictation" && button->isVisible())
+                if (button->property("glyph").toString() == "close" && button->isVisible())
                     button->click();
             QVERIFY(!Dictation::isBusy());
         };
@@ -3913,7 +3919,7 @@ class UiTests : public QObject {
             config["appearance"] = dark ? "dark" : "light";
             config["reduce_motion"] = true;
             Design::configure(config);
-            const QString theme = dark ? "dark" : "light";
+            const QString theme = QString(dark ? "dark" : "light") + language;
             Window window(config, true);
             window.resize(564, 720);
             window.show();
@@ -3963,6 +3969,15 @@ class UiTests : public QObject {
                         .contains(pill->geometry().adjusted(20, 20, -20, -20)));
             if (!directory.isEmpty())
                 Design::preview(&popup).save(directory + "/dictation-quick-" + theme + ".png");
+            cancel();
+            Dictation::setRecorderCommand({"/bin/sh", "-c", "exit 1"});
+            microphone->click();
+            QTRY_VERIFY(pill->findChild<QWidget *>("dictationActions")->isVisible());
+            QCOMPARE(pill->parentWidget(), &popup);
+            QVERIFY(popup.rect().contains(pill->geometry()));
+            if (!directory.isEmpty())
+                Design::preview(&popup).save(directory + "/dictation-quick-error-" + theme +
+                                             ".png");
             cancel();
             popup.hide();
             window.hide();
