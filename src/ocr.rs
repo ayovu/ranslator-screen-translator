@@ -22,6 +22,13 @@ pub struct Word {
     pub line: String,
 }
 pub fn parse_tsv(tsv: &str) -> Vec<Word> {
+    parse_tsv_scored(tsv)
+        .into_iter()
+        .map(|(word, _)| word)
+        .collect()
+}
+/// [`parse_tsv`] with each word's confidence (0–100), for merging several passes.
+pub fn parse_tsv_scored(tsv: &str) -> Vec<(Word, f32)> {
     tsv.lines()
         .skip(1)
         .filter_map(|row| {
@@ -41,7 +48,7 @@ pub fn parse_tsv(tsv: &str) -> Vec<Word> {
                 height: fields[9].parse().ok()?,
                 line: fields[1..5].join(":"),
             };
-            (word.width > 0 && word.height > 0).then_some(word)
+            (word.width > 0 && word.height > 0).then_some((word, confidence))
         })
         .collect()
 }
@@ -99,6 +106,18 @@ pub fn engine(config: &Config) -> &'static str {
 }
 
 pub fn recognize(config: &Config, image: &Path, cancel: &Cancellation) -> Result<Vec<Word>> {
+    Ok(recognize_scored(config, image, cancel)?
+        .into_iter()
+        .map(|(word, _)| word)
+        .collect())
+}
+
+/// [`recognize`] with each word's confidence (0–100).
+pub fn recognize_scored(
+    config: &Config,
+    image: &Path,
+    cancel: &Cancellation,
+) -> Result<Vec<(Word, f32)>> {
     let words = if engine(config) == "vision" {
         recognize_vision(config, image, cancel).map_err(|error| {
             if cancel.load(Ordering::Relaxed) {
@@ -111,7 +130,7 @@ pub fn recognize(config: &Config, image: &Path, cancel: &Cancellation) -> Result
             }
         })?
     } else {
-        recognize_tesseract(config, image, cancel)?
+        recognize_tesseract_scored(config, image, cancel)?
     };
     if words.is_empty() {
         bail!("No readable text found. Try a closer screenshot or change the OCR language.");
@@ -120,7 +139,11 @@ pub fn recognize(config: &Config, image: &Path, cancel: &Cancellation) -> Result
 }
 
 // A child process keeps the shared timeout and cancellation: Vision itself cannot be interrupted.
-fn recognize_vision(config: &Config, image: &Path, cancel: &Cancellation) -> Result<Vec<Word>> {
+fn recognize_vision(
+    config: &Config,
+    image: &Path,
+    cancel: &Cancellation,
+) -> Result<Vec<(Word, f32)>> {
     let mut command = Command::new(std::env::current_exe()?);
     command
         .arg(VISION_OPTION)
@@ -132,7 +155,7 @@ fn recognize_vision(config: &Config, image: &Path, cancel: &Cancellation) -> Res
         Duration::from_secs(config.timeout_seconds),
         cancel,
     )?;
-    Ok(parse_tsv(
+    Ok(parse_tsv_scored(
         &String::from_utf8(output).context("OCR returned invalid UTF-8")?,
     ))
 }
@@ -161,7 +184,103 @@ pub fn warm_up(config: &Config) {
     });
 }
 
-fn recognize_tesseract(config: &Config, image: &Path, cancel: &Cancellation) -> Result<Vec<Word>> {
+/// Reads several renderings of one image with the same size (Translate screen sends the screen
+/// and a copy whose light-on-dark regions are turned into dark-on-light text) in parallel, and
+/// keeps one word per place. The first image decides errors; extra passes are best effort.
+/// Apple Vision reads light text by itself, so it only reads the first image.
+pub fn recognize_passes(
+    config: &Config,
+    images: &[&Path],
+    cancel: &Cancellation,
+) -> Result<Vec<(Word, f32)>> {
+    let Some(first) = images.first() else {
+        bail!("No image to read.");
+    };
+    if images.len() == 1 || engine(config) == "vision" {
+        return recognize_scored(config, first, cancel);
+    }
+    let results: Vec<_> = std::thread::scope(|scope| {
+        let readers: Vec<_> = images
+            .iter()
+            .map(|image| scope.spawn(move || recognize_tesseract_scored(config, image, cancel)))
+            .collect();
+        readers
+            .into_iter()
+            .map(|reader| {
+                reader
+                    .join()
+                    .unwrap_or_else(|_| Err(anyhow::anyhow!("OCR stopped unexpectedly.")))
+            })
+            .collect()
+    });
+    let mut passes = vec![];
+    for (index, result) in results.into_iter().enumerate() {
+        match result {
+            Ok(words) => passes.push(words),
+            Err(error) if index == 0 => return Err(error),
+            Err(_) => passes.push(vec![]),
+        }
+    }
+    let words = merge_passes(passes);
+    if words.is_empty() {
+        bail!("No readable text found. Try a closer screenshot or change the OCR language.");
+    }
+    Ok(words)
+}
+
+/// Whether two word boxes read the same place: they overlap by IoU, or one mostly contains
+/// the other (a fragment of the same word).
+fn same_place(a: &Word, b: &Word) -> bool {
+    let width = (a.x + a.width).min(b.x + b.width) - a.x.max(b.x);
+    let height = (a.y + a.height).min(b.y + b.height) - a.y.max(b.y);
+    if width <= 0 || height <= 0 {
+        return false;
+    }
+    let area = |w: &Word| f64::from(w.width) * f64::from(w.height);
+    let common = f64::from(width) * f64::from(height);
+    common / (area(a) + area(b) - common) >= 0.3 || common / area(a).min(area(b)) >= 0.6
+}
+
+/// Merges the words of several passes over one image without duplicates: across passes,
+/// overlapping words keep the most credible reading (confidence, then length, since partial
+/// reads of light-on-dark text are short fragments). Words within one pass are never dropped.
+/// Words of later passes mark their pass in the page part of `line` (`"2:…"`).
+pub fn merge_passes(passes: Vec<Vec<(Word, f32)>>) -> Vec<(Word, f32)> {
+    let mut all = vec![];
+    for (pass, words) in passes.into_iter().enumerate() {
+        for (mut word, confidence) in words {
+            let letters = word.text.chars().filter(|c| c.is_alphanumeric()).count();
+            let score = confidence + 2.0 * letters.min(12) as f32;
+            if pass > 0 {
+                let rest = word.line.split_once(':').map_or("", |(_, rest)| rest);
+                word.line = format!("{}:{rest}", pass + 1);
+            }
+            all.push((pass, word, confidence, score));
+        }
+    }
+    let mut order: Vec<usize> = (0..all.len()).collect();
+    order.sort_by(|&a, &b| all[b].3.total_cmp(&all[a].3).then(a.cmp(&b)));
+    let mut kept = vec![false; all.len()];
+    for index in order {
+        let (pass, word, _, _) = &all[index];
+        kept[index] = !all
+            .iter()
+            .zip(&kept)
+            .any(|((other_pass, other, _, _), &k)| {
+                k && other_pass != pass && same_place(word, other)
+            });
+    }
+    all.into_iter()
+        .zip(kept)
+        .filter_map(|((_, word, confidence, _), keep)| keep.then_some((word, confidence)))
+        .collect()
+}
+
+fn recognize_tesseract_scored(
+    config: &Config,
+    image: &Path,
+    cancel: &Cancellation,
+) -> Result<Vec<(Word, f32)>> {
     // A temporary view lets bundled, downloaded and system models work together.
     let data = tempfile::tempdir()?;
     for language in config.ocr_languages.split('+') {
@@ -193,7 +312,7 @@ fn recognize_tesseract(config: &Config, image: &Path, cancel: &Cancellation) -> 
         cancel,
     )?;
     let text = String::from_utf8(output).context("OCR returned invalid UTF-8")?;
-    Ok(parse_tsv(&text))
+    Ok(parse_tsv_scored(&text))
 }
 
 pub fn model_path(config: &Config, language: &str) -> Option<PathBuf> {
@@ -268,4 +387,55 @@ pub fn installed_models(config: &Config) -> BTreeMap<String, PathBuf> {
         }
     }
     models
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn word(text: &str, x: i32, y: i32, width: i32, height: i32) -> Word {
+        Word {
+            text: text.into(),
+            x,
+            y,
+            width,
+            height,
+            line: "1:1:1:1".into(),
+        }
+    }
+
+    #[test]
+    fn passes_merge_without_duplicates_and_fragments_lose_to_whole_words() {
+        let screen = vec![
+            (word("Wetter", 80, 120, 120, 30), 96.0),
+            // Light-on-dark text read in pieces by the first pass.
+            (word("Im", 80, 996, 17, 12), 96.0),
+            (word("m", 153, 999, 11, 9), 95.0),
+            // Overlapping words of one pass are both kept.
+            (word("a", 400, 400, 20, 20), 90.0),
+            (word("b", 405, 400, 20, 20), 90.0),
+        ];
+        let inverted = vec![
+            (word("Wetter", 81, 121, 119, 29), 93.0),
+            (word("Impressum", 80, 996, 86, 12), 94.0),
+            (word("Tagesübersicht", 32, 20, 200, 30), 91.0),
+        ];
+        let merged = merge_passes(vec![screen, inverted]);
+        let texts: Vec<_> = merged.iter().map(|(w, _)| w.text.as_str()).collect();
+        assert_eq!(texts, ["Wetter", "a", "b", "Impressum", "Tagesübersicht"]);
+        assert_eq!(merged[0].0.line, "1:1:1:1");
+        assert_eq!(merged[3].0.line, "2:1:1:1");
+        assert_eq!(merged[3].1, 94.0);
+    }
+
+    #[test]
+    fn scored_tsv_keeps_confidence() {
+        let tsv = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\t\
+                   height\tconf\ttext\n5\t1\t2\t1\t1\t1\t10\t20\t30\t12\t87.5\tHallo\n";
+        let words = parse_tsv_scored(tsv);
+        assert_eq!(words.len(), 1);
+        assert_eq!(words[0].0.text, "Hallo");
+        assert!((words[0].1 - 87.5).abs() < 0.01);
+        assert_eq!(parse_tsv(tsv), vec![words[0].0.clone()]);
+    }
 }

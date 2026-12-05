@@ -2455,6 +2455,24 @@ class UiTests : public QObject {
         QImage saved(path);
         QVERIFY(!saved.isNull());
         const double ocrScale = double(saved.width()) / screen.width();
+        // Light text on the blue header and the dark card gets its own OCR image: inverted to
+        // dark on white there, blank over the light page.
+        const auto darkPath = request["dark_path"].toString();
+        const QImage dark = QImage(darkPath).convertToFormat(QImage::Format_Grayscale8);
+        QCOMPARE(dark.size(), saved.size());
+        auto darkest = [&dark, ocrScale](QRectF area) {
+            int value = 255;
+            const QRect pixels = QRectF(area.topLeft() * ocrScale, area.size() * ocrScale)
+                                     .toAlignedRect()
+                                     .intersected(dark.rect());
+            for (int y = pixels.top(); y <= pixels.bottom(); ++y)
+                for (int x = pixels.left(); x <= pixels.right(); ++x)
+                    value = std::min(value, qGray(dark.pixel(x, y)));
+            return value;
+        };
+        QVERIFY(darkest(drawn[0].lines[0]) < 80);
+        QVERIFY(darkest(drawn[3].lines[1]) < 80);
+        QCOMPARE(darkest(drawn[2].lines[0]), 255);
         QJsonArray blocks;
         for (int id = 0; id < drawn.size(); ++id) {
             QRectF bounds;
@@ -2535,6 +2553,45 @@ class UiTests : public QObject {
         auto *copy = overlay->findChild<QPushButton *>("screenTranslateCopy");
         copy->click();
         QVERIFY(QApplication::clipboard()->text().startsWith("Resumen diario\n\nTiempo"));
+        // Tab walks the blocks in reading order; Ctrl+C copies the focused one, or everything.
+        overlay->activateWindow();
+        overlay->setFocus();
+        QTRY_VERIFY(overlay->hasFocus());
+        QTest::keyClick(overlay, Qt::Key_Tab);
+        QTest::keyClick(overlay, Qt::Key_Tab);
+        QTest::keyClick(overlay, Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(QApplication::clipboard()->text(), translations[1]);
+        QTest::keyClick(overlay, Qt::Key_Backtab, Qt::ShiftModifier);
+        QTest::keyClick(overlay, Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(QApplication::clipboard()->text(), translations[0]);
+        QTest::keyClick(overlay, Qt::Key_Escape);
+        QVERIFY(overlay->isVisible());
+        QTest::keyClick(overlay, Qt::Key_C, Qt::ControlModifier);
+        QVERIFY(QApplication::clipboard()->text().startsWith("Resumen diario\n\nTiempo"));
+        // Right-clicking a block offers its actions instead of closing the overlay.
+        QStringList offered;
+        QTimer::singleShot(0, [&offered] {
+            auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            if (!menu)
+                return;
+            for (auto *action : menu->actions()) {
+                if (!action->isSeparator())
+                    offered << action->text();
+                if (action->text() == "Copy original")
+                    action->trigger();
+            }
+            menu->close();
+        });
+        QTest::mouseClick(overlay, Qt::RightButton, {}, drawn[4].lines[0].center().toPoint());
+        QCOMPARE(offered, (QStringList{"Copy translation", "Copy original", "Open in translator"}));
+        QCOMPARE(QApplication::clipboard()->text(), drawn[4].text);
+        QVERIFY(overlay->isVisible());
+        // The toolbar has the app's grip and stays off the text.
+        auto *bar = overlay->findChild<QWidget *>("screenTranslateBar");
+        QVERIFY(bar && bar->findChild<QLabel *>("screenTranslateBarGrip"));
+        for (const auto &block : drawn)
+            for (const auto &line : block.lines)
+                QVERIFY(!bar->geometry().intersects(line.toAlignedRect()));
         // Another target asks again with a new session; closing cancels it.
         auto *target = overlay->findChild<QComboBox *>("screenTranslateTarget");
         target->setCurrentIndex(target->findData("de"));
@@ -2550,8 +2607,38 @@ class UiTests : public QObject {
             QTest::keyClick(closing, Qt::Key_Escape);
         QTRY_VERIFY(!closing);
         QVERIFY(!QFile::exists(path));
+        QVERIFY(!QFile::exists(darkPath));
         QCOMPARE(messages.last()["type"].toString(), "screen_translate_cancel");
         QCOMPARE(messages.last()["session"].toString(), second);
+
+        // Double-clicking a block hands its original to the translator and leaves.
+        const Modes::Host previous = Modes::host();
+        auto restore = qScopeGuard([previous] { Modes::setHost(previous); });
+        Modes::Host host = previous;
+        QStringList handed;
+        host.translateText = [&handed](QString text) { handed << text; };
+        Modes::setHost(host);
+        ScreenTranslate::captured(screen, QGuiApplication::primaryScreen());
+        QPointer<QWidget> reopened;
+        for (auto *widget : QApplication::topLevelWidgets())
+            if (widget->objectName() == "screenTranslateOverlay" && widget->isVisible())
+                reopened = widget;
+        QVERIFY(reopened);
+        reopened->setWindowState(Qt::WindowNoState);
+        reopened->resize(screen.size());
+        const auto third = messages.last()["session"].toString();
+        deliver({{"type", "screen_translate_blocks"},
+                 {"session", third},
+                 {"target", "es"},
+                 {"blocks", blocks}});
+        deliver({{"type", "screen_translate_block"},
+                 {"session", third},
+                 {"id", 1},
+                 {"text", translations[1]},
+                 {"target", "es"}});
+        QTest::mouseDClick(reopened, Qt::LeftButton, {}, drawn[1].lines[0].center().toPoint());
+        QCOMPARE(handed, QStringList{drawn[1].text});
+        QTRY_VERIFY(!reopened);
     }
     // Replays a session recorded by the Rust test `records_a_session_for_the_native_replay_probe`
     // (real OCR and provider) over its synthetic screen and saves the result for review.
@@ -2563,19 +2650,33 @@ class UiTests : public QObject {
             QSKIP("Set RANSLATOR_SCREEN_TRANSLATE_REPLAY(_IMAGE) and _PROBE to replay a session.");
         Window window(defaults(), true);
         const QImage screen(image);
-        QFile file(recorded);
-        QVERIFY(file.open(QIODevice::ReadOnly));
-        const auto session = QJsonDocument::fromJson(file.readAll()).array();
         messages.clear();
+        QElapsedTimer preparing;
+        preparing.start();
         ScreenTranslate::captured(screen, QGuiApplication::primaryScreen());
+        qInfo("capture to request: %lld ms", preparing.elapsed());
         QWidget *overlay = nullptr;
         for (auto *widget : QApplication::topLevelWidgets())
             if (widget->objectName() == "screenTranslateOverlay" && widget->isVisible())
                 overlay = widget;
         QVERIFY(overlay);
+        auto closing = qScopeGuard([overlay] { overlay->close(); });
         overlay->setWindowState(Qt::WindowNoState);
         overlay->resize(screen.size());
-        const auto id = messages.last()["session"].toString();
+        // The OCR inputs, for recording a session with the Rust probe.
+        const auto request = messages.last();
+        QFile::remove(probe + "/screen-translate-ocr.png");
+        QFile::remove(probe + "/screen-translate-ocr-dark.png");
+        QVERIFY(QFile::copy(request["path"].toString(), probe + "/screen-translate-ocr.png"));
+        if (request.contains("dark_path"))
+            QVERIFY(QFile::copy(request["dark_path"].toString(),
+                                probe + "/screen-translate-ocr-dark.png"));
+        QFile file(recorded);
+        if (!file.exists())
+            QSKIP("Saved the OCR inputs; record a session over them and replay it.");
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const auto session = QJsonDocument::fromJson(file.readAll()).array();
+        const auto id = request["session"].toString();
         for (int i = 0; i < session.size(); ++i) {
             auto message = session[i].toObject();
             message["session"] = id;
@@ -2584,7 +2685,6 @@ class UiTests : public QObject {
                 overlay->grab().save(probe + "/screen-translate-replay-pending.png");
         }
         overlay->grab().save(probe + "/screen-translate-replay.png");
-        overlay->close();
     }
     void screen_translate_settings_save_target_and_hover() {
         QList<std::function<void(QJsonObject &)>> collectors;

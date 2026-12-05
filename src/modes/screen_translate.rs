@@ -225,6 +225,19 @@ fn overlap(a: (i32, i32), b: (i32, i32)) -> i32 {
     (a.1.min(b.1) - a.0.max(b.0)).max(0)
 }
 
+/// Whether an OCR word is plausible text rather than noise from icons, photos or rules:
+/// very low confidence anywhere, and short tokens that are either unsure or have jumbled case
+/// ("gO", "Om" read from toolbar icons) are dropped. Short real words ("am", "OK") are read with
+/// high confidence.
+pub fn plausible(word: &ocr::Word, confidence: f32) -> bool {
+    let letters: Vec<char> = word.text.chars().filter(|c| c.is_alphanumeric()).collect();
+    let short = letters.len() <= 3;
+    let jumbled = letters
+        .windows(2)
+        .any(|pair| pair[0].is_lowercase() && pair[1].is_uppercase());
+    confidence >= 45.0 && !(short && (confidence < 75.0 || jumbled))
+}
+
 /// Groups OCR words into lines using geometry only: Tesseract's sparse-text mode splits one
 /// visual line into several "lines", and merges unrelated columns less often than it splits.
 pub fn group_lines(mut words: Vec<ocr::Word>) -> Vec<Line> {
@@ -243,8 +256,10 @@ pub fn group_lines(mut words: Vec<ocr::Word>) -> Vec<Line> {
             let ratio = height.max(f64::from(last.height)) / smaller;
             let gap = f64::from(word.x - (last.x + last.width));
             let size = height.max(f64::from(last.height));
-            if vertical >= smaller * 0.5 && ratio <= 1.8 && gap >= -size * 0.5 && gap <= size * 1.4
-            {
+            // A word without ascenders or descenders ("am", "von") is about half as tall as
+            // one with both ("Sprecher"), but lies entirely within its height.
+            let similar = ratio <= 1.8 || (vertical >= smaller * 0.9 && ratio <= 2.6);
+            if vertical >= smaller * 0.5 && similar && gap >= -size * 0.5 && gap <= size * 1.4 {
                 let score = vertical / smaller - gap.max(0.0) / size;
                 if best.is_none_or(|(_, s)| score > s) {
                     best = Some((index, score));
@@ -277,7 +292,9 @@ pub fn group_blocks(mut lines: Vec<Line>) -> Vec<Block> {
             let aligned = f64::from((line.left - last.left).abs()) <= size * 1.5
                 || f64::from(((line.left + line.right) - (last.left + last.right)).abs()) / 2.0
                     <= size * 1.5;
-            if ratio <= 1.3
+            // Headings are rarely less than 1.2x their body text; size estimates of one
+            // paragraph's lines stay well within that.
+            if ratio <= 1.17
                 && gap >= -size * 0.4
                 && gap <= size * 1.0
                 && horizontal > 0.0
@@ -317,8 +334,11 @@ pub fn detect(text: &str) -> Option<String> {
 pub fn needs_translation(text: &str, source: Option<&str>, target: &str) -> bool {
     match source {
         Some(source) => source != target,
-        None => whatlang::detect(text)
-            .is_none_or(|info| language::normalize(info.lang().code()) != target),
+        // whatlang's confidence for short text is low anyway; below 0.15 its guess is noise
+        // (it reads "Lieferinformationen" as Danish, "Settings" as Norwegian).
+        None => whatlang::detect(text).is_none_or(|info| {
+            language::normalize(info.lang().code()) != target || info.confidence() < 0.15
+        }),
     }
 }
 
@@ -341,11 +361,18 @@ pub fn screen_target(
     }
 }
 
-/// Splits blocks into provider calls: same source, at most 12 blocks and 1800 characters.
+/// Splits blocks into provider calls: same detected source, at most 12 blocks and 1800
+/// characters. Blocks whose language is unknown go alone: a provider detects one language
+/// per request, so a mixed batch of short Italian and Spanish labels comes back half
+/// translated.
 fn batches(items: &[(usize, String, Option<String>)]) -> Vec<Vec<usize>> {
     let mut groups: Vec<(Option<String>, Vec<usize>, usize)> = vec![];
     let mut done = vec![];
     for (position, (_, text, source)) in items.iter().enumerate() {
+        if source.is_none() {
+            done.push(vec![position]);
+            continue;
+        }
         let index = groups.iter().position(|(s, _, _)| s == source);
         let index = match index {
             Some(index) if groups[index].1.len() < 12 && groups[index].2 + text.len() <= 1800 => {
@@ -424,6 +451,10 @@ fn same_text(a: &str, b: &str) -> bool {
 struct Request {
     session: String,
     path: PathBuf,
+    /// The same screen with its light-on-dark regions turned into dark text on white, read in
+    /// a second OCR pass (Tesseract misses light text on dark backgrounds).
+    #[serde(default)]
+    dark_path: Option<PathBuf>,
     #[serde(default)]
     target: Option<String>,
 }
@@ -523,7 +554,14 @@ fn recognize(config: &Config, request: &Request, cancel: &Cancellation) -> Resul
     if let Some(blocks) = cached {
         return Ok(blocks);
     }
-    let blocks = group_blocks(group_lines(ocr::recognize(config, &request.path, cancel)?));
+    let mut images = vec![request.path.as_path()];
+    images.extend(request.dark_path.as_deref().filter(|path| path.is_file()));
+    let words = ocr::recognize_passes(config, &images, cancel)?
+        .into_iter()
+        .filter(|(word, confidence)| plausible(word, *confidence))
+        .map(|(word, _)| word)
+        .collect();
+    let blocks = group_blocks(group_lines(words));
     if blocks.is_empty() {
         bail!("No readable text found. Try a closer screenshot or change the OCR language.");
     }
@@ -538,7 +576,9 @@ fn translate_screen(
     cancel: &Cancellation,
     send: &(dyn Fn(Value) + Sync),
 ) -> Result<()> {
+    let started = std::time::Instant::now();
     let blocks = recognize(config, request, cancel)?;
+    let ocr_ms = started.elapsed().as_millis();
     if cancel.load(Ordering::Relaxed) {
         bail!("Cancelled");
     }
@@ -668,7 +708,8 @@ fn translate_screen(
     }
     send(
         json!({"type":"screen_translate_done", "session":request.session,
-        "translated":translated.into_inner(), "unchanged":unchanged.into_inner(), "failed":failed}),
+        "translated":translated.into_inner(), "unchanged":unchanged.into_inner(), "failed":failed,
+        "ocr_ms":ocr_ms, "translate_ms":started.elapsed().as_millis() - ocr_ms}),
     );
     Ok(())
 }
@@ -713,6 +754,20 @@ mod tests {
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0].text(), "Hello there world");
         assert_eq!(lines[1].text(), "Sidebar");
+    }
+
+    #[test]
+    fn short_lowercase_words_stay_on_the_line_of_taller_words() {
+        // Tesseract boxes as read at 2x: "am" has neither ascender nor descender.
+        let mut sprecher = word("Sprecher", 650, 708, 40);
+        sprecher.width = 164;
+        let mut am = word("am", 828, 716, 22);
+        am.width = 54;
+        let mut dienstag = word("Dienstag.", 900, 708, 40);
+        dienstag.width = 170;
+        let lines = group_lines(vec![sprecher, am, dienstag]);
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].text(), "Sprecher am Dienstag.");
     }
 
     #[test]
@@ -809,6 +864,40 @@ mod tests {
         // Short labels: the unreliable best guess decides.
         assert!(!needs_translation("Weather and markets", None, "en"));
         assert!(needs_translation("Wetter und Märkte", None, "en"));
+        // A long compound with a wild guess is sent; the provider decides.
+        assert!(needs_translation("Lieferinformationen", None, "en"));
+        assert!(needs_translation("Lieferinformationen", None, "da"));
+    }
+
+    #[test]
+    fn icon_noise_is_dropped_but_short_real_words_stay() {
+        let w = |text: &str| word(text, 0, 0, 20);
+        assert!(!plausible(&w("Om"), 59.6));
+        assert!(!plausible(&w("gO"), 93.0));
+        assert!(!plausible(&w("S"), 24.3));
+        assert!(!plausible(&w("Lieferung"), 30.0));
+        assert!(plausible(&w("am"), 95.7));
+        assert!(plausible(&w("OK"), 91.0));
+        assert!(plausible(&w("Datenschutz"), 62.0));
+    }
+
+    #[test]
+    fn a_heading_stays_apart_from_its_paragraph() {
+        let mut words = paragraph("Notas del desarrollador", 40, 40, 1000, 24);
+        words.extend(paragraph(
+            "La nueva versión mejora el rendimiento y corrige varios errores.",
+            40,
+            80,
+            1000,
+            20,
+        ));
+        let blocks = group_blocks(group_lines(words));
+        assert_eq!(
+            blocks.len(),
+            2,
+            "{:?}",
+            blocks.iter().map(Block::text).collect::<Vec<_>>()
+        );
     }
 
     #[test]
@@ -832,7 +921,12 @@ mod tests {
         }
         items.push((15, "x".repeat(1700), Some("de".to_owned())));
         items.push((16, "kurz".to_owned(), None));
+        items.push((17, "Oggi in evidenza".to_owned(), None));
         let batches = batches(&items);
+        // Unknown languages are never packed together.
+        for batch in &batches {
+            assert!(batch.len() == 1 || batch.iter().all(|&i| items[i].2.is_some()));
+        }
         assert!(batches.iter().all(|b| b.len() <= 12));
         for batch in &batches {
             let sources: Vec<_> = batch.iter().map(|&i| &items[i].2).collect();
@@ -842,7 +936,7 @@ mod tests {
         }
         let mut all: Vec<_> = batches.concat();
         all.sort_unstable();
-        assert_eq!(all, (0..17).collect::<Vec<_>>());
+        assert_eq!(all, (0..18).collect::<Vec<_>>());
     }
 
     #[test]
@@ -867,6 +961,7 @@ mod tests {
         let request = Request {
             session: "s".into(),
             path: "/nonexistent.png".into(),
+            dark_path: None,
             target: None,
         };
         run(
@@ -904,6 +999,9 @@ mod tests {
         let request = Request {
             session: "recorded".into(),
             path: variable("RANSLATOR_SCREEN_TRANSLATE_IMAGE").into(),
+            dark_path: Some(variable("RANSLATOR_SCREEN_TRANSLATE_DARK_IMAGE"))
+                .filter(|path| !path.is_empty())
+                .map(Into::into),
             target: Some(variable("RANSLATOR_TEST_TARGET")).filter(|t| !t.is_empty()),
         };
         let started = std::time::Instant::now();
