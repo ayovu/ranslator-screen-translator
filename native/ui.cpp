@@ -15,6 +15,7 @@
 #include "placement.hpp"
 #include "portal.hpp"
 #include "reader.hpp"
+#include "search_panel.hpp"
 #include "shortcut_recorder.hpp"
 #include "x11.hpp"
 #ifdef Q_OS_MACOS
@@ -2487,12 +2488,17 @@ class Window : public GlassWindow {
     QComboBox *sourceLanguage, *targetLanguage;
     QPushButton *translateButton, *continuousButton, *copyButton;
     QPushButton *onceButton, *stopButton;
-    // The bottom action bar: Select once, Auto translate and the capture modes, then ⋯.
+    // The bottom action bar: Next selection, Auto translate and the capture modes, then ⋯.
     QWidget *actionBar = nullptr;
     QPushButton *snapshotButton = nullptr, *screenButton = nullptr, *searchButton = nullptr;
     QList<QPushButton *> actionButtons;
+    QAction *onceAction = nullptr;
+    // The "once" action: the next text selected in any app is translated, then it stops.
+    static QString onceTitle() { return UiText::tr("Translate next selection"); }
+    // The selection listener as the controller last reported it: "off", "once" or "continuous".
+    QString listenMode = "off";
     // Shows the capture modes that are on, and drops labels (keeping glyph and tooltip) when the
-    // bar is too narrow for them: Select once and Auto translate first, Translate screen last.
+    // bar is too narrow for them: Next selection and Auto translate first, Translate screen last.
     void fitActionBar() {
         if (!actionBar)
             return;
@@ -2500,7 +2506,15 @@ class Window : public GlassWindow {
         searchButton->setVisible(Modes::enabled(config, "visual_search"));
         auto *row = static_cast<QHBoxLayout *>(actionBar->layout());
         const auto margins = row->contentsMargins();
-        int available = actionBar->width() - margins.left() - margins.right();
+        // A centred bar is as wide as its names; one that changes (Waiting for a selection…)
+        // may take the room up to its cap, not only the width the previous names needed.
+        int width = actionBar->width();
+        if (auto *outer = actionBar->parentWidget(); outer && outer->layout())
+            width = std::max(width, std::min(actionBar->maximumWidth(),
+                                             outer->contentsRect()
+                                                 .marginsRemoved(outer->layout()->contentsMargins())
+                                                 .width()));
+        int available = width - margins.left() - margins.right();
         QList<QPushButton *> shown;
         for (auto *b : actionButtons)
             if (!b->isHidden())
@@ -2511,9 +2525,13 @@ class Window : public GlassWindow {
             b->setText(b->property("label").toString());
             needed += b->sizeHint().width();
         }
-        // Translate screen keeps its name longest: it is the mode people miss.
-        const QList<QPushButton *> dropOrder{onceButton, continuousButton, snapshotButton,
-                                             searchButton, screenButton};
+        // Translate screen keeps its name longest: it is the mode people miss. A listener that
+        // is on keeps its name even longer, so «Waiting for a selection…» stays readable.
+        QList<QPushButton *> dropOrder{onceButton, continuousButton, snapshotButton, searchButton,
+                                       screenButton};
+        for (auto *listener : {onceButton, continuousButton})
+            if (listener->isChecked())
+                dropOrder.move(dropOrder.indexOf(listener), dropOrder.size() - 1);
         for (auto *b : dropOrder) {
             if (b->isHidden())
                 continue;
@@ -2524,19 +2542,30 @@ class Window : public GlassWindow {
             }
             b->setMaximumWidth(compact ? 36 : QWIDGETSIZE_MAX);
             // A named button never gets less than its name needs (the layout shares space
-            // evenly otherwise and clips long names such as «Выделить один раз»).
+            // evenly otherwise and clips long names such as «Следующее выделение»).
             b->setMinimumWidth(compact ? 36 : b->sizeHint().width());
         }
+        actionBar->updateGeometry();
     }
-    // Each action's tooltip says what it does and its current shortcut.
+    // Each action's tooltip says what it does and its current shortcut. A listening action
+    // says that it is on and how to turn it off: its button, its shortcut or Esc.
     void syncActionTips() {
         const auto withKeys = [this](const QString &text, const char *id) {
             const auto keys = bindingDescription(id);
             return keys.isEmpty() ? text : text + " · " + keys;
         };
-        onceButton->setToolTip(withKeys(UiText::tr("Select text once"), "once"));
+        onceButton->setToolTip(withKeys(
+            listenMode == "once"
+                ? UiText::tr("Waiting for you to select text in another app. Click or press Esc "
+                             "to stop waiting.")
+                : UiText::tr("Translate the next text you select in any app, then stop."),
+            "once"));
         continuousButton->setToolTip(withKeys(
-            UiText::tr("Translate each new text selection in other apps; click again to stop"),
+            listenMode == "continuous"
+                ? UiText::tr("Auto translate is on: every text you select in other apps is "
+                             "translated. Click or press Esc to turn it off.")
+                : UiText::tr("Translate every text you select in other apps until you turn it "
+                             "off."),
             "continuous"));
         snapshotButton->setToolTip(withKeys(
             UiText::tr("Snapshot: freeze the screen and select text to translate"), "snapshot"));
@@ -2546,6 +2575,124 @@ class Window : public GlassWindow {
         searchButton->setToolTip(withKeys(UiText::tr("Search screen area: select part of the "
                                                      "screen and search for it on the web"),
                                           "visual_search"));
+    }
+    // The bar, the tray and the status line follow the listener the controller reports, never
+    // a click that the controller has not answered yet. While waiting for a selection, the
+    // button says so and offers to stop (×); Auto translate keeps its name, tinted, with a dot.
+    void syncListenState() {
+        const bool once = listenMode == "once", continuous = listenMode == "continuous";
+        onceButton->setChecked(once);
+        onceButton->setProperty("toggle", once);
+        onceButton->setProperty("glyph", once ? "close" : "select");
+        onceButton->setProperty("label",
+                                once ? UiText::tr("Waiting for a selection…") : onceTitle());
+        onceButton->setAccessibleDescription(once ? UiText::tr("Waiting for a selection…")
+                                                  : QString());
+        continuousButton->setChecked(continuous);
+        if (onceAction)
+            onceAction->setChecked(once);
+        if (autoTranslateAction)
+            autoTranslateAction->setChecked(continuous);
+        syncActionTips();
+        fitActionBar();
+        onceButton->update();
+    }
+
+    // A capture mode (Snapshot, Translate screen, Search area, or a Snapshot of an opened image)
+    // hides the translator so that it is not in the screenshot. It returns when the mode ends,
+    // whatever ended it, with its size, state, text and focus; one that was not open stays
+    // closed. Switching from one capture mode to another is still the same absence.
+    struct ModeReturn {
+        bool pending = false, minimized = false, active = false;
+        Qt::WindowStates state;
+        QRect geometry;
+        QPointer<QWidget> focus;
+    } modeReturn;
+    QTimer *modeReturnTimer = nullptr;
+    // Called before a capture mode hides the translator.
+    void noteModeStart() {
+        if (modeReturn.pending || !isVisible())
+            return;
+        modeReturn = {true,          isMinimized(), isActiveWindow(),
+                      windowState(), geometry(),    focusWidget()};
+    }
+    bool snapshotOpen() const {
+        return std::any_of(snapshotViews.begin(), snapshotViews.end(),
+                           [](const auto &view) { return view && view->isVisible(); });
+    }
+    // Whether the capture mode `id` ("snapshot", "screen_translate" or "visual_search") is
+    // running: its screenshot is being taken or its full-screen view is open.
+    bool captureModeActive(const QString &id) const {
+        if (captureInFlight && capturePurpose == id)
+            return true;
+        return id == "snapshot" ? snapshotOpen() : Modes::open(id);
+    }
+    // After anything that may end a capture mode; the check runs once the event that ended it
+    // is handled, so a mode handing over to another one does not bring the translator back.
+    void scheduleModeReturn() {
+        if (modeReturn.pending && modeReturnTimer)
+            modeReturnTimer->start();
+    }
+    void returnAfterMode() {
+        if (!modeReturn.pending || captureInFlight || snapshotOpen() ||
+            Modes::open("screen_translate") || Modes::open("visual_search"))
+            return;
+        const auto was = std::exchange(modeReturn, {});
+        if (isVisible() && !isMinimized())
+            return; // Already back, such as a result opened in the translator.
+        if (was.minimized) {
+            showMinimized();
+            return;
+        }
+        if (!(was.state & (Qt::WindowMaximized | Qt::WindowFullScreen)))
+            setGeometry(was.geometry);
+        if (was.active)
+            Activation::bringToFront(this);
+        else
+            show();
+        const auto focus = was.focus ? was.focus : QPointer<QWidget>(sourceText);
+        focus->setFocus(Qt::OtherFocusReason);
+        QTimer::singleShot(0, this, [this, focus] {
+            if (focus && isVisible() && QApplication::activeWindow() == this)
+                focus->setFocus(Qt::OtherFocusReason);
+        });
+        // Search area may have opened its results window; it stays in front.
+        if (auto *results = SearchPanel::window(); results && results->isVisible())
+            Activation::bringToFront(results);
+    }
+    // A capture mode's button, tray entry or shortcut pressed while that mode runs ends it.
+    void endCaptureMode(const QString &id) {
+        if (captureInFlight && capturePurpose == id)
+            cancelCapture();
+        if (id == "snapshot")
+            closeSnapshots();
+        else
+            Modes::close(id);
+        scheduleModeReturn();
+    }
+    // The action of a capture mode (its button, tray entry or shortcut): starts the mode, or
+    // ends it when it already runs. A repeat just after the start is a double press, which
+    // capture() ignores so the screenshot that is about to arrive is kept.
+    void captureModeAction(const QString &id) {
+        const bool justStarted = captureInFlight && capturePurpose == id &&
+                                 captureStarted.isValid() && captureStarted.elapsed() < 1500;
+        if (!justStarted && captureModeActive(id))
+            endCaptureMode(id);
+        else if (id == "snapshot")
+            capture();
+        else
+            Modes::action(id);
+    }
+    // Stops a screenshot that is being taken, whoever asked for it.
+    void cancelCapture() {
+        ++captureGeneration;
+        captureCancelled();
+        portal.cancelScreenshots();
+        gnomeDesktop.cancelCapture();
+        if (captureSelector)
+            captureSelector->close();
+        if (captureProcess)
+            captureProcess->kill();
     }
     QProgressBar *progress;
     TranslationError *translationError = nullptr;
@@ -3041,7 +3188,8 @@ class Window : public GlassWindow {
         if (!sourceText->toPlainText().trimmed().isEmpty())
             translate(true);
     }
-    // Esc in the translator: first leave the text or language field, then hide the window.
+    // Esc in the translator: first stop waiting for a selection (Translate next selection or
+    // Auto translate), then leave the text or language field, then hide the window.
     void escapePressed() {
         if (auto *popup = QApplication::activePopupWidget()) {
             popup->close();
@@ -3049,6 +3197,10 @@ class Window : public GlassWindow {
         }
         if (auto *picker = LanguagePicker::active()) {
             picker->hidePopup();
+            return;
+        }
+        if (listenMode == "once" || listenMode == "continuous") {
+            action(listenMode); // Pressed again, the action turns its listener off.
             return;
         }
         auto *focus = focusWidget();
@@ -3122,9 +3274,10 @@ class Window : public GlassWindow {
             QString id, glyph, title, detail;
         };
         const QList<Row> entries{
-            {selectionKey ? "translate_selection" : "once", "select",
-             UiText::tr("Translate selection"),
-             UiText::tr("Select text in any app, then press the shortcut.")},
+            selectionKey ? Row{"translate_selection", "select", UiText::tr("Translate selection"),
+                               UiText::tr("Select text in any app, then press the shortcut.")}
+                         : Row{"once", "select", onceTitle(),
+                               UiText::tr("Press the shortcut, then select text in any app.")},
             {"snapshot", "snapshot", UiText::tr("Snapshot"),
              UiText::tr("Drag over text on the screen to translate it.")},
             {"screen_translate", "screen", Modes::title("screen_translate"),
@@ -3252,7 +3405,8 @@ class Window : public GlassWindow {
             return UiText::tr("Select text, then press %1")
                 .arg(bindingDescription("translate_selection"));
         // Both selection shortcuts may be turned off.
-        return bound("once") ? UiText::tr("Select anywhere with %1").arg(bindingDescription("once"))
+        return bound("once") ? UiText::tr("Press %1, then select text in any app")
+                                   .arg(bindingDescription("once"))
                              : UiText::tr("Ready");
     }
     QString bindingDescription(const char *id) const {
@@ -3345,6 +3499,7 @@ class Window : public GlassWindow {
             send({{"type", "snapshot_end"}, {"session", snapshotSession->id}});
             snapshotSession.reset();
         }
+        scheduleModeReturn();
     }
     void loadImage(const QString &path, QScreen *targetScreen = nullptr, bool imageMetadata = false,
                    bool desktopImage = false, const QString &purpose = "snapshot") {
@@ -3380,9 +3535,12 @@ class Window : public GlassWindow {
                     return;
                 }
             }
+            noteModeStart();
             closeSnapshots();
             hide();
             Modes::captured(purpose, shot, screen);
+            // A mode that could not open its view (such as an empty image) has ended.
+            scheduleModeReturn();
             return;
         }
         auto outputs = QGuiApplication::screens();
@@ -3402,6 +3560,8 @@ class Window : public GlassWindow {
             outputs = {screen};
             crops = {img.rect()};
         }
+        // Open image… hides the translator as a capture does.
+        noteModeStart();
         closeSnapshots();
         hide();
         const auto screenshotPath =
@@ -3494,8 +3654,8 @@ class Window : public GlassWindow {
         if (QGuiApplication::platformName() == "xcb")
             finish(QApplication::clipboard()->text(QClipboard::Selection), {});
         else
-            finish({}, UiText::tr("This desktop does not share the current selection. Use Select "
-                                  "once or Snapshot instead."));
+            finish({}, UiText::tr("This desktop does not share the current selection. Use "
+                                  "Translate next selection or Snapshot instead."));
 #endif
     }
     bool clipboardChangeIsOurs() const {
@@ -3535,6 +3695,7 @@ class Window : public GlassWindow {
     void captureCancelled() {
         captureInFlight = false;
         capturePurpose = "snapshot";
+        scheduleModeReturn();
     }
     void captureFailed(const QString &text) {
         captureInFlight = false;
@@ -3547,6 +3708,12 @@ class Window : public GlassWindow {
         setStatus(text);
         if (overlay && overlay->isVisible()) {
             overlay->showError(text);
+            return;
+        }
+        // A translator hidden for this capture returns at once and shows the reason itself.
+        returnAfterMode();
+        if (isVisible() && !isMinimized()) {
+            receive({{"type", "error"}, {"text", text}});
             return;
         }
         if (!smokeMode && tray && tray->isVisible() && QSystemTrayIcon::supportsMessages()) {
@@ -3567,6 +3734,7 @@ class Window : public GlassWindow {
         if (captureInFlight && purpose == capturePurpose && captureStarted.isValid() &&
             captureStarted.elapsed() < 1500)
             return;
+        noteModeStart();
         capturePurpose = purpose;
         captureInFlight = true;
         captureStarted.start();
@@ -4651,7 +4819,7 @@ class Window : public GlassWindow {
             const QString title = id == "show_window"           ? UiText::tr("Show translator")
                                   : id == "translate_selection" ? UiText::tr("Translate selection")
                                   : id == "translate_clipboard" ? UiText::tr("Translate clipboard")
-                                  : id == "once"                ? UiText::tr("Select once")
+                                  : id == "once"                ? onceTitle()
                                   : id == "continuous"          ? UiText::tr("Auto translate")
                                   : id == "snapshot"            ? UiText::tr("Snapshot")
                                                                 : Modes::title(id);
@@ -4732,8 +4900,9 @@ class Window : public GlassWindow {
         auto *rules = label(
             UiText::tr(
                 "Choose how selected text gets translated. Translate selection: select text "
-                "first, then press the shortcut. Select once: press the shortcut, then select. "
-                "Auto translate: every new selection is translated until you press it again."),
+                "first, then press the shortcut. Translate next selection: press the shortcut, "
+                "then select. Auto translate: every new selection is translated until you press "
+                "it again."),
             "muted");
         rules->setObjectName("shortcutRules");
         rules->setWordWrap(true);
@@ -5144,6 +5313,9 @@ class Window : public GlassWindow {
     }
     void showEvent(QShowEvent *e) override {
         GlassWindow::showEvent(e);
+        // Opened while a capture mode runs (from the tray, or with a result): it is back, and
+        // hiding it again before the mode ends is the user's choice.
+        modeReturn = {};
         // Text that arrived while the window was hidden, such as a selection shown in the
         // popup, is fitted once it opens.
         if (fitTimer)
@@ -5578,8 +5750,8 @@ class Window : public GlassWindow {
         connect(stopButton, &QPushButton::clicked, this, [] { send({{"type", "cancel"}}); });
         connect(translateButton, &QPushButton::clicked, this, [this] { translate(); });
         setupTypingConveniences();
-        // Actions, not a segmented control: Select once and the capture modes start something,
-        // Auto translate is a toggle, and ⋯ holds the less used ways in.
+        // Actions, not a segmented control: each starts its tool and, pressed again while the
+        // tool runs, stops it. ⋯ holds the less used ways in.
         auto *modeSurface = new GlassSurface;
         actionBar = modeSurface;
         modeSurface->setObjectName("actionBar");
@@ -5588,8 +5760,9 @@ class Window : public GlassWindow {
         modes->setContentsMargins(6, 5, 6, 5);
         modes->setSpacing(4);
         // One name per tool, here and in the tray, Shortcuts and accessible names.
-        onceButton = button(UiText::tr("Select once"));
-        onceButton->setAccessibleName(UiText::tr("Select once"));
+        onceButton = button(onceTitle());
+        onceButton->setObjectName("nextSelection");
+        onceButton->setAccessibleName(onceTitle());
         onceButton->setProperty("glyph", "select");
         onceButton->setCheckable(true);
         continuousButton = button(UiText::tr("Auto translate"));
@@ -5655,9 +5828,13 @@ class Window : public GlassWindow {
             moreMenu->popup(
                 more->mapToGlobal(QPoint(more->width() - size.width(), -size.height() - 6)));
         });
-        syncActionTips();
-        connect(onceButton, &QPushButton::clicked, this, [] { action("once"); });
-        connect(continuousButton, &QPushButton::clicked, this, [] { action("continuous"); });
+        syncListenState();
+        // The controller decides and reports the new state (see syncListenState).
+        for (auto *listener : {onceButton, continuousButton})
+            connect(listener, &QPushButton::clicked, this, [this, listener] {
+                syncListenState();
+                action(listener == onceButton ? "once" : "continuous");
+            });
         connect(snapshot, &QPushButton::clicked, this, [] { action("snapshot"); });
         connect(screenButton, &QPushButton::clicked, this, [] { action("screen_translate"); });
         connect(searchButton, &QPushButton::clicked, this, [] { action("visual_search"); });
@@ -5758,7 +5935,8 @@ class Window : public GlassWindow {
         trayEntry("visual_search", Modes::title("visual_search"), "search-area");
         trayEntry("dictate", Modes::title("dictate"), "mic");
         menu->addSeparator();
-        trayEntry("once", UiText::tr("Select once"), "select");
+        onceAction = trayEntry("once", onceTitle(), "select");
+        onceAction->setCheckable(true);
         autoTranslateAction = trayEntry("continuous", UiText::tr("Auto translate"), "loop");
         autoTranslateAction->setObjectName("trayAutoTranslate");
         autoTranslateAction->setCheckable(true);
@@ -5837,11 +6015,17 @@ class Window : public GlassWindow {
         modeHost.send = [](QJsonObject message) { send(std::move(message)); };
         modeHost.status = [this](QString text) {
             setStatus(text);
-            if (!isVisible() && tray && !smokeMode)
+            // A translator hidden for a capture mode returns and shows it in its status line.
+            if (!isVisible() && !modeReturn.pending && tray && !smokeMode)
                 tray->showMessage(QStringLiteral("Ranslator"), text, QSystemTrayIcon::Information,
                                   5000);
         };
         modeHost.capture = [this](QString purpose) { capture(purpose); };
+        modeReturnTimer = new QTimer(this);
+        modeReturnTimer->setSingleShot(true);
+        modeReturnTimer->setInterval(0);
+        connect(modeReturnTimer, &QTimer::timeout, this, [this] { returnAfterMode(); });
+        modeHost.ended = [this] { scheduleModeReturn(); };
         modeHost.translateText = [this](QString text) {
             showCard();
             setSourceText(text);
@@ -6053,7 +6237,11 @@ class Window : public GlassWindow {
         if (Modes::receive(value))
             return;
         if (type == "mode") {
-            Modes::action(value["mode"].toString());
+            const auto id = value["mode"].toString();
+            if (id == "screen_translate" || id == "visual_search")
+                captureModeAction(id);
+            else
+                Modes::action(id);
         } else if (type == "mode_disabled") {
             const auto text = UiText::tr("%1 is turned off. Enable it in Settings → Modes.")
                                   .arg(Modes::title(value["mode"].toString()));
@@ -6074,20 +6262,12 @@ class Window : public GlassWindow {
         } else if (type.startsWith("packs_")) {
             if (onPacks)
                 onPacks(value);
-        } else if (type == "hide") {
-            ++quickPlacementGeneration;
-            quickPending = false;
-            hide();
-            if (quick)
-                quick->hide();
-            quickSession = false;
-            syncSelectionFocus();
         } else if (type == "show_window")
             toggleWindow();
         else if (type == "translate_clipboard")
             translateClipboard();
         else if (type == "capture")
-            capture();
+            captureModeAction("snapshot");
         else if (type == "read_selection")
             readSelection();
         else if (type == "selection_missing") {
@@ -6120,7 +6300,11 @@ class Window : public GlassWindow {
             if (typingTimer)
                 typingTimer->stop();
             lastRequestKey = requestKey();
-            quickSession = config["popup_mode"].toBool(true);
+            // An open translator shows the selection itself; the compact popup is for when it
+            // is closed. One that a capture mode hid for its screenshot counts as open.
+            const bool shown = isVisible() && !isMinimized();
+            const bool windowOpen = shown || (modeReturn.pending && !modeReturn.minimized);
+            quickSession = config["popup_mode"].toBool(true) && !windowOpen;
             if (quickSession) {
                 hide();
                 if (gnomeDesktop.available() && !(overlay && overlay->isVisible())) {
@@ -6158,8 +6342,11 @@ class Window : public GlassWindow {
                     quick->begin(config,
                                  overlay && overlay->isVisible() ? overlay->screen() : nullptr);
                 quick->setAccessibleDescription(value["text"].toString());
-            } else
+            } else if (!(shown && listenMode == "continuous")) {
                 showCard();
+            }
+            // Auto translate updates an open translator where it is, without taking the focus
+            // from the app being read.
             closeSnapshots();
         } else if (type == "translation") {
             if (value["request_id"].toString() != translationRequest)
@@ -6235,14 +6422,7 @@ class Window : public GlassWindow {
         } else if (type == "cancelled") {
             ++quickPlacementGeneration;
             quickPending = false;
-            ++captureGeneration;
-            captureCancelled();
-            portal.cancelScreenshots();
-            gnomeDesktop.cancelCapture();
-            if (captureSelector)
-                captureSelector->close();
-            if (captureProcess)
-                captureProcess->kill();
+            cancelCapture();
             closeSnapshots();
             working(false);
             resultSettled();
@@ -6274,19 +6454,26 @@ class Window : public GlassWindow {
                 gnomeDesktop.armSelection(false, false, {});
                 accessibleSelection.setArmed(nativeSelectionArmed, generation);
             }
-            onceButton->setChecked(mode == "once");
-            continuousButton->setChecked(mode == "continuous");
-            if (autoTranslateAction)
-                autoTranslateAction->setChecked(mode == "continuous");
-            continuousButton->setToolTip(
-                UiText::tr(
-                    "Translate each new text selection in other apps; click again to stop · %1")
-                    .arg(bindingDescription("continuous")));
+            // Listening starts with the translator where it is; only an earlier popup goes.
+            if (std::exchange(listenMode, mode) == "off" && mode != "off") {
+                ++quickPlacementGeneration;
+                quickPending = false;
+                if (quick)
+                    quick->hide();
+                quickSession = false;
+            }
+            syncListenState();
+            syncSelectionFocus();
             stopButton->setEnabled(mode != "off" || progress->isVisible());
-            QString text = mode == "once"         ? UiText::tr("Listening for your next selection")
-                           : mode == "continuous" ? UiText::tr("Auto translate is on")
-                                                  : UiText::tr("Ready");
-            tray->setToolTip(UiText::tr("Ranslator — %1").arg(text));
+            QString text =
+                mode == "once"
+                    ? UiText::tr("Select text in another app to translate it · Esc stops waiting")
+                : mode == "continuous" ? UiText::tr("Auto translate is on · Esc turns it off")
+                                       : UiText::tr("Ready");
+            tray->setToolTip(UiText::tr("Ranslator — %1")
+                                 .arg(mode == "once" ? UiText::tr("Waiting for a selection…")
+                                      : mode == "continuous" ? UiText::tr("Auto translate is on")
+                                                             : UiText::tr("Ready")));
             setStatus(text);
         } else if (type == "ocr") {
             working(false);

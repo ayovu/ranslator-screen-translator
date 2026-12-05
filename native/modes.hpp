@@ -46,6 +46,9 @@ struct Host {
     // the value Settings → Modes shows (the Search area toolbar's image search engine). It is
     // saved at once, like other remembered interface state.
     std::function<void(QString mode, QString key, QJsonValue value)> rememberOption;
+    // A mode's full-screen view closed (done, Esc, an error or another mode taking over). The
+    // window brings the translator back once no capture mode is left running.
+    std::function<void()> ended;
 };
 void setHost(Host host);
 const Host &host();
@@ -68,6 +71,10 @@ void captured(const QString &purpose, const QImage &image, QScreen *screen);
 // Closes the full-screen mode overlays before a new screenshot, so they are never captured. The
 // dictation pill stays. Returns true when a visible overlay was closed.
 bool closeOverlays();
+// Whether the full-screen view of "screen_translate" or "visual_search" is open.
+bool open(const QString &id);
+// Closes that view, as its button or shortcut pressed again does. Returns true when it was open.
+bool close(const QString &id);
 // Rust → native messages with a mode prefix. Returns true when handled.
 bool receive(const QJsonObject &message);
 void addSettings(const SettingsPage &page, const QJsonObject &config);
@@ -87,6 +94,7 @@ void start();
 void captured(const QImage &image, QScreen *screen);
 // Closes the translated-screen view. Returns true when it was visible.
 bool close();
+bool open();
 bool receive(const QJsonObject &message);
 void addSettings(const Modes::SettingsPage &page, const QJsonObject &options);
 } // namespace ScreenTranslate
@@ -96,6 +104,7 @@ void start();
 void captured(const QImage &image, QScreen *screen);
 // Closes the selection overlay and cancels its request. Returns true when it was visible.
 bool close();
+bool open();
 bool receive(const QJsonObject &message);
 void addSettings(const Modes::SettingsPage &page, const QJsonObject &options);
 } // namespace VisualSearch

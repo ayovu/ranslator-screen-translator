@@ -1188,6 +1188,8 @@ class ScreenTranslateView : public QWidget {
         if (!darkPath.isEmpty())
             QFile::remove(darkPath);
         QWidget::closeEvent(event);
+        if (Modes::host().ended)
+            Modes::host().ended();
     }
 
   public:
@@ -1510,6 +1512,7 @@ bool close() {
     current->close();
     return visible;
 }
+bool open() { return current && current->isVisible(); }
 bool receive(const QJsonObject &message) {
     if (current)
         return current->receive(message);
