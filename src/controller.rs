@@ -567,6 +567,17 @@ pub fn run(config: Config, tx: Sender<Event>, rx: Receiver<Event>) {
                             app.arm(ListenMode::Off);
                             crate::emit(json!({"type":"cancelled"}));
                         }
+                        // Remembered interface state (welcome card, last target language).
+                        // Saved without restarting work: these fields never affect requests
+                        // already running or the registered shortcuts.
+                        "ui_state" => {
+                            app.config.apply_ui_state(&value);
+                            if let Err(error) = app.config.save() {
+                                eprintln!(
+                                    "Ranslator: could not remember interface state: {error:#}"
+                                );
+                            }
+                        }
                         "save_config" => {
                             let result = serde_json::from_value::<Config>(value["config"].clone())
                                 .map_err(anyhow::Error::from)
