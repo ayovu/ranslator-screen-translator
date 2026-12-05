@@ -32,6 +32,49 @@ pub enum Event {
     Packs(u64, Result<(), String>),
     Dictionary(u64, Value),
 }
+/// How long typed text must stay unchanged before its dictionary entry is looked up.
+const DICTIONARY_TYPING_PAUSE_MS: u64 = 700;
+
+/// Waits `pause`, returning false as soon as the job is cancelled.
+fn settle(cancel: &Cancellation, pause: Duration) -> bool {
+    let deadline = Instant::now() + pause;
+    while Instant::now() < deadline {
+        if cancel.load(Ordering::Relaxed) {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    !cancel.load(Ordering::Relaxed)
+}
+
+/// Translates a request. A selection goes to the target remembered from the user's last manual
+/// choice; when the selected text is already in that language, translating it into itself is
+/// useless, so the usual preferred/fallback rule decides the target instead.
+fn translate_selection_aware(
+    config: &Config,
+    text: &str,
+    source: &str,
+    target: &str,
+    request_id: &str,
+    cancel: &Cancellation,
+) -> anyhow::Result<provider::Translation> {
+    let result = provider::translate(config, text, Some(source), Some(target), cancel)?;
+    let remembered = history::origin(request_id) == "selection" && target != "auto";
+    if remembered
+        && same_language(&result.source, &result.target)
+        && !cancel.load(Ordering::Relaxed)
+    {
+        return provider::translate(config, text, Some(source), Some("auto"), cancel);
+    }
+    Ok(result)
+}
+
+fn same_language(a: &str, b: &str) -> bool {
+    !a.is_empty()
+        && a != "auto"
+        && ranslator::language::normalize(a) == ranslator::language::normalize(b)
+}
+
 #[derive(Clone)]
 enum Work {
     Translation {
@@ -83,7 +126,7 @@ impl Jobs {
             };
             let mut lookup = None;
             let result = match work {
-                Work::Translation { text, source, target, request_id } => provider::translate(&config, &text, Some(&source), Some(&target), &cancel)
+                Work::Translation { text, source, target, request_id } => translate_selection_aware(&config, &text, &source, &target, &request_id, &cancel)
                     // A request replaced by a newer one (typing, a new selection) is not history.
                     .inspect(|r| if !cancel.load(Ordering::Relaxed) { history::record(&config, history::origin(&request_id), &text, (&source, &target), r) })
                     .inspect(|r| lookup = dictionary::Request::new(&config, &text, r, &request_id))
@@ -92,7 +135,7 @@ impl Jobs {
             };
             let mut value =
                 result.unwrap_or_else(|e| json!({"type":"error", "text":e.to_string()}));
-            if let Some(request_id) = request_id {
+            if let Some(request_id) = &request_id {
                 value["request_id"] = json!(request_id);
             }
             let _ = tx.send(if is_ocr {
@@ -102,7 +145,16 @@ impl Jobs {
             });
             // After the translation is shown, so the card never arrives before its text. The
             // controller is free to start the next job meanwhile; that job cancels this lookup.
-            if let Some(entry) = lookup.and_then(|lookup| lookup.run(&cancel)) {
+            // Text typed in the window is looked up only once typing has paused, so translate
+            // as you type does not double the requests to the dictionary service.
+            let settled = || {
+                request_id.as_deref().map(history::origin) != Some("window")
+                    || settle(&cancel, Duration::from_millis(DICTIONARY_TYPING_PAUSE_MS))
+            };
+            if let Some(entry) = lookup
+                .filter(|_| settled())
+                .and_then(|lookup| lookup.run(&cancel))
+            {
                 let _ = tx.send(Event::Dictionary(id, entry));
             }
         });
@@ -878,6 +930,50 @@ mod tests {
         };
         assert_eq!(reply["type"], "translation");
         assert_eq!(reply["target"], "de");
+    }
+
+    #[test]
+    fn selection_already_in_the_remembered_target_uses_the_automatic_rule() {
+        let (tx, rx) = mpsc::channel();
+        let mut config = Config {
+            provider: "cli".into(),
+            cli_program: "/bin/cat".into(),
+            preferred_language: "en".into(),
+            fallback_language: "ru".into(),
+            ..Config::default()
+        };
+        config.apply_ui_state(&json!({"last_target": "de", "recent_targets": ["de"]}));
+        let mut app = new_app(config.clone(), tx);
+        app.resolved = config;
+        app.selected(
+            "Die Mitarbeiter haben gestern im Büro über das neue Projekt gesprochen.".into(),
+        );
+        let Event::Completed(_, reply) = rx.recv_timeout(Duration::from_secs(3)).unwrap() else {
+            panic!("Expected translation completion")
+        };
+        assert_eq!(reply["type"], "translation");
+        assert_eq!(reply["source"], "de");
+        // German into German would echo the selection; the preferred language is used instead.
+        assert_eq!(reply["target"], "en");
+    }
+
+    #[test]
+    fn same_language_compares_base_codes_and_ignores_unknown_sources() {
+        assert!(same_language("pt-BR", "pt"));
+        assert!(same_language("de", "DE"));
+        assert!(!same_language("auto", "auto"));
+        assert!(!same_language("", "de"));
+        assert!(!same_language("en", "de"));
+    }
+
+    #[test]
+    fn settle_stops_waiting_when_the_job_is_cancelled() {
+        let cancel: Cancellation = Arc::new(AtomicBool::new(true));
+        let started = Instant::now();
+        assert!(!settle(&cancel, Duration::from_secs(5)));
+        assert!(started.elapsed() < Duration::from_secs(1));
+        let cancel: Cancellation = Arc::new(AtomicBool::new(false));
+        assert!(settle(&cancel, Duration::from_millis(30)));
     }
 
     #[test]
