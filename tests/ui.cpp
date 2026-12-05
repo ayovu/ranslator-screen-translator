@@ -2881,6 +2881,44 @@ class UiTests : public QObject {
         QSKIP("Spectacle is a Linux capture backend.");
 #endif
     }
+    void single_instance_lock_and_socket_belong_to_the_graphical_session() {
+#if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
+        const QByteArrayList names{"XDG_RUNTIME_DIR", "WAYLAND_DISPLAY", "DISPLAY"};
+        QList<QPair<bool, QByteArray>> saved;
+        for (const auto &name : names)
+            saved.append({qEnvironmentVariableIsSet(name), qgetenv(name)});
+        const auto restore = qScopeGuard([&] {
+            for (int i = 0; i < names.size(); ++i)
+                saved[i].first ? qputenv(names[i], saved[i].second) : qunsetenv(names[i]);
+        });
+        QTemporaryDir runtime; // 0700, as QStandardPaths requires.
+        QVERIFY(runtime.isValid());
+        qputenv("XDG_RUNTIME_DIR", runtime.path().toUtf8());
+        qputenv("WAYLAND_DISPLAY", "wayland-7");
+        qputenv("DISPLAY", ":0");
+        QCOMPARE(instancePath("socket"), runtime.filePath("ranslator-wayland-7.socket"));
+        QCOMPARE(instancePath("lock"), runtime.filePath("ranslator-wayland-7.lock"));
+        // Another compositor of the same user gets its own instance.
+        qputenv("WAYLAND_DISPLAY", "wayland-8");
+        QCOMPARE(instancePath("socket"), runtime.filePath("ranslator-wayland-8.socket"));
+        // An absolute WAYLAND_DISPLAY becomes a short, plain file name.
+        qputenv("WAYLAND_DISPLAY",
+                "/run/user/1000/nested/compositor/wayland-socket-with-a-long-name");
+        const auto hashed = QFileInfo(instancePath("socket"));
+        QCOMPARE(hashed.absolutePath(), QFileInfo(runtime.path()).absoluteFilePath());
+        QVERIFY(hashed.fileName().size() < 40);
+        qunsetenv("WAYLAND_DISPLAY");
+        QCOMPARE(instancePath("socket"), runtime.filePath("ranslator-_0.socket"));
+        // Without a runtime directory the per-user temporary directory remains the fallback.
+        qunsetenv("XDG_RUNTIME_DIR");
+        QCOMPARE(QFileInfo(instancePath("lock")).absolutePath(),
+                 QFileInfo(QStandardPaths::writableLocation(QStandardPaths::TempLocation))
+                     .absoluteFilePath());
+        QVERIFY(instancePath("lock").contains(qEnvironmentVariable("USER")));
+#else
+        QSKIP("The session-scoped runtime directory is a Linux/BSD convention.");
+#endif
+    }
     void launcher_activation_token_is_forwarded_and_brings_settings_to_the_front() {
         const auto oldToken = qgetenv("XDG_ACTIVATION_TOKEN");
         const auto restore = qScopeGuard([=] {

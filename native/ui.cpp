@@ -4260,6 +4260,33 @@ extern "C" void ranslator_ui_emit(const char *raw) {
         },
         Qt::QueuedConnection);
 }
+// The single-instance lock and socket ("lock" or "socket") belong to one graphical session. On
+// Linux they live in the session's runtime directory ($XDG_RUNTIME_DIR) and name the display, so
+// a second session of the same user, or an isolated test session, runs its own instance instead
+// of sending commands to another display. Elsewhere, and without a runtime directory, the
+// per-user temporary directory is used.
+static QString instancePath(const QString &kind) {
+    QString directory, name = "ranslator";
+#if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
+    if (!qEnvironmentVariableIsEmpty("XDG_RUNTIME_DIR"))
+        directory = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+    auto display = qEnvironmentVariable("WAYLAND_DISPLAY");
+    if (display.isEmpty())
+        display = qEnvironmentVariable("DISPLAY");
+    // WAYLAND_DISPLAY may be an absolute socket path; keep socket paths short and plain.
+    display.replace(QRegularExpression("[^A-Za-z0-9._-]"), "_");
+    if (display.size() > 24)
+        display =
+            QCryptographicHash::hash(display.toUtf8(), QCryptographicHash::Sha256).toHex().left(16);
+    if (!display.isEmpty())
+        name += "-" + display;
+#endif
+    if (directory.isEmpty()) {
+        directory = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
+        name += "-" + qEnvironmentVariable("USER");
+    }
+    return QDir(directory).filePath(name + "." + kind);
+}
 extern "C" int ranslator_ui_run(const char *settings, Callback cb, bool background,
                                 const char *smokePath) {
     // QApplication remains alive until process exit, so queued Rust worker messages never target a
@@ -4286,8 +4313,8 @@ extern "C" int ranslator_ui_run(const char *settings, Callback cb, bool backgrou
         qputenv("RANSLATOR_UI_LANGUAGE", uiLanguage.toUtf8());
     I18n::install(*app);
     bool smoke = QString::fromUtf8(smokePath).size() > 0;
-    QLockFile lock(QStandardPaths::writableLocation(QStandardPaths::TempLocation) + "/ranslator-" +
-                   qEnvironmentVariable("USER") + ".lock");
+    QLockFile lock(instancePath("lock"));
+    const auto instanceSocket = instancePath("socket");
     QLocalServer server;
     if (!smoke) {
         if (!lock.tryLock(0)) {
@@ -4304,7 +4331,7 @@ extern "C" int ranslator_ui_run(const char *settings, Callback cb, bool backgrou
             // The running instance may be busy for a moment (for example while starting).
             for (int attempt = 0; attempt < 3; ++attempt) {
                 QLocalSocket socket;
-                socket.connectToServer("io.github.ranslator.Ranslator");
+                socket.connectToServer(instanceSocket);
                 if (socket.waitForConnected(1000)) {
                     socket.write(line);
                     if (socket.bytesToWrite() == 0 || socket.waitForBytesWritten(1000)) {
@@ -4318,9 +4345,9 @@ extern "C" int ranslator_ui_run(const char *settings, Callback cb, bool backgrou
                             "tray (or end the process) and start it again.\n");
             return 1;
         }
-        QLocalServer::removeServer("io.github.ranslator.Ranslator");
+        QLocalServer::removeServer(instanceSocket);
         server.setSocketOptions(QLocalServer::UserAccessOption);
-        server.listen("io.github.ranslator.Ranslator");
+        server.listen(instanceSocket);
     }
     Design::initialize();
     Design::configure(QJsonDocument::fromJson(settings).object());
