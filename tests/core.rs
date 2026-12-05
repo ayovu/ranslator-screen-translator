@@ -359,6 +359,33 @@ fn remembered_target_and_recent_targets_are_sanitized() {
     config.validate().unwrap();
 }
 #[test]
+fn search_area_engine_choice_is_saved_as_the_image_search_setting() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("config.json");
+    let mut config = Config::default();
+    assert_eq!(config.modes.visual_search.engine, "google");
+    // The toolbar sends its choice as remembered interface state.
+    config.apply_ui_state(&serde_json::json!({"modes": {"visual_search": {"engine": "bing"}}}));
+    config.save_to(&path).unwrap();
+    // One saved value, the one Settings → Modes → Image search shows; it survives a restart.
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["modes"]["visual_search"]["engine"], "bing");
+    let mut restarted = Config::load_from(&path).unwrap();
+    assert_eq!(restarted.modes.visual_search.engine, "bing");
+    // Unknown engines and every other field in the message are ignored.
+    restarted.apply_ui_state(&serde_json::json!({"modes": {"visual_search": {
+        "engine": "altavista", "enabled": false, "text_engine": "bing"}}}));
+    restarted.apply_ui_state(&serde_json::json!({"modes": {"dictate": {"enabled": false}}}));
+    assert_eq!(restarted.modes.visual_search.engine, "bing");
+    assert!(restarted.modes.visual_search.enabled);
+    assert_eq!(restarted.modes.visual_search.text_engine, "google");
+    assert!(restarted.modes.dictate.enabled);
+    // State without mode options leaves the engine alone.
+    restarted.apply_ui_state(&serde_json::json!({"welcome_shown": true}));
+    assert_eq!(restarted.modes.visual_search.engine, "bing");
+    restarted.validate().unwrap();
+}
+#[test]
 fn remote_credentials_require_https_and_never_use_url_auth() {
     assert!(provider::validate_endpoint("https://example.com/v1").is_ok());
     assert!(provider::validate_endpoint("http://127.0.0.1:11434").is_ok());

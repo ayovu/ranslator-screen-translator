@@ -90,6 +90,10 @@ sends only the recognized text to the chosen text search engine.
   - The floating action bar can be dragged by its grip or background. It offers
     **Search image** with an engine dropdown, **Search text**, **Translate**,
     **Copy image**, **Save…** and **Close**.
+  - The engine chosen in the dropdown is Settings → Modes → Image search, one
+    saved value: it is saved at once (`ui_state`), used by the next overlay and
+    after a restart, and an open Settings dialog shows it unless its own choice
+    was changed there.
 - Keys and mouse:
   - Enter runs the default action: search, or translate when "After selecting"
     is set to translate.
@@ -105,6 +109,7 @@ sends only the recognized text to the chosen text search engine.
 | native → Rust | `visual_search_upload` | `id`, `path`, `engine` |
 | native → Rust | `visual_search_ocr` | `id`, `path`, `purpose` (`search` or `translate`) |
 | native → Rust | `visual_search_cancel` | `id` |
+| native → Rust | `ui_state` | `modes`: `{"visual_search": {"engine": …}}`, the engine chosen on the bar (saved as the Image search setting) |
 | Rust → native | `visual_search_url` | `id`, `engine`, `url`, `paste` (true for Google Lens and TinEye: copy the image, open `url`, the user pastes) |
 | Rust → native | `visual_search_text` | `id`, `text`, `url` (text search), `purpose` |
 | Rust → native | `visual_search_error` | `id`, `text`, `engine`, `fallback_url` (uploads only) |

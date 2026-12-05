@@ -2571,6 +2571,8 @@ class Window : public GlassWindow {
     QPointer<QDialog> welcome;
     bool closeSettingsAfterSave = false;
     std::function<void()> settingsSaved;
+    std::function<void(const QString &, const QString &, const QJsonValue &)>
+        settingsOptionRemembered;
     // The interface language this process started with (the setting, such as "system").
     QString startedInterfaceLanguage;
     // Restart now: saving first, then waiting for the new process to report.
@@ -2923,6 +2925,21 @@ class Window : public GlassWindow {
               {"last_target", code},
               {"recent_targets", config["recent_targets"]}});
         updateTargetChips();
+    }
+    // An option chosen in a mode's own interface (the Search area toolbar's engine) is its saved
+    // setting: the controller saves it with the remembered interface state, and an open Settings
+    // dialog takes it as the saved value, so it is not an unsaved change there.
+    void rememberModeOption(const QString &mode, const QString &key, const QJsonValue &value) {
+        auto modes = config["modes"].toObject();
+        auto options = modes[mode].toObject();
+        if (options[key] == value)
+            return;
+        options[key] = value;
+        modes[mode] = options;
+        config["modes"] = modes;
+        send({{"type", "ui_state"}, {"modes", QJsonObject{{mode, QJsonObject{{key, value}}}}}});
+        if (settings && settingsOptionRemembered)
+            settingsOptionRemembered(mode, key, value);
     }
     // Up to three chips: recent targets first, then the preferred and fallback languages.
     QStringList chipTargets() const {
@@ -4991,6 +5008,16 @@ class Window : public GlassWindow {
                 collectSettings(*baseline);
             }
         };
+        // A mode option remembered while Settings is open is the saved value now; the mode's own
+        // control follows it unless it was changed here (see VisualSearch::rememberEngine).
+        settingsOptionRemembered = [baseline](const QString &mode, const QString &key,
+                                              const QJsonValue &value) {
+            auto modes = (*baseline)["modes"].toObject();
+            auto options = modes[mode].toObject();
+            options[key] = value;
+            modes[mode] = options;
+            (*baseline)["modes"] = modes;
+        };
         closeSettingsAfterSave = false;
         settingsSaved = [=, this, guard = QPointer<SettingsDialog>(dialog)] {
             if (!guard)
@@ -5733,6 +5760,9 @@ class Window : public GlassWindow {
             return shots.path();
         };
         modeHost.openSettings = [this] { openSettings(); };
+        modeHost.rememberOption = [this](QString mode, QString key, QJsonValue value) {
+            rememberModeOption(mode, key, value);
+        };
         Modes::setHost(std::move(modeHost));
         registerShortcuts();
     }

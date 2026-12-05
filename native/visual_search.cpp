@@ -70,6 +70,23 @@ void notify(const QString &text) {
         Modes::host().status(text);
 }
 
+// Settings → Modes → Image search while Settings is open.
+QPointer<QComboBox> settingsEngine;
+// The toolbar's engine is the saved Image search setting, not a second value: it is remembered
+// at once, and an open Settings dialog shows it unless its own choice was changed there.
+void rememberEngine(const QString &chosen) {
+    const auto &host = Modes::host();
+    const auto saved =
+        host.config
+            ? host.config()["modes"].toObject()["visual_search"].toObject()["engine"].toString(
+                  "google")
+            : QString();
+    if (settingsEngine && settingsEngine->currentData().toString() == saved)
+        settingsEngine->setCurrentIndex(qMax(0, settingsEngine->findData(chosen)));
+    if (host.rememberOption)
+        host.rememberOption("visual_search", "engine", chosen);
+}
+
 class Overlay;
 QPointer<Overlay> current;
 int nextRequest = 0;
@@ -514,6 +531,7 @@ class Overlay final : public QWidget {
         connect(searchButton, &QPushButton::clicked, this, [this] { primary(); });
         connect(engineBox, &QComboBox::currentIndexChanged, this, [this] {
             engine = engineBox->currentData().toString();
+            rememberEngine(engine);
             // Another engine is a new search, not a retry of the failed one.
             if (failedRequest == "upload") {
                 fallbackUrl.clear();
@@ -929,6 +947,7 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &options) {
     for (const auto &item : engines())
         engine->addItem(item.name, item.id);
     engine->setCurrentIndex(qMax(0, engine->findData(options["engine"].toString("google"))));
+    settingsEngine = engine;
     page.addField(UiText::tr("Image search"), engine);
     auto *privacy = page.help({});
     privacy->setObjectName("visualSearchPrivacy");

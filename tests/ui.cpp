@@ -3727,6 +3727,64 @@ class UiTests : public QObject {
         QCOMPARE(mode["action_after_select"].toString(), "translate");
         QCOMPARE(mode["enabled"].toBool(), false);
     }
+    // The engine picked on the Search area toolbar is Settings → Modes → Image search: one saved
+    // value, remembered at once and shown by the next overlay and by Settings, even when open.
+    void visual_search_toolbar_engine_is_the_saved_image_search_setting() {
+        Window window(defaults(), true);
+        const auto previousOpen = VisualSearch::openUrl;
+        auto restore = qScopeGuard([previousOpen] { VisualSearch::openUrl = previousOpen; });
+        VisualSearch::openUrl = [](const QUrl &) { return true; };
+        const auto savedEngine = [](const QJsonObject &config) {
+            return config["modes"].toObject()["visual_search"].toObject()["engine"].toString(
+                "google");
+        };
+        auto *overlay = openVisualSearch();
+        QVERIFY(overlay);
+        auto *choice = overlay->findChild<QComboBox *>("visualSearchEngineChoice");
+        QCOMPARE(choice->currentData().toString(), "google");
+        messages.clear();
+        choice->setCurrentIndex(choice->findData("bing"));
+        QCOMPARE(messages.size(), 1);
+        QCOMPARE(sent["type"].toString(), "ui_state");
+        QCOMPARE(sent["modes"].toObject(),
+                 (QJsonObject{{"visual_search", QJsonObject{{"engine", "bing"}}}}));
+        QCOMPARE(savedEngine(Modes::host().config()), "bing");
+        closeVisualSearch();
+        overlay = openVisualSearch();
+        choice = overlay->findChild<QComboBox *>("visualSearchEngineChoice");
+        QCOMPARE(choice->currentData().toString(), "bing");
+        closeVisualSearch();
+
+        QPointer<QDialog> dialog = openSettingsDialog(window);
+        auto *setting = dialog->findChild<QComboBox *>("visualSearchEngine");
+        QVERIFY(setting);
+        QCOMPARE(setting->currentData().toString(), "bing");
+        // Chosen on the toolbar while Settings is open: the setting follows, and it is not an
+        // unsaved change.
+        overlay = openVisualSearch();
+        choice = overlay->findChild<QComboBox *>("visualSearchEngineChoice");
+        choice->setCurrentIndex(choice->findData("yandex"));
+        closeVisualSearch();
+        QCOMPARE(setting->currentData().toString(), "yandex");
+        QVERIFY(!dialog->findChild<QMessageBox *>("unsavedSettings"));
+        named(dialog, "Save")->click();
+        QCOMPARE(sent["type"].toString(), "save_config");
+        QCOMPARE(savedEngine(sent["config"].toObject()), "yandex");
+        window.receive({{"type", "config_saved"}, {"config", sent["config"]}});
+        // A choice changed in Settings is kept there; the toolbar's choice is still saved.
+        setting->setCurrentIndex(setting->findData("tineye"));
+        overlay = openVisualSearch();
+        choice = overlay->findChild<QComboBox *>("visualSearchEngineChoice");
+        QCOMPARE(choice->currentData().toString(), "yandex");
+        choice->setCurrentIndex(choice->findData("google"));
+        closeVisualSearch();
+        QCOMPARE(setting->currentData().toString(), "tineye");
+        QCOMPARE(savedEngine(Modes::host().config()), "google");
+        // Unchanged in Settings: closing does not ask.
+        setting->setCurrentIndex(setting->findData("google"));
+        dialog->reject();
+        QTRY_VERIFY(!dialog);
+    }
     void visual_search_overlay_renders_for_review() {
         // Writes build/visual-search-*.png for visual review in both themes.
         for (const bool dark : {false, true}) {
