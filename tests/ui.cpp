@@ -7140,6 +7140,58 @@ class UiTests : public QObject {
         QVERIFY(!panel->isVisible());
         QCOMPARE(opened, QList<QUrl>{QUrl(bing)});
     }
+    // The header's names are never clipped: where they do not fit, as in Russian at the
+    // window's usual width, the filter chips show only their icons.
+    void history_header_names_fit_in_english_and_russian() {
+        for (const QString &qm : {QString(), QString(":/i18n/ranslator_ru.qm")}) {
+            QTranslator catalog;
+            if (!qm.isEmpty()) {
+                if (!catalog.load(qm)) {
+                    qWarning("No Russian catalog in this build; English only.");
+                    continue;
+                }
+                QCoreApplication::installTranslator(&catalog);
+            }
+            const auto restore =
+                qScopeGuard([&catalog] { QCoreApplication::removeTranslator(&catalog); });
+            Window window(defaults(), true);
+            window.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&window));
+            History::toggle(&window);
+            auto *panel = History::panel(&window);
+            QVERIFY(panel && panel->isVisible());
+            historyReply(historyItems());
+            auto *starred = panel->findChild<QPushButton *>("historyStarredOnly");
+            auto *searches = panel->findChild<QPushButton *>("historySearchesOnly");
+            auto *clearAll = panel->findChild<QPushButton *>("historyClearAll");
+            QVERIFY(starred && searches && clearAll);
+            for (const int width : {1000, 564, 524, 420}) {
+                window.resize(width, 720);
+                QCoreApplication::processEvents();
+                for (auto *button : {starred, searches, clearAll}) {
+                    const auto name = QString("%1 %2 %3: %4 < %5")
+                                          .arg(qm.isEmpty() ? "en" : "ru")
+                                          .arg(width)
+                                          .arg(button->objectName())
+                                          .arg(button->width())
+                                          .arg(button->sizeHint().width());
+                    QVERIFY2(button->text().isEmpty() ||
+                                 button->width() >= button->sizeHint().width(),
+                             qPrintable(name));
+                }
+                if (width == 1000)
+                    QVERIFY(!starred->text().isEmpty() && !searches->text().isEmpty());
+                // At the usual width Starred keeps its name: a bare star reads as "star this".
+                if (width == 524)
+                    QVERIFY(!starred->text().isEmpty());
+            }
+            // Wide again, the chips have their names back.
+            window.resize(1000, 720);
+            QCoreApplication::processEvents();
+            QCOMPARE(searches->text(), UiText::tr("Searches"));
+            QCOMPARE(starred->text(), UiText::tr("Starred"));
+        }
+    }
     void history_settings_switch_and_clear_button() {
         QWidget page;
         auto *form = new QFormLayout(&page);

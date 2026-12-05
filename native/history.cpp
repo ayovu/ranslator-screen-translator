@@ -376,6 +376,7 @@ class HistoryPanel : public QFrame {
     QPointer<QWidget> owner;
     QPointer<QWidget> returnFocus;
     QLabel *summary, *notice, *emptyTitle, *emptyDetail;
+    QHBoxLayout *headerRow = nullptr; // Set once its chips exist.
     QLineEdit *search;
     GlassButton *starredOnly, *searchesOnly, *clearAll, *closeButton;
     DestructiveButton *confirmClear;
@@ -414,12 +415,46 @@ class HistoryPanel : public QFrame {
         summaryText = requestedSearches ? UiText::tr("%n searches", nullptr, total)
                                         : UiText::tr("%n saved", nullptr, total);
         if (!flashTimer.isActive())
-            summary->setText(total ? summaryText : QString());
+            setSummary(total ? summaryText : QString());
         clearAll->setEnabled(total > 0);
     }
     void flash(const QString &text) {
-        summary->setText(text);
+        setSummary(text);
         flashTimer.start(1400);
+    }
+    void setSummary(const QString &text) {
+        summary->setText(text);
+        fitHeader();
+    }
+    // Longer names, such as Russian ones, do not fit in one row at the window's usual width.
+    // Then Searches shows only its icon, the count goes, and last Starred shows only its star;
+    // the chips keep their names as tooltips.
+    void fitHeader() {
+        if (!headerRow)
+            return;
+        for (auto *chip : {searchesOnly, starredOnly}) {
+            chip->setText(chip->property("label").toString());
+            chip->setMinimumWidth(0);
+            chip->setMaximumWidth(QWIDGETSIZE_MAX);
+        }
+        summary->show();
+        headerRow->invalidate();
+        const auto margins = layout()->contentsMargins();
+        const int available = width() - margins.left() - margins.right();
+        int needed = headerRow->sizeHint().width();
+        const auto compact = [&](GlassButton *chip) {
+            if (needed <= available)
+                return;
+            needed -= chip->sizeHint().width() - chip->height();
+            chip->setText({});
+            chip->setFixedWidth(chip->height());
+        };
+        compact(searchesOnly);
+        if (needed > available && !summary->text().isEmpty()) {
+            needed -= summary->sizeHint().width() + headerRow->spacing();
+            summary->hide();
+        }
+        compact(starredOnly);
     }
     void updateEmptyState(bool enabled) {
         const bool empty = model.rowCount() == 0;
@@ -505,6 +540,10 @@ class HistoryPanel : public QFrame {
     }
 
   protected:
+    void resizeEvent(QResizeEvent *event) override {
+        QFrame::resizeEvent(event);
+        fitHeader();
+    }
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
@@ -594,6 +633,7 @@ class HistoryPanel : public QFrame {
         header->addStretch();
         // A labelled filter chip: an unlabelled star read as "star this", not "show starred".
         starredOnly = new GlassButton(UiText::tr("Starred"));
+        starredOnly->setProperty("label", starredOnly->text());
         starredOnly->setProperty("glyph", "star");
         starredOnly->setProperty("toggle", true);
         starredOnly->setObjectName("historyStarredOnly");
@@ -604,6 +644,7 @@ class HistoryPanel : public QFrame {
         header->addWidget(starredOnly);
         // Image searches from Search area, with their pictures.
         searchesOnly = new GlassButton(UiText::tr("Searches"));
+        searchesOnly->setProperty("label", searchesOnly->text());
         searchesOnly->setProperty("glyph", "search-area");
         searchesOnly->setProperty("toggle", true);
         searchesOnly->setObjectName("historySearchesOnly");
@@ -622,6 +663,7 @@ class HistoryPanel : public QFrame {
         closeButton->setObjectName("historyClose");
         header->addWidget(closeButton);
         layout->addLayout(header);
+        headerRow = header;
 
         search = new QLineEdit;
         search->setObjectName("historySearch");
@@ -696,7 +738,7 @@ class HistoryPanel : public QFrame {
         debounce.setInterval(90);
         flashTimer.setSingleShot(true);
         connect(&flashTimer, &QTimer::timeout, this,
-                [this] { summary->setText(total ? summaryText : QString()); });
+                [this] { setSummary(total ? summaryText : QString()); });
         connect(&debounce, &QTimer::timeout, this, [this] { request(); });
         connect(search, &QLineEdit::textChanged, this, [this] { debounce.start(); });
         connect(starredOnly, &QPushButton::toggled, this, [this](bool on) {
