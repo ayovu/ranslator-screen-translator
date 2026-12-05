@@ -2312,6 +2312,10 @@
         <translation>Авто · %1</translation>
     </message>
     <message>
+        <source>%1 (auto)</source>
+        <translation>%1 (авто)</translation>
+    </message>
+    <message>
         <location filename="../native/history.cpp" line="-4"/>
         <source>Selection</source>
         <translation>Выделение</translation>
