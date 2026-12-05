@@ -240,7 +240,11 @@ void configure(const QJsonObject &config) {
       QLabel#heading { font-size: 26px; font-weight: 600; letter-spacing: -0.7px; }
       QLabel#sectionHeading { font-size: 16px; font-weight: 600; letter-spacing: -0.2px; padding-top: 14px; }
       QLabel#brand { font-size: 17px; font-weight: 600; letter-spacing: -0.4px; }
-      QLabel#muted, QLabel#status { color: %2; font-size: 12px; }
+      QLabel#muted, QLabel#status, QLabel[muted="true"] { color: %2; font-size: 12px; }
+      QLabel#rowTitle { font-size: 14px; font-weight: 600; }
+      QLabel#keycap { color: %1; background: %3; border: 1px solid %4; border-radius: 7px; padding: 4px 9px; font-size: 12px; font-weight: 600; }
+      QLabel#keycap[unset="true"] { color: %2; font-weight: 400; }
+      QFrame#welcomeRule { background: %4; border: none; }
       QLabel#eyebrow { color: %2; font-size: 10px; font-weight: 600; letter-spacing: 1.5px; }
       QLabel#error { color: #d65c75; font-size: 12px; }
       QLabel#fieldLabel { font-size: 13px; font-weight: 500; }
@@ -321,6 +325,7 @@ void configure(const QJsonObject &config) {
       QPushButton:default { background: %1; color: %5; }
       QToolTip { background: %4; border: 1px solid %3; border-radius: 6px; padding: 5px 7px; }
       QComboBox[compactLanguage="true"] { padding: 6px 14px 6px 3px; }
+      QPushButton#targetChip { font-size: 12px; padding: 4px 12px; }
       QComboBox[compactLanguage="true"]::drop-down { width: 14px; }
     )")
                      .arg(accent, controlField, controlEdge, menuSurface, onAccent, check);
@@ -754,13 +759,32 @@ void drawGlyph(QPainter &p, const QString &name, QRectF rect, QColor color, bool
     } else if (name == "check") {
         p.drawLine(QPointF(5, 12.5), QPointF(10, 17.5));
         p.drawLine(QPointF(10, 17.5), QPointF(19, 7));
+    } else if (name == "more") {
+        p.setBrush(color);
+        p.setPen(Qt::NoPen);
+        for (const qreal x : {6.0, 12.0, 18.0})
+            p.drawEllipse(QPointF(x, 12), 1.7, 1.7);
+    } else if (name == "search") {
+        p.drawEllipse(QRectF(4, 4, 12.5, 12.5));
+        p.drawLine(QPointF(14.6, 14.6), QPointF(20, 20));
+    } else if (name == "mic") {
+        p.drawRoundedRect(QRectF(9, 3, 6, 11), 3, 3);
+        p.drawArc(QRectF(5.5, 6, 13, 11), 200 * 16, 140 * 16);
+        p.drawLine(QPointF(12, 17), QPointF(12, 21));
+        p.drawLine(QPointF(9, 21), QPointF(15, 21));
+    } else if (name == "modes") {
+        // Four tiles: the optional ways to translate.
+        for (const QPointF origin : {QPointF(4, 4), QPointF(13.5, 4), QPointF(4, 13.5)})
+            p.drawRoundedRect(QRectF(origin, QSizeF(6.5, 6.5)), 1.8, 1.8);
+        p.drawEllipse(QRectF(13.5, 13.5, 6.5, 6.5));
     }
     p.restore();
 }
 QImage glyphSheet() {
     const QStringList names{"select",     "loop",   "scan",     "arrow", "swap",     "copy",
                             "close",      "expand", "settings", "spark", "language", "keyboard",
-                            "appearance", "power",  "pin",      "speak", "stop",     "check"};
+                            "appearance", "power",  "pin",      "speak", "stop",     "check",
+                            "more",       "search", "mic",      "modes"};
     const QList<int> sizes{16, 20, 24, 48};
     const int cell = 60, label = 96, scale = 2;
     const int columns = sizes.size() * 2;
