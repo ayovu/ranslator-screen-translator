@@ -209,6 +209,12 @@ if(RANSLATOR_CATALOGS)
   if(TARGET ui_tests)
     target_sources(ui_tests PRIVATE ${RANSLATOR_I18N_RESOURCES})
     target_compile_definitions(ui_tests PRIVATE RANSLATOR_BUNDLED_TRANSLATIONS)
+    # Longer Russian labels must still fit the small surfaces.
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../translations/ranslator_ru.ts")
+      add_test(NAME native_interactions_ru COMMAND ${CMAKE_COMMAND} -E env QT_QPA_PLATFORM=offscreen
+        RANSLATOR_TEST_QM=:/i18n/ranslator_ru.qm $<TARGET_FILE:ui_tests>
+        dictation_pill_docks_in_the_window_that_owns_it modes_settings_page_for_review)
+    endif()
   endif()
 endif()
 

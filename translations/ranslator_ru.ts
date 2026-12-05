@@ -1793,12 +1793,12 @@
     <message>
         <location line="+3"/>
         <source>Pause to finish · Esc to cancel</source>
-        <translation>Пауза — завершить · Esc — отмена</translation>
+        <translation>Пауза — готово · Esc — отмена</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Press Stop when done · Esc to cancel</source>
-        <translation>Нажмите «Стоп», когда закончите · Esc — отмена</translation>
+        <translation>«Стоп» — готово · Esc — отмена</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -4019,7 +4019,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <location filename="../native/dictate.cpp" line="-854"/>
         <location filename="../native/ui.cpp" line="+3"/>
         <source>Open settings</source>
-        <translation>Открыть настройки</translation>
+        <translation>Настройки</translation>
     </message>
     <message>
         <location filename="../native/ui.cpp" line="+1"/>
@@ -4582,7 +4582,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <location filename="../native/dictate.cpp" line="-3"/>
         <location filename="../native/visual_search.cpp" line="-330"/>
         <source>Try again</source>
-        <translation>Попробовать ещё раз</translation>
+        <translation>Повторить</translation>
     </message>
     <message>
         <location filename="../native/screen_translate.cpp" line="-60"/>

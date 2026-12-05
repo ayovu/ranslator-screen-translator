@@ -101,9 +101,12 @@ I18n::Result I18n::install(QCoreApplication &application) {
     auto result = load(*translator, qEnvironmentVariable("RANSLATOR_UI_LANGUAGE"), directories);
     if (!warning.isEmpty())
         result.warning = warning + (result.warning.isEmpty() ? QString() : " " + result.warning);
-    if (result.loaded)
+    if (result.loaded) {
         application.installTranslator(translator);
-    else
+        // Dates, weekdays and numbers follow the interface language, not the system locale
+        // ("Четверг", "3 100" in a Russian interface on an English system).
+        QLocale::setDefault(QLocale(result.locale));
+    } else
         delete translator;
     if (!result.warning.isEmpty())
         qWarning().noquote() << result.warning;
