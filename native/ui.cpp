@@ -1731,7 +1731,6 @@ class SnapshotView : public QWidget {
         // The target language is the shared searchable picker itself, not a panel around it:
         // click or Tab to it and type, and the list opens under the field.
         auto *arrow = label("→", "muted");
-        arrow->setAccessibleName({});
         controls->addSpacing(4);
         controls->addWidget(arrow);
         sessionTarget = static_cast<LanguagePicker *>(languages(false));
