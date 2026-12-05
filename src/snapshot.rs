@@ -155,6 +155,10 @@ pub fn run(
         Some(&request.target),
         cancel,
     )?;
+    if !cancel.load(Ordering::Relaxed) {
+        let requested = (request.source.as_str(), request.target.as_str());
+        crate::history::record(config, "snapshot", &text, requested, &translated);
+    }
     Ok(
         json!({"phase":"translation", "text":translated.text, "source":translated.source,
         "target":translated.target, "provider":translated.provider}),

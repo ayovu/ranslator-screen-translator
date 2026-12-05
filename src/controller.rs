@@ -1,6 +1,6 @@
 use ranslator::{
     config::Config,
-    ocr, packs,
+    history, ocr, packs,
     process::Cancellation,
     provider, snapshot,
     state::{ListenMode, SelectionState, TapCounter, canonical_modifier},
@@ -81,7 +81,10 @@ impl Jobs {
                 Work::Ocr(_) => None,
             };
             let result = match work {
-                Work::Translation { text, source, target, .. } => provider::translate(&config, &text, Some(&source), Some(&target), &cancel).map(|r| json!({"type":"translation", "text":r.text, "source":r.source, "target":r.target, "provider":r.provider})),
+                Work::Translation { text, source, target, request_id } => provider::translate(&config, &text, Some(&source), Some(&target), &cancel)
+                    // A request replaced by a newer one (typing, a new selection) is not history.
+                    .inspect(|r| if !cancel.load(Ordering::Relaxed) { history::record(&config, history::origin(&request_id), &text, (&source, &target), r) })
+                    .map(|r| json!({"type":"translation", "text":r.text, "source":r.source, "target":r.target, "provider":r.provider})),
                 Work::Ocr(path) => ocr::recognize(&config, std::path::Path::new(&path), &cancel).map(|words| json!({"type":"ocr", "path":path, "words":words})),
             };
             let mut value =
@@ -388,6 +391,8 @@ fn new_app(config: Config, tx: Sender<Event>) -> App {
 
 pub fn run(config: Config, tx: Sender<Event>, rx: Receiver<Event>) {
     let mut app = new_app(config, tx.clone());
+    // Only the running application keeps history; tests build an App without this.
+    history::activate(history::default_path(), Arc::new(crate::emit));
     loop {
         let delay = Duration::from_millis(app.config.selection_delay_ms);
         let event = if let Some(deadline) = app.selection.deadline(delay) {
@@ -593,6 +598,9 @@ pub fn run(config: Config, tx: Sender<Event>, rx: Receiver<Event>) {
                                     json!({"type":"config_error", "text":e.to_string()}),
                                 ),
                             }
+                        }
+                        kind if kind.starts_with("history_") => {
+                            history::handle(&app.config, &value)
                         }
                         kind if ranslator::modes::IDS
                             .iter()

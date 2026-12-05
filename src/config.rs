@@ -86,6 +86,8 @@ pub struct Config {
     pub dictate: Binding,
     /// Which optional modes are offered, and their mode-specific settings.
     pub modes: crate::modes::Modes,
+    /// Translation history kept on this computer; see [`crate::history`].
+    pub history: crate::history::Options,
     pub tap_window_ms: u64,
     pub selection_delay_ms: u64,
     pub watch_clipboard: bool,
@@ -158,6 +160,7 @@ impl Default for Config {
                 taps: 1,
             },
             modes: crate::modes::Modes::default(),
+            history: crate::history::Options::default(),
             tap_window_ms: 450,
             selection_delay_ms: 500,
             watch_clipboard: false,
