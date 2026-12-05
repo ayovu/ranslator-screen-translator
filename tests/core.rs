@@ -590,6 +590,8 @@ fn ollama_translation_uses_active_settings_despite_remembered_cli_and_api_profil
         let body: serde_json::Value =
             serde_json::from_str(request.split("\r\n\r\n").nth(1).unwrap()).unwrap();
         assert_eq!(body["model"], "qwen2.5:3b");
+        // Reasoning models would otherwise return empty content after thinking.
+        assert_eq!(body["think"], false);
     });
     let mut config: Config = serde_json::from_value(serde_json::json!({
         "provider": "ollama", "endpoint": url, "model": "qwen2.5:3b", "api_key_env": "",

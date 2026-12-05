@@ -583,6 +583,9 @@ fn fetch(
             let mut body = json!({"model": model, "messages":[{"role":"system", "content":&prompt}, {"role":"user", "content":text}], "stream": false});
             if ollama {
                 body["options"] = json!({"temperature":0.1, "num_predict":4096});
+                // Reasoning models (qwen3, deepseek-r1…) otherwise spend the whole token budget
+                // thinking and return empty content; models without thinking ignore `false`.
+                body["think"] = json!(false);
             } else {
                 body["temperature"] = json!(0.1);
             }
