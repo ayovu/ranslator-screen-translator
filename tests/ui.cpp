@@ -1,4 +1,5 @@
 #include "../native/ui.cpp"
+#include "../native/dictate.hpp"
 #include "../native/visual_search.hpp"
 #include <QAccessible>
 #include <QScopeGuard>
@@ -3889,6 +3890,149 @@ class UiTests : public QObject {
         clear->click();
         QCOMPARE(sentByPage.size(), 1);
         QCOMPARE(sentByPage[0]["type"].toString(), "history_clear");
+    }
+    // The pill is a child of the window that owns the dictation, so it is placed the same way
+    // on Wayland (which ignores positions of separate windows) as everywhere else.
+    void dictation_pill_docks_in_the_window_that_owns_it() {
+        const auto directory = qEnvironmentVariable("RANSLATOR_TEST_RENDER_DIR");
+        const auto restore = qScopeGuard([] {
+            Dictation::setRecorderCommand({});
+            Design::configure(defaults());
+        });
+        const auto cancel = [] {
+            for (auto *button : Dictation::pill()->findChildren<QPushButton *>())
+                if (button->accessibleName() == "Cancel dictation" && button->isVisible())
+                    button->click();
+            QVERIFY(!Dictation::isBusy());
+        };
+        // Silence: the recording never stops by itself.
+        const QStringList silence{"/bin/sh", "-c",
+                                  "while :; do head -c 3200 /dev/zero; sleep 0.1; done"};
+        for (const bool dark : {false, true}) {
+            auto config = defaults();
+            config["appearance"] = dark ? "dark" : "light";
+            config["reduce_motion"] = true;
+            Design::configure(config);
+            const QString theme = dark ? "dark" : "light";
+            Window window(config, true);
+            window.resize(564, 720);
+            window.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&window));
+            Dictation::setRecorderCommand(silence);
+            Dictation::start();
+            QVERIFY(Dictation::isRecording());
+            auto *pill = Dictation::pill();
+            QVERIFY(pill && pill->isVisible() && !pill->isWindow());
+            QCOMPARE(pill->parentWidget(), &window);
+            auto *surface = window.findChild<QWidget *>("sourceEditorSurface");
+            const QRect card(surface->mapTo(&window, QPoint()), surface->size());
+            const QRect body = pill->geometry().adjusted(20, 20, -20, -20);
+            QVERIFY2(card.contains(body), "The pill sits on the source card");
+            QVERIFY(body.bottom() > card.center().y());
+            QVERIFY(qAbs(body.center().x() - card.center().x()) <= 2);
+            if (!directory.isEmpty())
+                Design::preview(&window).save(directory + "/dictation-docked-" + theme + ".png");
+            cancel();
+
+            // A failure keeps its place and offers recovery, with the raw reason as details.
+            Dictation::setRecorderCommand(
+                {"/bin/sh", "-c",
+                 "echo 'error: pw_context_connect() failed: Host is down' >&2; exit 1"});
+            Dictation::start();
+            QTRY_VERIFY(pill->findChild<QWidget *>("dictationActions")->isVisible());
+            QCOMPARE(pill->parentWidget(), &window);
+            QVERIFY(card.contains(pill->geometry().adjusted(20, 20, -20, -20)));
+            QVERIFY(pill->findChild<QPushButton *>("dictationRetry")->isVisible());
+            QVERIFY(pill->findChild<QPushButton *>("dictationSettings")->isVisible());
+            if (!directory.isEmpty())
+                Design::preview(&window).save(directory + "/dictation-error-" + theme + ".png");
+            cancel();
+
+            // Started from the quick popup's microphone, the pill docks in the popup.
+            QuickPopup popup(nullptr, [] {}, [](QString, QString) {}, [] {});
+            popup.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&popup));
+            Dictation::setRecorderCommand(silence);
+            auto *microphone = popup.findChild<QPushButton *>("dictateButton");
+            QVERIFY(microphone);
+            microphone->click();
+            QVERIFY(Dictation::isRecording());
+            QCOMPARE(pill->parentWidget(), &popup);
+            QVERIFY(popup.rect().adjusted(20, 20, -20, -20)
+                        .contains(pill->geometry().adjusted(20, 20, -20, -20)));
+            if (!directory.isEmpty())
+                Design::preview(&popup).save(directory + "/dictation-quick-" + theme + ".png");
+            cancel();
+            popup.hide();
+            window.hide();
+        }
+    }
+    // Settings → Modes: switch rows, aligned headings, the spoken-language picker and Open
+    // settings from a failed dictation landing on this page. RANSLATOR_TEST_RENDER_DIR saves
+    // the scrolled page; RANSLATOR_TEST_QM loads a compiled catalog (such as Russian) first.
+    void modes_settings_page_for_review() {
+        const auto directory = qEnvironmentVariable("RANSLATOR_TEST_RENDER_DIR");
+        QTranslator catalog;
+        const auto qm = qEnvironmentVariable("RANSLATOR_TEST_QM");
+        if (!qm.isEmpty() && catalog.load(qm))
+            QCoreApplication::installTranslator(&catalog);
+        const auto restore = qScopeGuard([&catalog] {
+            QCoreApplication::removeTranslator(&catalog);
+            Design::configure(defaults());
+        });
+        const QString language = qm.isEmpty() ? "en" : QFileInfo(qm).completeBaseName();
+        for (const bool dark : {false, true}) {
+            auto config = defaults();
+            config["appearance"] = dark ? "dark" : "light";
+            config["reduce_motion"] = true;
+            Design::configure(config);
+            Window window(config, true);
+            Modes::host().openSettings();
+            QDialog *dialog = window.findChild<QDialog *>();
+            for (auto *child : window.findChildren<QDialog *>())
+                if (child->findChild<QStackedWidget *>("settingsPages"))
+                    dialog = child;
+            QVERIFY(dialog);
+            dialog->show();
+            QVERIFY(QTest::qWaitForWindowExposed(dialog));
+            auto *section = dialog->findChild<QWidget *>("modeHeading_dictate");
+            QVERIFY(section);
+            // Headings start at the same left edge as the help text under them.
+            auto *page = section->parentWidget();
+            for (auto *heading : page->findChildren<QLabel *>("sectionHeading")) {
+                QCOMPARE(heading->indent(), 0);
+                QCOMPARE(heading->mapTo(page, QPoint()).x(),
+                         dialog->findChild<QWidget *>("modeHeading_screen_translate")
+                             ->mapTo(page, QPoint())
+                             .x());
+            }
+            QVERIFY(dialog->findChild<LanguagePicker *>("dictateLanguage"));
+            // Open settings in a failed dictation turns to this page at the dictation section.
+            Dictation::setRecorderCommand({"/bin/sh", "-c", "exit 1"});
+            window.show();
+            Dictation::start();
+            QTRY_VERIFY(Dictation::pill()->findChild<QWidget *>("dictationActions")->isVisible());
+            Dictation::pill()->findChild<QPushButton *>("dictationSettings")->click();
+            Dictation::setRecorderCommand({});
+            QVERIFY(!Dictation::isBusy());
+            auto *pages = dialog->findChild<QStackedWidget *>("settingsPages");
+            QVERIFY(pages->currentWidget()->isAncestorOf(section));
+            auto *scroll = qobject_cast<QScrollArea *>(pages->currentWidget());
+            QVERIFY(scroll);
+            QTRY_VERIFY(scroll->verticalScrollBar()->value() > 0);
+            if (directory.isEmpty())
+                continue;
+            const QString prefix = QString("%1/settings-modes-%2-%3")
+                                       .arg(directory, language, dark ? "dark" : "light");
+            auto *bar = scroll->verticalScrollBar();
+            for (int step = 0; step < 4; ++step) {
+                bar->setValue(step * scroll->viewport()->height() * 9 / 10);
+                QCoreApplication::processEvents();
+                Design::preview(dialog).save(QString("%1-%2.png").arg(prefix).arg(step));
+                if (bar->value() >= bar->maximum())
+                    break;
+            }
+        }
     }
     void history_panel_renders_for_review() {
         // Writes build/history-*.png for visual review in both themes.

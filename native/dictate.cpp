@@ -239,11 +239,15 @@ class LevelMeter : public QWidget {
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        const qreal gap = 3, bar = (width() - gap * (levels.size() - 1)) / levels.size();
+        // A narrow meter (in a small window) shows only the most recent levels that fit.
+        const qreal gap = 3;
+        const int count = std::clamp(int((width() + gap) / (2.5 + gap)), 1, int(levels.size()));
+        const qreal bar = (width() - gap * (count - 1)) / count;
         QColor color = active ? Design::theme().accent : Design::theme().secondary();
-        for (int i = 0; i < levels.size(); ++i) {
-            const qreal h = std::max<qreal>(bar, levels[i] * height());
-            color.setAlphaF(active ? .45 + .55 * levels[i] : .4);
+        for (int i = 0; i < count; ++i) {
+            const qreal level = levels[levels.size() - count + i];
+            const qreal h = std::max<qreal>(bar, level * height());
+            color.setAlphaF(active ? .45 + .55 * level : .4);
             p.setPen(Qt::NoPen);
             p.setBrush(color);
             p.drawRoundedRect(QRectF(i * (bar + gap), (height() - h) / 2, bar, h), bar / 2,
