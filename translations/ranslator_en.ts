@@ -2660,17 +2660,17 @@ They stay on this computer.</source>
     <message>
         <location line="+13"/>
         <source>The microphone recorder %1 could not start.</source>
-        <translation type="unfinished"></translation>
+        <translation type="vanished"></translation>
     </message>
     <message>
         <location line="+643"/>
         <source>The microphone recorder stopped (exit code %1).</source>
-        <translation type="unfinished"></translation>
+        <translation type="vanished"></translation>
     </message>
     <message>
         <location line="+1"/>
         <source>The microphone recorder stopped: %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="vanished"></translation>
     </message>
     <message>
         <location line="-519"/>
@@ -2874,7 +2874,7 @@ They stay on this computer.</source>
     <message>
         <location line="+18"/>
         <source>auto, or a language code such as en, de or ja</source>
-        <translation type="unfinished"></translation>
+        <translation type="vanished"></translation>
     </message>
     <message>
         <location line="+1"/>
@@ -4057,22 +4057,22 @@ Try again, or choose another method in Settings → Text recognition.</source>
     <message>
         <location line="+41"/>
         <source>Capture the screen and paint translations over every block of text, like Google Lens. Languages are detected per block.</source>
-        <translation type="unfinished"></translation>
+        <translation type="vanished"></translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Select an area and search it with an image search engine in your browser, like Circle to Search.</source>
-        <translation type="unfinished"></translation>
+        <translation type="vanished"></translation>
     </message>
     <message>
         <location line="+2"/>
         <source>Speak instead of typing in the translator, using a local speech-to-text engine.</source>
-        <translation type="unfinished"></translation>
+        <translation type="vanished"></translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Enable %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="vanished"></translation>
     </message>
     <message>
         <location filename="../native/visual_search.cpp" line="-399"/>
@@ -4388,6 +4388,66 @@ Try again, or choose another method in Settings → Text recognition.</source>
     </message>
     <message>
         <source>Capture mode</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open dictation settings</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Exit code %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The microphone stopped unexpectedly. Check your sound settings, then try again.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No speech was recognized. Speak closer to the microphone and try again.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No whisper.cpp model was found. Choose a model file in settings.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Speech to text is not set up yet. Open settings to choose an engine, or install Voxtype or whisper.cpp.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>The speech-to-text engine could not transcribe the recording. Try again, or choose another engine in settings.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Dictation could not finish. Try again, or check the speech-to-text settings.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Translates all the text on your screen at once and shows each translation over the original. The language of each block is detected on its own.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Select part of the screen to look it up: search the picture, or the text in it, in your web browser.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Speak instead of typing: your words appear in the translator. Speech is recognized on this computer.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Turn this tool on or off</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Typed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Starred</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>History &amp; privacy</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

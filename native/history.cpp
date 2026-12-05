@@ -12,6 +12,8 @@ constexpr int EntryRole = Qt::UserRole + 1;
 constexpr int shadowMargin = 12;
 constexpr int rowHeight = 82;
 constexpr int listLimit = 200;
+// In wide windows the sheet keeps a readable column, centred, instead of stretching each row.
+constexpr int maximumBodyWidth = 760;
 
 enum class Action { None, Copy, Star, Delete };
 
@@ -22,6 +24,8 @@ QString originLabel(const QString &origin) {
         return UiText::tr("Snapshot");
     if (origin == "dictation")
         return UiText::tr("Dictation");
+    if (origin == "window")
+        return UiText::tr("Typed");
     return {};
 }
 QString routeLabel(const QJsonObject &entry) {
@@ -273,7 +277,8 @@ class HistoryPanel : public QFrame {
     QPointer<QWidget> returnFocus;
     QLabel *summary, *notice, *emptyTitle, *emptyDetail;
     QLineEdit *search;
-    GlassButton *starredOnly, *clearAll, *closeButton, *confirmClear;
+    GlassButton *starredOnly, *clearAll, *closeButton;
+    DestructiveButton *confirmClear;
     QWidget *confirm, *emptyState;
     HistoryView *view;
     QStandardItemModel model;
@@ -299,6 +304,10 @@ class HistoryPanel : public QFrame {
         if (auto *button = owner->findChild<QWidget *>("historyButton"))
             top = button->mapTo(owner, QPoint(0, button->height())).y() + 10;
         area.setTop(top);
+        if (area.width() > maximumBodyWidth) {
+            area.setLeft(area.center().x() - maximumBodyWidth / 2);
+            area.setWidth(maximumBodyWidth);
+        }
         setGeometry(area.adjusted(-shadowMargin, -shadowMargin, shadowMargin, shadowMargin + 4));
     }
     void updateSummary() {
@@ -466,9 +475,15 @@ class HistoryPanel : public QFrame {
         header->addSpacing(4);
         header->addWidget(summary);
         header->addStretch();
-        starredOnly = iconButton("star", UiText::tr("Show starred only"));
+        // A labelled filter chip: an unlabelled star read as "star this", not "show starred".
+        starredOnly = new GlassButton(UiText::tr("Starred"));
+        starredOnly->setProperty("glyph", "star");
+        starredOnly->setProperty("toggle", true);
         starredOnly->setObjectName("historyStarredOnly");
+        starredOnly->setAccessibleName(UiText::tr("Show starred only"));
+        starredOnly->setToolTip(UiText::tr("Show starred only"));
         starredOnly->setCheckable(true);
+        starredOnly->setFixedHeight(30);
         header->addWidget(starredOnly);
         clearAll = new GlassButton(UiText::tr("Clear all"));
         clearAll->setObjectName("historyClearAll");
@@ -501,9 +516,9 @@ class HistoryPanel : public QFrame {
         cancel->setObjectName("historyConfirmCancel");
         cancel->setFixedHeight(30);
         confirmRow->addWidget(cancel);
-        auto *clear = confirmClear = new GlassButton(UiText::tr("Clear all"));
-        // The accent "primary" style marks the one deliberate action in this strip.
-        clear->setObjectName("primary");
+        auto *clear = confirmClear = new DestructiveButton(UiText::tr("Clear all"));
+        // Red, not the accent: this deletes everything and cannot be undone.
+        clear->setObjectName("historyConfirmClear");
         clear->setFixedHeight(30);
         clear->setAccessibleName(UiText::tr("Confirm clearing all history"));
         confirmRow->addWidget(clear);
@@ -722,7 +737,9 @@ bool receive(const QJsonObject &message) {
 
 void addSettings(const Modes::SettingsPage &page, const QJsonObject &config) {
     const auto options = config["history"].toObject();
-    page.addWidget(page.heading(UiText::tr("Translation history")));
+    auto *heading = page.heading(UiText::tr("History & privacy"));
+    heading->setIndent(0);
+    page.addWidget(heading);
     auto *keep = new QCheckBox(UiText::tr("Keep translation history"));
     keep->setObjectName("historyEnabled");
     keep->setChecked(options["enabled"].toBool(true));
@@ -735,7 +752,9 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &config) {
     auto *row = new QWidget;
     auto *rowLayout = new QHBoxLayout(row);
     rowLayout->setContentsMargins(0, 0, 0, 0);
-    auto *clear = new GlassButton(UiText::tr("Clear history…"));
+    auto *clear = new DestructiveButton(UiText::tr("Clear history…"));
+    // Quiet until armed; the second press, which deletes, is red.
+    clear->setDestructive(false);
     clear->setObjectName("historyClear");
     clear->setCursor(Qt::PointingHandCursor);
     rowLayout->addWidget(clear);
@@ -748,12 +767,14 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &config) {
     const auto reset = [clear] {
         clear->setText(UiText::tr("Clear history…"));
         clear->setProperty("armed", false);
+        clear->setDestructive(false);
     };
     QObject::connect(expire, &QTimer::timeout, clear, reset);
     QObject::connect(clear, &QPushButton::clicked, clear, [clear, expire, reset] {
         if (!clear->property("armed").toBool()) {
             clear->setText(UiText::tr("Delete all history? Press again"));
             clear->setProperty("armed", true);
+            clear->setDestructive(true);
             expire->start();
             return;
         }
