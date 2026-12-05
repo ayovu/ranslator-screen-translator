@@ -2429,6 +2429,167 @@ class UiTests : public QObject {
         for (const auto &message : messages.mid(beforeDiscard))
             QVERIFY(message["type"] != "save_config");
     }
+
+  private:
+    // Restart state shared with ranslator_ui_run(); each test sets what it needs.
+    struct RestartScope {
+        QList<Desktop::Relaunch> started;
+        bool startResult = true;
+        Desktop::Launcher previous = Desktop::launcher;
+        const QStringList arguments = startupArguments;
+        const int timeout = restartReportTimeout;
+        RestartScope() {
+            Desktop::launcher.startDetached = [this](const QString &program,
+                                                     const QStringList &arguments,
+                                                     const QProcessEnvironment &environment) {
+                started.append({program, arguments, environment});
+                return startResult;
+            };
+        }
+        ~RestartScope() {
+            Desktop::launcher = previous;
+            startupArguments = arguments;
+            restartReportTimeout = timeout;
+            interfaceLanguageFromEnvironment = false;
+            interfaceLanguageFromSettings = false;
+            quitting = false;
+            qunsetenv("RANSLATOR_UI_LANGUAGE");
+        }
+    };
+    // Opens Settings through the window's own action, whatever the interface language.
+    static QDialog *openSettingsDialog(Window &window) {
+        if (Modes::host().window != &window)
+            return nullptr;
+        Modes::host().openSettings();
+        QDialog *dialog = nullptr;
+        for (auto *child : window.findChildren<QDialog *>())
+            if (child->findChild<QStackedWidget *>("settingsPages"))
+                dialog = child;
+        if (dialog) {
+            dialog->show();
+            if (!QTest::qWaitForWindowExposed(dialog))
+                return nullptr;
+        }
+        return dialog;
+    }
+
+  private slots:
+    // Settings → Languages: Restart now appears once another interface language is chosen,
+    // saves exactly like Save, starts the new process and quits only when it reports.
+    void restart_now_saves_then_hands_over_to_the_new_process() {
+        RestartScope scope;
+        startupArguments = {"--toggle-window", "--background"};
+        // The saved language was applied through RANSLATOR_UI_LANGUAGE at startup.
+        auto config = defaults();
+        config["ui_language"] = "en";
+        interfaceLanguageFromSettings = true;
+        qputenv("RANSLATOR_UI_LANGUAGE", "en");
+        Window window(config, true);
+        // A report while no restart was asked for changes nothing.
+        const auto unasked = messages.size();
+        window.launch({{"_restarted", true}});
+        QCOMPARE(messages.size(), unasked);
+        QVERIFY(!quitting);
+        QPointer<QDialog> dialog = openSettingsDialog(window);
+        QVERIFY(dialog);
+        auto *language = dialog->findChild<QComboBox *>("interfaceLanguage");
+        auto *restartNow = dialog->findChild<QPushButton *>("restartForInterfaceLanguage");
+        QVERIFY(language && restartNow);
+        QVERIFY(restartNow->isHidden());
+        language->setCurrentIndex(language->findData("ru"));
+        QVERIFY(!restartNow->isHidden());
+        QCOMPARE(restartNow->text(), UiText::tr("Restart now"));
+        language->setCurrentIndex(language->findData("en"));
+        QVERIFY(restartNow->isHidden());
+        language->setCurrentIndex(language->findData("ru"));
+        // Another unsaved edit is saved with it, exactly as Save would.
+        dialog->findChild<QCheckBox *>("translateAsYouType")->toggle();
+        restartNow->click();
+        QCOMPARE(sent["type"].toString(), "save_config");
+        const auto saved = sent["config"].toObject();
+        QCOMPARE(saved["ui_language"].toString(), "ru");
+        QCOMPARE(saved["translate_as_you_type"].toBool(),
+                 !config["translate_as_you_type"].toBool(true));
+        QVERIFY(scope.started.isEmpty()); // Nothing starts before the settings are saved.
+        window.receive({{"type", "config_saved"}, {"config", saved}});
+        QCOMPARE(scope.started.size(), 1);
+        const auto next = scope.started.first();
+        QCOMPARE(next.program,
+                 QFileInfo(QCoreApplication::applicationFilePath()).canonicalFilePath());
+        // Settings opens again; --background is kept, the one-shot --toggle-window is not.
+        QCOMPARE(next.arguments, (QStringList{"--settings", "--background"}));
+        QCOMPARE(next.environment.value("RANSLATOR_RESTART_AFTER"),
+                 QString::number(QCoreApplication::applicationPid()));
+        // The old language came from the settings, so the new process reads the new setting.
+        QVERIFY(!next.environment.contains("RANSLATOR_UI_LANGUAGE"));
+        auto *message = dialog->findChild<QLabel *>("error");
+        QCOMPARE(message->text(), UiText::tr("Restarting Ranslator…"));
+        QVERIFY(!restartNow->isEnabled());
+        QVERIFY(!quitting);
+        // The new process's report quits, so it can take over once this process has exited.
+        const auto before = messages.size();
+        window.launch({{"_restarted", true}});
+        QCOMPARE(messages.size(), before + 1);
+        QCOMPARE(sent["type"].toString(), "quit");
+        QVERIFY(quitting);
+        quitting = false;
+        // A second report does nothing.
+        window.launch({{"_restarted", true}});
+        QCOMPARE(messages.size(), before + 1);
+        QVERIFY(dialog);
+        dialog->close();
+    }
+    void restart_now_keeps_running_when_the_new_process_fails() {
+        RestartScope scope;
+        Window window(defaults(), true);
+        QPointer<QDialog> dialog = openSettingsDialog(window);
+        auto *language = dialog->findChild<QComboBox *>("interfaceLanguage");
+        auto *restartNow = dialog->findChild<QPushButton *>("restartForInterfaceLanguage");
+        auto *message = dialog->findChild<QLabel *>("error");
+        language->setCurrentIndex(language->findData("ru"));
+        const auto failure = UiText::tr("Could not restart Ranslator. Quit it and start it again "
+                                        "to use the new interface language.");
+        // Settings that cannot be saved: nothing starts.
+        restartNow->click();
+        window.receive({{"type", "config_error"}, {"text", "Synthetic save error."}});
+        QVERIFY(scope.started.isEmpty());
+        QCOMPARE(message->text(), "Synthetic save error.");
+        // The program cannot be started.
+        scope.startResult = false;
+        restartNow->click();
+        window.receive({{"type", "config_saved"}, {"config", sent["config"]}});
+        QCOMPARE(scope.started.size(), 1);
+        QCOMPARE(message->text(), failure);
+        QVERIFY(restartNow->isEnabled());
+        QVERIFY(!quitting);
+        // It started but never reported: this instance keeps running, and a late report from it
+        // is ignored (the new process then hands its launch to this one).
+        scope.startResult = true;
+        restartReportTimeout = 50;
+        restartNow->click();
+        window.receive({{"type", "config_saved"}, {"config", sent["config"]}});
+        QCOMPARE(scope.started.size(), 2);
+        QCOMPARE(message->text(), UiText::tr("Restarting Ranslator…"));
+        QTRY_COMPARE(message->text(), failure);
+        QVERIFY(restartNow->isEnabled());
+        const auto before = messages.size();
+        window.launch({{"_restarted", true}});
+        QCOMPARE(messages.size(), before);
+        QVERIFY(!quitting);
+        dialog->close();
+    }
+    // RANSLATOR_UI_LANGUAGE from the user's environment wins over the setting, so a restart
+    // would not change the language; Restart now is not offered.
+    void restart_now_is_not_offered_when_the_environment_sets_the_language() {
+        RestartScope scope;
+        interfaceLanguageFromEnvironment = true;
+        Window window(defaults(), true);
+        QPointer<QDialog> dialog = openSettingsDialog(window);
+        auto *language = dialog->findChild<QComboBox *>("interfaceLanguage");
+        language->setCurrentIndex(language->findData("ru"));
+        QVERIFY(dialog->findChild<QPushButton *>("restartForInterfaceLanguage")->isHidden());
+        dialog->close();
+    }
     void snapshot_source_override_is_per_card_and_ignores_old_results() {
         QImage image(800, 600, QImage::Format_RGB32);
         image.fill(Qt::white);
@@ -5421,6 +5582,57 @@ class UiTests : public QObject {
                 if (bar->value() >= bar->maximum())
                     break;
             }
+        }
+    }
+    // Settings → Languages with another interface language chosen, so Restart now stands beside
+    // its hint. RANSLATOR_TEST_RENDER_DIR saves the page; RANSLATOR_TEST_QM loads a compiled
+    // catalog (such as Russian) first.
+    void languages_settings_page_for_review() {
+        const auto directory = qEnvironmentVariable("RANSLATOR_TEST_RENDER_DIR");
+        QTranslator catalog;
+        const auto qm = qEnvironmentVariable("RANSLATOR_TEST_QM");
+        if (!qm.isEmpty() && catalog.load(qm))
+            QCoreApplication::installTranslator(&catalog);
+        const auto restore = qScopeGuard([&catalog] {
+            QCoreApplication::removeTranslator(&catalog);
+            Design::configure(defaults());
+        });
+        const QString language = qm.isEmpty() ? "en" : QFileInfo(qm).completeBaseName();
+        for (const bool dark : {false, true}) {
+            auto config = defaults();
+            config["appearance"] = dark ? "dark" : "light";
+            config["reduce_motion"] = true;
+            Design::configure(config);
+            Window window(config, true);
+            QPointer<QDialog> dialog = openSettingsDialog(window);
+            QVERIFY(dialog);
+            auto *interfaceLanguage = dialog->findChild<QComboBox *>("interfaceLanguage");
+            interfaceLanguage->setCurrentIndex(interfaceLanguage->findData("ru"));
+            auto *restartNow = dialog->findChild<QPushButton *>("restartForInterfaceLanguage");
+            QVERIFY(restartNow && restartNow->isVisible());
+            QCoreApplication::processEvents();
+            // The whole label fits, beside the hint and inside the page.
+            QVERIFY2(restartNow->width() >= restartNow->sizeHint().width(),
+                     qPrintable(QString("%1 < %2")
+                                    .arg(restartNow->width())
+                                    .arg(restartNow->sizeHint().width())));
+            auto *row = restartNow->parentWidget();
+            for (auto *hint : row->findChildren<QLabel *>()) {
+                QVERIFY(!hint->geometry().intersects(restartNow->geometry()));
+                QVERIFY(hint->height() >= hint->heightForWidth(hint->width()));
+            }
+            auto *page = qobject_cast<QScrollArea *>(
+                dialog->findChild<QStackedWidget *>("settingsPages")->currentWidget());
+            QVERIFY(page && page->isAncestorOf(restartNow));
+            QVERIFY(row->mapTo(page->widget(), QPoint(row->width(), 0)).x() <=
+                    page->viewport()->width());
+            page->ensureWidgetVisible(restartNow);
+            QCoreApplication::processEvents();
+            if (!directory.isEmpty())
+                QVERIFY(Design::preview(dialog).save(
+                    QString("%1/settings-languages-%2-%3.png")
+                        .arg(directory, language, dark ? "dark" : "light")));
+            dialog->close();
         }
     }
     void history_panel_renders_for_review() {

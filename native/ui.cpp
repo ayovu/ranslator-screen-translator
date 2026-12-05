@@ -29,6 +29,10 @@
 #include <cmath>
 #include <limits>
 #include <memory>
+#if defined(Q_OS_UNIX) && !defined(Q_OS_LINUX)
+#include <cerrno>
+#include <signal.h>
+#endif
 #ifdef HAVE_KGLOBALACCEL
 #include <KGlobalAccel>
 #include <KGlobalShortcutInfo>
@@ -48,6 +52,40 @@ static bool quitting = false;
 static void quitApplication() {
     quitting = true;
     qApp->quit();
+}
+// Settings → Restart now starts a new process with the old one's process ID in this variable
+// (src/main.rs takes it out of the environment and passes it on as "_restart_after"). The new
+// process tells the old instance that it runs, so the old one quits, and waits until the old
+// process has exited before it takes the single-instance lock: handing its launch to the old
+// instance, as a second `ranslator` normally does, would end the restart. Waiting for the exit
+// (not only for the socket) also leaves the old process's shortcut grabs, tray item, portal
+// session and settings writes finished before the new one starts.
+static const char restartVariable[] = "RANSLATOR_RESTART_AFTER";
+// How long the old instance waits for the new one to report, and the new one for the old to exit.
+static int restartReportTimeout = 15000;
+static constexpr int restartExitTimeout = 30000;
+// This process's command-line options, for Restart now.
+static QStringList startupArguments;
+// RANSLATOR_UI_LANGUAGE was set by the user, so it wins over the setting even after a restart;
+// otherwise it was set from the saved interface language and the new process must not inherit it.
+static bool interfaceLanguageFromEnvironment = false;
+static bool interfaceLanguageFromSettings = false;
+// Whether process `pid` has exited. A zombie counts: it has released everything it held.
+static bool processExited(qint64 pid) {
+#if defined(Q_OS_LINUX)
+    QFile stat(QStringLiteral("/proc/%1/stat").arg(pid));
+    if (!stat.open(QIODevice::ReadOnly))
+        return true;
+    const auto fields = stat.readAll();
+    // The command name in parentheses may contain spaces; the state follows it.
+    const auto end = fields.lastIndexOf(')');
+    return end < 0 || fields.mid(end + 2, 1) == "Z";
+#elif defined(Q_OS_UNIX)
+    return ::kill(pid_t(pid), 0) != 0 && errno == ESRCH;
+#else
+    Q_UNUSED(pid);
+    return true;
+#endif
 }
 static QLabel *label(const QString &text, const QString &name = {}) {
     auto *l = new QLabel(text);
@@ -2533,6 +2571,65 @@ class Window : public GlassWindow {
     QPointer<QDialog> welcome;
     bool closeSettingsAfterSave = false;
     std::function<void()> settingsSaved;
+    // The interface language this process started with (the setting, such as "system").
+    QString startedInterfaceLanguage;
+    // Restart now: saving first, then waiting for the new process to report.
+    bool restartAfterSave = false, restartWaiting = false;
+    unsigned restartAttempt = 0;
+    // Restart now needs a process that outlives this one. A Flatpak sandbox ends with its main
+    // process, and RANSLATOR_UI_LANGUAGE from the user's environment would keep the language.
+    static bool restartAvailable() {
+        return !interfaceLanguageFromEnvironment && !QFile::exists("/.flatpak-info");
+    }
+    void showRestartState(const QString &text, bool failed) {
+        setStatus(text);
+        if (settingsError) {
+            settingsError->setStyleSheet(failed ? "" : "color: #4f8c73;");
+            settingsError->setText(text);
+        }
+        if (settings)
+            if (auto *restartNow =
+                    settings->findChild<QPushButton *>("restartForInterfaceLanguage"))
+                restartNow->setEnabled(!restartWaiting);
+    }
+    // Settings → Restart now, once the settings are saved: starts this Ranslator again and quits
+    // when the new process reports that it runs (see restartVariable). If it cannot start or does
+    // not report in time, this one keeps running.
+    void restart() {
+        auto next = Desktop::relaunch(QCoreApplication::applicationFilePath(), startupArguments,
+                                      QProcessEnvironment::systemEnvironment());
+        // The new process opens Settings again, now in the chosen language.
+        next.arguments.prepend("--settings");
+        if (interfaceLanguageFromSettings)
+            next.environment.remove("RANSLATOR_UI_LANGUAGE");
+        next.environment.insert(restartVariable,
+                                QString::number(QCoreApplication::applicationPid()));
+        if (next.program.isEmpty() ||
+            !Desktop::launcher.startDetached(next.program, next.arguments, next.environment)) {
+            restartFailed();
+            return;
+        }
+        restartWaiting = true;
+        const auto attempt = ++restartAttempt;
+        QTimer::singleShot(restartReportTimeout, this, [this, attempt] {
+            if (restartWaiting && attempt == restartAttempt)
+                restartFailed();
+        });
+        showRestartState(UiText::tr("Restarting Ranslator…"), false);
+    }
+    void restartFailed() {
+        restartWaiting = false;
+        showRestartState(UiText::tr("Could not restart Ranslator. Quit it and start it again to "
+                                    "use the new interface language."),
+                         true);
+    }
+    // The new process runs and waits for this one to exit.
+    void restarted() {
+        if (!std::exchange(restartWaiting, false))
+            return;
+        send({{"type", "quit"}});
+        quitApplication();
+    }
     // Text panes stack vertically and sit side by side in a wide window.
     QBoxLayout *panes = nullptr;
     QPushButton *maximizeButton = nullptr;
@@ -4104,7 +4201,26 @@ class Window : public GlassWindow {
                                                "language. Translation languages are separate."),
                                     "muted");
         interfaceHelp->setWordWrap(true);
-        general->addRow(interfaceHelp);
+        // Offered once the chosen language differs from the one this process runs in.
+        auto *restartNow = button(UiText::tr("Restart now"), "restartForInterfaceLanguage");
+        restartNow->setToolTip(
+            UiText::tr("Save the settings and restart Ranslator in the chosen language"));
+        auto *interfaceRow = new QWidget;
+        auto *interfaceLayout = new QHBoxLayout(interfaceRow);
+        interfaceLayout->setContentsMargins(0, 0, 0, 0);
+        interfaceLayout->setSpacing(14);
+        interfaceLayout->addWidget(interfaceHelp, 1);
+        interfaceLayout->addWidget(restartNow, 0, Qt::AlignVCenter);
+        general->addRow(interfaceRow);
+        const auto offerRestart = [=, this] {
+            restartNow->setVisible(restartAvailable() &&
+                                   interfaceLanguage->currentData().toString() !=
+                                       startedInterfaceLanguage);
+            restartNow->setEnabled(!restartWaiting);
+        };
+        offerRestart();
+        connect(interfaceLanguage, &QComboBox::currentIndexChanged, restartNow,
+                [offerRestart](int) { offerRestart(); });
         auto *providers = page(UiText::tr("Translation"),
                                UiText::tr("Choose the service that translates your text."));
         auto *provider = new GlassComboBox;
@@ -4850,6 +4966,9 @@ class Window : public GlassWindow {
             return true;
         };
         connect(buttons, &QDialogButtonBox::accepted, dialog, [saveSettings] { saveSettings(); });
+        // Saves exactly like Save; the restart follows once the controller has saved them.
+        connect(restartNow, &QPushButton::clicked, dialog,
+                [this, saveSettings] { restartAfterSave = saveSettings(); });
         // Unsaved edits: the form compared with what it showed when it opened or last saved.
         // Remembered interface state (target language, welcome card) is not a settings edit.
         auto settled = [](QJsonObject values) {
@@ -5094,6 +5213,7 @@ class Window : public GlassWindow {
         : config(cfg), portal(this), autostart(startup ? startup : new Autostart(this, !smoke)),
           x11Shortcuts(this), accessibleSelection(this), gnomeDesktop(this, !smoke),
           smokeMode(smoke) {
+        startedInterfaceLanguage = cfg["ui_language"].toString("system");
         setObjectName("card");
         setWindowTitle("Ranslator");
         setMinimumSize(470, 600);
@@ -5629,6 +5749,11 @@ class Window : public GlassWindow {
                 disconnect(language->lineEdit(), nullptr, this, nullptr);
     }
     void launch(const QJsonObject &command) {
+        // Restart now: the new process reports that it runs.
+        if (command["_restarted"].toBool()) {
+            restarted();
+            return;
+        }
         // The launcher's activation token lets the requested window take focus on Wayland.
         Activation::adopt(command);
         const auto image = command["_image"].toString();
@@ -6062,8 +6187,11 @@ class Window : public GlassWindow {
             working(false);
             if (settings && settingsSaved)
                 settingsSaved();
+            if (std::exchange(restartAfterSave, false))
+                restart();
         } else if (type == "config_error") {
             closeSettingsAfterSave = false;
+            restartAfterSave = false;
             if (settingsError)
                 settingsError->setText(value["text"].toString());
         } else if (type == "capability") {
@@ -6112,6 +6240,24 @@ static QString instancePath(const QString &kind) {
     }
     return QDir(directory).filePath(name + "." + kind);
 }
+// Sends one command line to the running instance. It may be busy for a moment (for example
+// while starting), so a few attempts are made.
+static bool sendToInstance(const QString &instanceSocket, const QJsonObject &request) {
+    const auto line = QJsonDocument(request).toJson(QJsonDocument::Compact) + "\n";
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        QLocalSocket socket;
+        socket.connectToServer(instanceSocket);
+        if (socket.waitForConnected(1000)) {
+            socket.write(line);
+            if (socket.bytesToWrite() == 0 || socket.waitForBytesWritten(1000)) {
+                socket.waitForDisconnected(2000);
+                return true;
+            }
+        }
+        QThread::msleep(250);
+    }
+    return false;
+}
 extern "C" int ranslator_ui_run(const char *settings, Callback cb, bool background,
                                 const char *smokePath) {
     // QApplication remains alive until process exit, so queued Rust worker messages never target a
@@ -6132,10 +6278,17 @@ extern "C" int ranslator_ui_run(const char *settings, Callback cb, bool backgrou
     app->setOrganizationName("Ranslator");
     app->setDesktopFileName("io.github.ranslator.Ranslator");
     app->setQuitOnLastWindowClosed(false);
-    // Settings → Appearance → Interface language; the environment variable still wins.
-    const auto uiLanguage =
-        QJsonDocument::fromJson(settings).object()["ui_language"].toString("system");
-    if (qEnvironmentVariableIsEmpty("RANSLATOR_UI_LANGUAGE") && uiLanguage != "system")
+    // Settings → Languages → Interface language; the environment variable still wins.
+    auto startup = QJsonDocument::fromJson(settings).object();
+    // Startup details from the Rust core, not settings: the command-line options, and the
+    // process this one replaces after Restart now.
+    for (const auto &argument : startup.take("_arguments").toArray())
+        startupArguments << argument.toString();
+    const auto replaces = startup.take("_restart_after").toInteger();
+    const auto uiLanguage = startup["ui_language"].toString("system");
+    interfaceLanguageFromEnvironment = !qEnvironmentVariableIsEmpty("RANSLATOR_UI_LANGUAGE");
+    interfaceLanguageFromSettings = !interfaceLanguageFromEnvironment && uiLanguage != "system";
+    if (interfaceLanguageFromSettings)
         qputenv("RANSLATOR_UI_LANGUAGE", uiLanguage.toUtf8());
     I18n::install(*app);
     bool smoke = QString::fromUtf8(smokePath).size() > 0;
@@ -6143,8 +6296,16 @@ extern "C" int ranslator_ui_run(const char *settings, Callback cb, bool backgrou
     const auto instanceSocket = instancePath("socket");
     QLocalServer server;
     if (!smoke) {
+        // Started by Restart now: the instance being replaced quits once told that this one
+        // runs. Its lock is taken only after that process has exited (see restartVariable).
+        if (replaces > 0) {
+            sendToInstance(instanceSocket, {{"_restarted", true}});
+            QElapsedTimer waited;
+            waited.start();
+            while (!processExited(replaces) && waited.elapsed() < restartExitTimeout)
+                QThread::msleep(50);
+        }
         if (!lock.tryLock(0)) {
-            const auto startup = QJsonDocument::fromJson(settings).object();
             QJsonObject request{{"_image", startup["_image"]},
                                 {"_action", startup["_action"]},
                                 {"_quit", startup["_quit"]},
@@ -6153,20 +6314,8 @@ extern "C" int ranslator_ui_run(const char *settings, Callback cb, bool backgrou
             // Forward this launch's activation token so the running instance may take focus.
             for (auto it = launchContext.begin(); it != launchContext.end(); ++it)
                 request.insert(it.key(), it.value());
-            const auto line = QJsonDocument(request).toJson(QJsonDocument::Compact) + "\n";
-            // The running instance may be busy for a moment (for example while starting).
-            for (int attempt = 0; attempt < 3; ++attempt) {
-                QLocalSocket socket;
-                socket.connectToServer(instanceSocket);
-                if (socket.waitForConnected(1000)) {
-                    socket.write(line);
-                    if (socket.bytesToWrite() == 0 || socket.waitForBytesWritten(1000)) {
-                        socket.waitForDisconnected(2000);
-                        return 0;
-                    }
-                }
-                QThread::msleep(250);
-            }
+            if (sendToInstance(instanceSocket, request))
+                return 0;
             fprintf(stderr, "Ranslator is already running but did not answer. Quit it from the "
                             "tray (or end the process) and start it again.\n");
             return 1;
@@ -6176,8 +6325,8 @@ extern "C" int ranslator_ui_run(const char *settings, Callback cb, bool backgrou
         server.listen(instanceSocket);
     }
     Design::initialize();
-    Design::configure(QJsonDocument::fromJson(settings).object());
-    window = new Window(QJsonDocument::fromJson(settings).object(), smoke);
+    Design::configure(startup);
+    window = new Window(startup, smoke);
     QObject::connect(&server, &QLocalServer::newConnection, window, [&server] {
         while (auto *socket = server.nextPendingConnection()) {
             QObject::connect(socket, &QLocalSocket::readyRead, window, [socket] {
@@ -6221,7 +6370,6 @@ extern "C" int ranslator_ui_run(const char *settings, Callback cb, bool backgrou
             }
         });
     } else {
-        auto startup = QJsonDocument::fromJson(settings).object();
         for (auto it = launchContext.begin(); it != launchContext.end(); ++it)
             startup.insert(it.key(), it.value());
         QTimer::singleShot(0, window, [startup, background] {

@@ -166,6 +166,83 @@ class DesktopTest : public QObject {
         QCOMPARE(QString::fromUtf8(call.readAll()),
                  QString("https://example.com/?q=1|unset|unset"));
     }
+
+    // Restart now: a plain build runs itself again in its own environment, with the options
+    // that say how it runs and without the one-shot commands it was started with.
+    void a_plain_build_relaunches_itself_with_lasting_options_only() {
+        QProcessEnvironment environment;
+        environment.insert("HOME", "/home/user");
+        environment.insert("PATH", "/usr/bin");
+        environment.insert("XDG_ACTIVATION_TOKEN", "spent-token");
+        environment.insert("DESKTOP_STARTUP_ID", "spent-id");
+        // An editor started from an AppImage passes its own AppImage variables on.
+        environment.insert("APPIMAGE", "/home/user/Apps/Editor.AppImage");
+        environment.insert("APPDIR", "/tmp/.mount_EditorX1");
+        const QString executable = "/home/user/src/ranslator/target/release/ranslator";
+        auto next = Desktop::relaunch(executable, {"--toggle-window", "--background"}, environment);
+        QCOMPARE(next.program, executable);
+        QCOMPARE(next.arguments, QStringList{"--background"});
+        QCOMPARE(next.environment.value("APPIMAGE"), QString("/home/user/Apps/Editor.AppImage"));
+        QCOMPARE(next.environment.value("PATH"), QString("/usr/bin"));
+        QVERIFY(!next.environment.contains("XDG_ACTIVATION_TOKEN"));
+        QVERIFY(!next.environment.contains("DESKTOP_STARTUP_ID"));
+        next = Desktop::relaunch(executable, {"--image", "/home/user/shot.png"}, environment);
+        QCOMPARE(next.arguments, QStringList{});
+        next = Desktop::relaunch(executable, {}, environment);
+        QCOMPARE(next.arguments, QStringList{});
+    }
+
+    // The AppImage's mount disappears when this process exits: the image itself runs again, in
+    // the environment the user started it with, so its AppRun records the originals again.
+    void an_appimage_relaunches_its_image_in_the_host_environment() {
+        const QString mount = "/tmp/.mount_RanslaAb12";
+        auto environment = bundled(mount);
+        environment.insert("APPDIR", mount);
+        environment.insert("APPIMAGE", "/home/user/Apps/Ranslator-x86_64.AppImage");
+        environment.insert("ARGV0", "Ranslator-x86_64.AppImage");
+        environment.insert("OWD", "/home/user");
+        const auto next =
+            Desktop::relaunch(mount + "/usr/bin/ranslator", {"--background"}, environment);
+        QCOMPARE(next.program, QString("/home/user/Apps/Ranslator-x86_64.AppImage"));
+        QCOMPARE(next.arguments, QStringList{"--background"});
+        QCOMPARE(next.environment.value("PATH"), QString("/usr/local/bin:/usr/bin"));
+        QCOMPARE(next.environment.value("QT_QPA_PLATFORMTHEME"), QString("kde"));
+        QVERIFY(!next.environment.contains("LD_LIBRARY_PATH"));
+        for (const auto &name :
+             {"RANSLATOR_BUNDLE", "RANSLATOR_HOST_PATH", "APPDIR", "APPIMAGE", "ARGV0", "OWD"})
+            QVERIFY2(!next.environment.contains(name), name);
+        // Without the image's path, nothing outside the vanishing mount can start it again.
+        environment.remove("APPIMAGE");
+        QVERIFY(Desktop::relaunch(mount + "/usr/bin/ranslator", {}, environment).program.isEmpty());
+    }
+
+    // A portable bundle or the AUR -bin package runs its AppRun again, in the host environment.
+    void a_bundle_started_by_apprun_runs_apprun_again() {
+        QTemporaryDir bundle;
+        QVERIFY(bundle.isValid());
+        QVERIFY(QDir(bundle.path()).mkpath("usr/bin"));
+        for (const auto &name : {"AppRun", "usr/bin/ranslator"}) {
+            QFile file(bundle.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("#!/bin/sh\n");
+            file.close();
+            file.setPermissions(file.permissions() | QFileDevice::ExeOwner);
+        }
+        const auto directory = QFileInfo(bundle.path()).canonicalFilePath();
+        const auto environment = bundled(directory);
+        auto next = Desktop::relaunch(bundle.filePath("usr/bin/ranslator"),
+                                      {"--settings", "--background"}, environment);
+        QCOMPARE(next.program, directory + "/AppRun");
+        QCOMPARE(next.arguments, QStringList{"--background"});
+        QCOMPARE(next.environment.value("PATH"), QString("/usr/local/bin:/usr/bin"));
+        QVERIFY(!next.environment.contains("RANSLATOR_BUNDLE"));
+        QVERIFY(!next.environment.contains("LD_LIBRARY_PATH"));
+        // Without an AppRun the binary runs again with the bundle's environment as it is.
+        QVERIFY(QFile::remove(bundle.filePath("AppRun")));
+        next = Desktop::relaunch(bundle.filePath("usr/bin/ranslator"), {}, environment);
+        QCOMPARE(next.program, directory + "/usr/bin/ranslator");
+        QCOMPARE(next.environment.value("RANSLATOR_BUNDLE"), directory);
+    }
 };
 
 QTEST_GUILESS_MAIN(DesktopTest)

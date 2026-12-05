@@ -9,6 +9,7 @@ use std::{
 };
 
 static EVENTS: OnceLock<std::sync::mpsc::Sender<controller::Event>> = OnceLock::new();
+const RESTART_VARIABLE: &str = "RANSLATOR_RESTART_AFTER";
 #[cfg(all(target_os = "macos", not(core_only)))]
 unsafe extern "C" {
     fn ranslator_vision_ocr(image: *const c_char, languages: *const c_char) -> i32;
@@ -53,6 +54,15 @@ fn main() {
     }
 }
 fn run() -> Result<()> {
+    // Settings → Restart now starts the new process with the process ID of the instance it
+    // replaces (`restartVariable` in native/ui.cpp). It belongs to this process alone: programs
+    // started later, including a later restart, must not inherit it.
+    let replaces = std::env::var_os(RESTART_VARIABLE);
+    if replaces.is_some() {
+        // SAFETY: no other thread has been started yet.
+        unsafe { std::env::remove_var(RESTART_VARIABLE) };
+    }
+    let replaces = replaces.and_then(|pid| pid.to_str()?.parse::<u32>().ok());
     let args: Vec<String> = std::env::args().skip(1).collect();
     #[cfg(all(target_os = "macos", not(core_only)))]
     if args.first().is_some_and(|arg| arg == ocr::VISION_OPTION) {
@@ -133,6 +143,11 @@ fn run() -> Result<()> {
     let (tx, rx) = std::sync::mpsc::channel();
     let _ = EVENTS.set(tx.clone());
     let mut startup = serde_json::to_value(&config)?;
+    // Restart now keeps the options that say how Ranslator runs (native/desktop.cpp).
+    startup["_arguments"] = json!(args);
+    if let Some(pid) = replaces {
+        startup["_restart_after"] = json!(pid);
+    }
     if args.first().is_some_and(|arg| arg == "--design-preview") {
         let directory = args
             .get(1)
