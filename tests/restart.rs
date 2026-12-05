@@ -72,6 +72,11 @@ impl Session {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(fs::File::create(self.path(log)).unwrap());
+        // Builds against a Qt outside the default library path (the portable builder's
+        // /opt/ranslator/lib) find it only through the caller's LD_LIBRARY_PATH.
+        if let Some(libraries) = std::env::var_os("LD_LIBRARY_PATH") {
+            command.env("LD_LIBRARY_PATH", libraries);
+        }
         command
     }
     /// Starts a process that keeps running; it is stopped when the session ends, if needed.
