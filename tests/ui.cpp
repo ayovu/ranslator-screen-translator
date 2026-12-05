@@ -1,4 +1,5 @@
 #include "../native/ui.cpp"
+#include "../native/visual_search.hpp"
 #include <QAccessible>
 #include <QScopeGuard>
 #include <QTranslator>
@@ -2026,6 +2027,323 @@ class UiTests : public QObject {
 #else
         QSKIP("This fixture writes a private XDG profile; macOS requires its native test machine.");
 #endif
+    }
+
+  private:
+    // Visual search: a synthetic "screen" with shapes and text; never the real desktop.
+    static QImage visualSearchScreen(QSize size) {
+        QImage image(size, QImage::Format_RGB32);
+        QPainter p(&image);
+        p.setRenderHint(QPainter::Antialiasing);
+        QLinearGradient sky(0, 0, size.width(), size.height());
+        sky.setColorAt(0, QColor("#dfe9f7"));
+        sky.setColorAt(1, QColor("#f7efe4"));
+        p.fillRect(image.rect(), sky);
+        const qreal s = size.width() / 1440.0;
+        p.setPen(Qt::NoPen);
+        p.setBrush(Qt::white);
+        p.drawRoundedRect(QRectF(80 * s, 70 * s, 1280 * s, 760 * s), 18 * s, 18 * s);
+        p.setBrush(QColor("#d8342c"));
+        p.drawEllipse(QPointF(520 * s, 380 * s), 150 * s, 150 * s);
+        p.setBrush(QColor("#2f6f4f"));
+        p.drawRect(QRectF(380 * s, 560 * s, 280 * s, 24 * s));
+        QFont font = p.font();
+        font.setPixelSize(int(46 * s));
+        font.setBold(true);
+        p.setFont(font);
+        p.setPen(QColor("#1d1d1f"));
+        p.drawText(QPointF(820 * s, 300 * s), "Synthetic poster");
+        font.setPixelSize(int(26 * s));
+        font.setBold(false);
+        p.setFont(font);
+        p.setPen(QColor("#4a4a50"));
+        p.drawText(QPointF(820 * s, 360 * s), "Red circle on a white card");
+        p.drawText(QPointF(820 * s, 400 * s), "Hello Lens - test image");
+        return image;
+    }
+    struct VisualSearchHost {
+        QList<QJsonObject> sent;
+        QStringList statuses, translated;
+        QList<QUrl> opened;
+        QTemporaryDir directory;
+        explicit VisualSearchHost(QJsonObject options = {}) {
+            Modes::Host host;
+            host.config = [options] {
+                return QJsonObject{{"modes", QJsonObject{{"visual_search", options}}}};
+            };
+            host.send = [this](QJsonObject message) { sent.append(message); };
+            host.status = [this](QString text) { statuses.append(text); };
+            host.translateText = [this](QString text) { translated.append(text); };
+            host.temporaryDirectory = [this] { return directory.path(); };
+            Modes::setHost(host);
+            VisualSearch::openUrl = [this](const QUrl &url) {
+                opened.append(url);
+                return true;
+            };
+        }
+        ~VisualSearchHost() {
+            if (auto *overlay = VisualSearch::overlay())
+                overlay->close();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            Modes::setHost({});
+        }
+    };
+    static QPushButton *visualAction(QWidget *overlay, const QString &name) {
+        for (auto *button : overlay->findChildren<QPushButton *>())
+            if (button->property("visualSearchAction").toString() == name)
+                return button;
+        return nullptr;
+    }
+    static void drag(QWidget *widget, const QList<QPoint> &points) {
+        QTest::mousePress(widget, Qt::LeftButton, {}, points.first());
+        for (const auto &point : points.mid(1))
+            QTest::mouseMove(widget, point);
+        QTest::mouseRelease(widget, Qt::LeftButton, {}, points.last());
+    }
+    static QWidget *openVisualSearch(QSize image = {800, 600}) {
+        VisualSearch::captured(visualSearchScreen(image), nullptr);
+        auto *overlay = VisualSearch::overlay();
+        if (overlay)
+            overlay->resize(800, 600);
+        return overlay;
+    }
+    static void closeVisualSearch() {
+        if (auto *overlay = VisualSearch::overlay())
+            overlay->close();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    }
+
+  private slots:
+    void visual_search_drag_and_lasso_select_the_area_in_device_pixels() {
+        VisualSearchHost host;
+        auto *overlay = openVisualSearch({1600, 1200});
+        QVERIFY(overlay);
+        auto *bar = overlay->findChild<QWidget *>("visualSearchBar");
+        QVERIFY(bar && !bar->isVisible());
+        drag(overlay, {{100, 100}, {200, 180}, {300, 250}});
+        QVERIFY(bar->isVisible());
+        QVERIFY(!bar->geometry().intersects(QRect(100, 100, 200, 150)));
+        visualAction(overlay, "search")->click();
+        QCOMPARE(host.sent.size(), 1);
+        const auto upload = host.sent.last();
+        QCOMPARE(upload["type"].toString(), "visual_search_upload");
+        QCOMPARE(upload["engine"].toString(), "google");
+        // The 2x screenshot keeps its device pixels.
+        QCOMPARE(QImage(upload["path"].toString()).size(), QSize(400, 300));
+        // Closing while the upload runs cancels it.
+        closeVisualSearch();
+        QCOMPARE(host.sent.last()["type"].toString(), "visual_search_cancel");
+        QCOMPARE(host.sent.last()["id"], upload["id"]);
+
+        // A scribbled circle selects the stroke's bounds with a little room.
+        overlay = openVisualSearch();
+        QList<QPoint> circle;
+        for (int step = 0; step <= 40; ++step) {
+            const double angle = step * 2 * M_PI / 36;
+            circle << QPoint(400 + 100 * std::cos(angle), 300 + 60 * std::sin(angle));
+        }
+        drag(overlay, circle);
+        visualAction(overlay, "search")->click();
+        const QImage lasso(host.sent.last()["path"].toString());
+        QVERIFY2(qAbs(lasso.width() - 220) <= 4 && qAbs(lasso.height() - 140) <= 4,
+                 qPrintable(QString("%1x%2").arg(lasso.width()).arg(lasso.height())));
+        closeVisualSearch();
+
+        // A click is not a selection.
+        overlay = openVisualSearch();
+        drag(overlay, {{50, 50}, {52, 51}});
+        QVERIFY(!overlay->findChild<QWidget *>("visualSearchBar")->isVisible());
+        QTest::keyClick(overlay, Qt::Key_Escape);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(!VisualSearch::overlay());
+    }
+    void visual_search_selection_moves_and_resizes_with_handles() {
+        VisualSearchHost host;
+        auto *overlay = openVisualSearch();
+        drag(overlay, {{100, 100}, {300, 250}});
+        drag(overlay, {{300, 250}, {350, 300}, {400, 350}}); // bottom-right handle
+        drag(overlay, {{250, 225}, {260, 235}, {270, 245}}); // move from the middle
+        visualAction(overlay, "copy")->click();
+        QCOMPARE(QApplication::clipboard()->image().size(), QSize(300, 250));
+        QCOMPARE(host.statuses.last(), UiText::tr("Image copied."));
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(!VisualSearch::overlay());
+    }
+    void visual_search_routes_results_errors_and_text_actions() {
+        VisualSearchHost host({{"engine", "bing"}});
+        auto *overlay = openVisualSearch();
+        drag(overlay, {{100, 100}, {300, 250}});
+        auto *engine = overlay->findChild<QComboBox *>("visualSearchEngineChoice");
+        QCOMPARE(engine->currentData().toString(), "bing");
+        QTest::keyClick(overlay, Qt::Key_Return);
+        const auto upload = host.sent.last();
+        QCOMPARE(upload["engine"].toString(), "bing");
+        QVERIFY(!visualAction(overlay, "search")->isEnabled());
+        // A stale reply is ignored; an error keeps the overlay and offers pasting instead.
+        Modes::receive({{"type", "visual_search_url"},
+                        {"id", upload["id"].toInt() - 1},
+                        {"url", "https://www.bing.com/old"}});
+        QVERIFY(host.opened.isEmpty());
+        Modes::receive({{"type", "visual_search_error"},
+                        {"id", upload["id"]},
+                        {"engine", "bing"},
+                        {"text", "Bing Visual Search did not answer in time."},
+                        {"fallback_url", "https://www.bing.com/images"}});
+        QVERIFY(overlay->findChild<QLabel *>("visualSearchStatus")->text().contains("in time"));
+        auto *paste = visualAction(overlay, "paste");
+        QVERIFY(paste->isVisible() && paste->isEnabled());
+        paste->click();
+        QCOMPARE(host.opened.last(), QUrl("https://www.bing.com/images"));
+        QCOMPARE(QApplication::clipboard()->image().size(), QSize(200, 150));
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(!VisualSearch::overlay());
+
+        // Results open in the browser; TinEye gets the copied image to paste.
+        const QList<std::tuple<QString, QString, bool>> results{
+            {"google", "https://www.google.com/search?vsrid=x", false},
+            {"tineye", "https://tineye.com/", true}};
+        for (const auto &[id, url, pasted] : results) {
+            overlay = openVisualSearch();
+            drag(overlay, {{100, 100}, {300, 250}});
+            auto *choice = overlay->findChild<QComboBox *>("visualSearchEngineChoice");
+            choice->setCurrentIndex(choice->findData(id));
+            visualAction(overlay, "search")->click();
+            QCOMPARE(host.sent.last()["engine"].toString(), id);
+            QApplication::clipboard()->clear();
+            Modes::receive({{"type", "visual_search_url"},
+                            {"id", host.sent.last()["id"]},
+                            {"engine", id},
+                            {"url", url},
+                            {"paste", pasted}});
+            QCOMPARE(host.opened.last(), QUrl(url));
+            QCOMPARE(!QApplication::clipboard()->image().isNull(), pasted);
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            QVERIFY(!VisualSearch::overlay());
+        }
+        QVERIFY(host.statuses.last().contains("TinEye"));
+
+        // Text search and translation read the text first.
+        for (const QString purpose : {"search", "translate"}) {
+            overlay = openVisualSearch();
+            drag(overlay, {{100, 100}, {300, 250}});
+            visualAction(overlay, purpose == "search" ? "text" : "translate")->click();
+            const auto ocr = host.sent.last();
+            QCOMPARE(ocr["type"].toString(), "visual_search_ocr");
+            QCOMPARE(ocr["purpose"].toString(), purpose);
+            Modes::receive({{"type", "visual_search_text"},
+                            {"id", ocr["id"]},
+                            {"text", "Synthetic poster"},
+                            {"url", "https://duckduckgo.com/?q=Synthetic%20poster"},
+                            {"purpose", purpose}});
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            QVERIFY(!VisualSearch::overlay());
+        }
+        QCOMPARE(host.opened.last(), QUrl("https://duckduckgo.com/?q=Synthetic%20poster"));
+        QCOMPARE(host.translated, QStringList{"Synthetic poster"});
+    }
+    void visual_search_after_select_option_and_save() {
+        VisualSearchHost host({{"action_after_select", "search"}, {"engine", "yandex"}});
+        auto *overlay = openVisualSearch();
+        drag(overlay, {{100, 100}, {300, 250}});
+        QCOMPARE(host.sent.last()["type"].toString(), "visual_search_upload");
+        QCOMPARE(host.sent.last()["engine"].toString(), "yandex");
+        closeVisualSearch();
+
+        overlay = openVisualSearch();
+        drag(overlay, {{10, 10}, {90, 70}});
+        const auto target = host.directory.filePath("saved.png");
+        const auto previous = VisualSearch::savePath;
+        auto restore = qScopeGuard([previous] { VisualSearch::savePath = previous; });
+        VisualSearch::savePath = [target](QWidget *, const QString &suggested) {
+            return suggested.endsWith(".png") ? target : QString();
+        };
+        QTest::keySequence(overlay, QKeySequence::Save);
+        QCOMPARE(QImage(target).size(), QSize(80, 60));
+        QCOMPARE(host.statuses.last(), UiText::tr("Image saved."));
+    }
+    void visual_search_settings_write_the_mode_options() {
+        QWidget page;
+        auto *form = new QFormLayout(&page);
+        QList<std::function<void(QJsonObject &)>> collectors;
+        Modes::SettingsPage rows;
+        rows.addWidget = [form](QWidget *widget) { form->addRow(widget); };
+        rows.addField = [form](const QString &title, QWidget *field) {
+            form->addRow(title, field);
+        };
+        rows.setRowVisible = [form](QWidget *field, bool visible) {
+            form->setRowVisible(field, visible);
+        };
+        rows.heading = [](const QString &text) { return new QLabel(text); };
+        rows.help = [](const QString &text) { return new QLabel(text); };
+        rows.collectors = &collectors;
+        const QJsonObject options{{"engine", "tineye"}, {"enabled", false}};
+        Modes::addSettings(rows, QJsonObject{{"modes", QJsonObject{{"visual_search", options}}}});
+        auto *engine = page.findChild<QComboBox *>("visualSearchEngine");
+        auto *text = page.findChild<QComboBox *>("visualSearchTextEngine");
+        auto *custom = page.findChild<QLineEdit *>("visualSearchCustomUrl");
+        auto *after = page.findChild<QComboBox *>("visualSearchAfterSelect");
+        auto *privacy = page.findChild<QLabel *>("visualSearchPrivacy");
+        QVERIFY(engine && text && custom && after && privacy);
+        QCOMPARE(engine->currentData().toString(), "tineye");
+        QVERIFY(privacy->text().contains("TinEye"));
+        page.show();
+        QVERIFY(!custom->isVisible());
+        engine->setCurrentIndex(engine->findData("bing"));
+        QVERIFY(privacy->text().contains("uploads the selected area to Bing"));
+        text->setCurrentIndex(text->findData("custom"));
+        QVERIFY(custom->isVisible());
+        custom->setText(" https://search.example/?q={query} ");
+        after->setCurrentIndex(after->findData("translate"));
+        QJsonObject candidate;
+        for (const auto &collect : collectors)
+            collect(candidate);
+        const auto mode = candidate["modes"].toObject()["visual_search"].toObject();
+        QCOMPARE(mode["engine"].toString(), "bing");
+        QCOMPARE(mode["text_engine"].toString(), "custom");
+        QCOMPARE(mode["custom_text_url"].toString(), "https://search.example/?q={query}");
+        QCOMPARE(mode["action_after_select"].toString(), "translate");
+        QCOMPARE(mode["enabled"].toBool(), false);
+    }
+    void visual_search_overlay_renders_for_review() {
+        // Writes build/visual-search-*.png for visual review in both themes.
+        for (const bool dark : {false, true}) {
+            auto config = defaults();
+            config["appearance"] = dark ? "dark" : "light";
+            Design::configure(config);
+            VisualSearchHost host;
+            VisualSearch::captured(visualSearchScreen({2880, 1800}), nullptr);
+            auto *overlay = VisualSearch::overlay();
+            overlay->setProperty("designPreview", true);
+            overlay->resize(1440, 900);
+            const QString theme = dark ? "dark" : "light";
+            const QString prefix = QString(RANSLATOR_SOURCE_DIR) + "/build/visual-search-";
+            overlay->grab().save(prefix + "idle-" + theme + ".png");
+            QList<QPoint> lasso;
+            for (int step = 0; step <= 30; ++step) {
+                const double angle = step * 2 * M_PI / 36 - M_PI / 2;
+                lasso << QPoint(520 + 180 * std::cos(angle), 380 + 175 * std::sin(angle));
+            }
+            QTest::mousePress(overlay, Qt::LeftButton, {}, lasso.first());
+            for (const auto &point : lasso.mid(1))
+                QTest::mouseMove(overlay, point);
+            overlay->grab().save(prefix + "lasso-" + theme + ".png");
+            QTest::mouseRelease(overlay, Qt::LeftButton, {}, lasso.last());
+            const auto selected = overlay->grab().toImage();
+            selected.save(prefix + "selected-" + theme + ".png");
+            // The selection keeps the original pixels; outside is dimmed.
+            const auto dpr = selected.devicePixelRatio();
+            QVERIFY(selected.pixelColor(QPoint(520, 380) * dpr).red() > 180);
+            QVERIFY(selected.pixelColor(QPoint(1300, 820) * dpr).lightness() < 200);
+            visualAction(overlay, "search")->click();
+            Modes::receive({{"type", "visual_search_error"},
+                            {"id", host.sent.last()["id"]},
+                            {"engine", "google"},
+                            {"text", "Could not reach Google Lens. Check the network "
+                                     "connection and retry."},
+                            {"fallback_url", "https://www.google.com/?olud"}});
+            overlay->grab().save(prefix + "error-" + theme + ".png");
+        }
+        Design::configure(defaults());
     }
 };
 QTEST_MAIN(UiTests)
