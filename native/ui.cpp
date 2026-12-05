@@ -2028,7 +2028,12 @@ class Window : public GlassWindow {
     bool captureInFlight = false;
     QElapsedTimer captureStarted, captureErrorShown;
     // The tray app runs for days; tmpfiles.d may delete an idle directory under /tmp.
-    bool ensureShots() { return shots.isValid() && QDir().mkpath(shots.path()); }
+    // tmpfiles.d may delete the idle directory; recreate it private, as QTemporaryDir made it.
+    bool ensureShots() {
+        return shots.isValid() &&
+               (QFileInfo(shots.path()).isDir() ||
+                QDir().mkdir(shots.path(), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+    }
     // Every capture ends in loadCaptured(), captureFailed() or captureCancelled(), so a purpose
     // never leaks into the next screenshot or into Open image.
     void loadCaptured(const QString &path, bool imageMetadata, bool desktopImage) {
@@ -3893,7 +3898,10 @@ class Window : public GlassWindow {
             setSourceText(text);
             translate();
         };
-        modeHost.temporaryDirectory = [this] { return shots.path(); };
+        modeHost.temporaryDirectory = [this] {
+            ensureShots(); // Dictation and modes write here without a new screenshot.
+            return shots.path();
+        };
         modeHost.openSettings = [this] { openSettings(); };
         Modes::setHost(std::move(modeHost));
         registerShortcuts();

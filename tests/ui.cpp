@@ -2942,6 +2942,19 @@ class UiTests : public QObject {
         QSKIP("The session-scoped runtime directory is a Linux/BSD convention.");
 #endif
     }
+    void mode_temporary_directory_returns_after_tmpfiles_removes_it() {
+        Window window(defaults(), true);
+        const auto path = Modes::host().temporaryDirectory();
+        QVERIFY(!path.isEmpty() && QFileInfo(path).isDir());
+        // systemd-tmpfiles deletes an idle directory under /tmp during a long uptime.
+        QVERIFY(QDir(path).removeRecursively());
+        QCOMPARE(Modes::host().temporaryDirectory(), path);
+        QVERIFY(QFileInfo(path).isDir());
+        const auto others = QFile::ReadGroup | QFile::WriteGroup | QFile::ExeGroup |
+                            QFile::ReadOther | QFile::WriteOther | QFile::ExeOther;
+        QVERIFY(!(QFileInfo(path).permissions() & others));
+        Modes::setHost({});
+    }
     void launcher_activation_token_is_forwarded_and_brings_settings_to_the_front() {
         const auto oldToken = qgetenv("XDG_ACTIVATION_TOKEN");
         const auto restore = qScopeGuard([=] {
