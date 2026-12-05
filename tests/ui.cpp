@@ -5122,8 +5122,24 @@ class UiTests : public QObject {
     // Retry and another engine.
     // Dragging the bottom sheet's handle resizes it within 30–90 % of the overlay's height, and
     // a double-click switches between the default and the largest size; a side panel's inner
-    // edge does the same with its width (30–70 %). The size stays for this session.
+    // edge does the same with its width (30–70 %). Either leaves room for the toolbar. The size
+    // stays for this session.
     void search_panel_resizes_with_its_handle() {
+        using SearchPanel::largestShare;
+        using SearchPanel::resizedRect;
+        // The limits, and the room kept for the toolbar.
+        const SearchPanel::Placement wide{QRect(948, 12, 640, 976), true};
+        QCOMPARE(resizedRect({1600, 1000}, wide, 0), QRect(948, 12, 640, 976));
+        QCOMPARE(resizedRect({1600, 1000}, wide, 0.9), QRect(468, 12, 1120, 976));
+        QCOMPARE(resizedRect({1600, 1000}, wide, 0.1), QRect(1108, 12, 480, 976));
+        QCOMPARE(resizedRect({1600, 1000}, wide, 0.9, {800, 44}), QRect(824, 12, 764, 976));
+        QCOMPARE(resizedRect({1600, 1000}, wide, 0.9, {1400, 44}), QRect(1108, 12, 480, 976));
+        const SearchPanel::Placement sheet{QRect(12, 228, 776, 360), false};
+        QCOMPARE(resizedRect({800, 600}, sheet, 1), QRect(12, 48, 776, 540));
+        QCOMPARE(resizedRect({800, 600}, sheet, 0.1), QRect(12, 408, 776, 180));
+        QCOMPARE(resizedRect({800, 600}, sheet, 1, {700, 64}), QRect(12, 88, 776, 500));
+        const SearchPanel::Placement left{QRect(12, 12, 640, 976), true};
+        QCOMPARE(resizedRect({1600, 1000}, left, 0.5), QRect(12, 12, 800, 976));
         FakeSearchViews views;
         VisualSearchHost host({{"engine", "bing"}});
         const auto reset = qScopeGuard([] {
@@ -5136,6 +5152,10 @@ class UiTests : public QObject {
             visualAction(overlay, "search")->click();
             return overlay;
         };
+        // The toolbar's room is known before any selection, as for a search reopened from
+        // History.
+        QVERIFY(panelOf(openVisualSearch())->keepFree().width() > 200);
+        closeVisualSearch();
         auto *overlay = open();
         auto *panel = panelOf(overlay);
         QVERIFY(panel && panel->isVisible());
@@ -5148,6 +5168,12 @@ class UiTests : public QObject {
         auto *engine = panel->findChild<QWidget *>("searchPanelEngine");
         QVERIFY(grip->geometry().bottom() < engine->geometry().top());
         QCOMPARE(body(), QRect(12, 228, 776, 360));
+        QVERIFY(panel->keepFree);
+        const QSize keep = panel->keepFree();
+        QVERIFY(keep.width() > 200 && keep.height() > 20);
+        const int tallest = qRound(600 * largestShare({800, 600}, false, keep));
+        const int widest = qRound(1600 * largestShare({1600, 1000}, true, keep));
+        QVERIFY(tallest > 480 && widest > 740);
         const auto pull = [&grip](int dx, int dy) {
             const QPoint from = grip->rect().center();
             drag(grip, {from, from + QPoint(dx, dy)});
@@ -5157,14 +5183,15 @@ class UiTests : public QObject {
         QCOMPARE(body(), QRect(12, 108, 776, 480));
         auto *bar = overlay->findChild<QWidget *>("visualSearchBar");
         QVERIFY(bar->isVisible() && bar->geometry().top() < 108);
-        // At most 90 % and at least 30 % of the overlay's height.
+        // At most 90 % of the overlay's height with room for the toolbar, at least 30 %.
         pull(0, -300);
-        QCOMPARE(body(), QRect(12, 48, 776, 540));
+        QCOMPARE(body(), QRect(12, 588 - tallest, 776, tallest));
+        QVERIFY(bar->geometry().bottom() < 588 - tallest);
         pull(0, 600);
         QCOMPARE(body(), QRect(12, 408, 776, 180));
         // A double-click: the largest size, then the default one.
         QTest::mouseDClick(grip, Qt::LeftButton, {}, grip->rect().center());
-        QCOMPARE(body(), QRect(12, 48, 776, 540));
+        QCOMPARE(body(), QRect(12, 588 - tallest, 776, tallest));
         QTest::mouseDClick(grip, Qt::LeftButton, {}, grip->rect().center());
         QCOMPARE(body(), QRect(12, 228, 776, 360));
         // The next overlay of this session opens with the size chosen last.
@@ -5180,14 +5207,19 @@ class UiTests : public QObject {
         QCOMPARE(body(), QRect(948, 12, 640, 976));
         QCOMPARE(grip->cursor().shape(), Qt::SizeHorCursor);
         QVERIFY(grip->geometry().contains(QPoint(14, panel->height() / 2)));
-        pull(-200, 0);
-        QCOMPARE(body(), QRect(748, 12, 840, 976));
+        pull(-100, 0);
+        QCOMPARE(body(), QRect(848, 12, 740, 976));
         pull(-600, 0);
-        QCOMPARE(body(), QRect(468, 12, 1120, 976));
+        QCOMPARE(body(), QRect(1588 - widest, 12, widest, 976));
+        // Wider than half the overlay, it still leaves the part on its left to the toolbar,
+        // which fits there.
+        QCOMPARE(panel->freeArea(), QRect(0, 0, 1580 - widest, 1000));
+        QVERIFY(bar->isVisible() && bar->geometry().left() >= 0 &&
+                bar->geometry().right() < 1588 - widest);
         pull(1000, 0);
         QCOMPARE(body(), QRect(1108, 12, 480, 976));
         QTest::mouseDClick(grip, Qt::LeftButton, {}, grip->rect().center());
-        QCOMPARE(body(), QRect(468, 12, 1120, 976));
+        QCOMPARE(body(), QRect(1588 - widest, 12, widest, 976));
         QTest::mouseDClick(grip, Qt::LeftButton, {}, grip->rect().center());
         QCOMPARE(body(), QRect(948, 12, 640, 976));
         // The sheet kept its own size.

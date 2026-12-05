@@ -108,6 +108,8 @@ class Overlay final : public QWidget {
     QPointF pressPoint;
     QRectF selection, pressSelection;
     bool selected = false, userMovedBar = false, busy = false, firstSelection = true;
+    // The toolbar's size at its most compact, measured once.
+    QSize compactBar;
     OverlayBar *bar = nullptr;
     OverlayHint *status = nullptr;
     QPushButton *searchButton = nullptr, *moreButton = nullptr;
@@ -622,6 +624,12 @@ class Overlay final : public QWidget {
                     setFocus();
                 }
             };
+            // The toolbar at its most compact, also for a panel opened before any selection
+            // (a search reopened from History): a size set by hand leaves room for it.
+            bar->ensurePolished();
+            Design::fitSegments(modes, bar, 0);
+            compactBar = bar->sizeHint();
+            panel->keepFree = [this] { return compactBar; };
             panel->sizeChanged = [this] {
                 placeBar();
                 placeStatus();

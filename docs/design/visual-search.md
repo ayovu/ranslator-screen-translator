@@ -59,7 +59,8 @@ beside the selection (`SearchPanel::Panel`, `native/search_panel.cpp`).
   leaves free (`Panel::freeArea()`).
 - **Resizing.** The handle (the sheet's top edge, the side panel's inner edge, with a
   resize cursor) changes the height to 30–90 % of the overlay, or the width to
-  30–70 %; the outer edge stays. A double-click switches between the default and the
+  30–70 %, always leaving room for the toolbar at its most compact; the outer edge
+  stays. A double-click switches between the default and the
   largest size. The size is kept as a share of the overlay for the rest of the
   session (`SearchPanel::sheetShare`, `sideShare`), not in the config.
 - **Header.** An engine switcher that searches the current result again, **Back**

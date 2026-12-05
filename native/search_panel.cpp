@@ -290,19 +290,31 @@ Placement placement(QSize overlay, const QRectF &selection) {
 
 double sheetShare = 0, sideShare = 0;
 
-QRect resizedRect(QSize overlay, const Placement &at, double share) {
+double largestShare(QSize overlay, bool side, QSize keep) {
+    const int extent = side ? overlay.width() : overlay.height();
+    const int room = side ? keep.width() : keep.height();
+    const double least = side ? minSide : minSheet, most = side ? maxSide : maxSheet;
+    if (extent <= 0 || room <= 0)
+        return most;
+    // The panel's 12 px margin, the free part's 8 px gap and the toolbar's 8 px on both sides.
+    return std::clamp((extent - 36 - room) / double(extent), least, most);
+}
+
+QRect resizedRect(QSize overlay, const Placement &at, double share, QSize keep) {
     if (share <= 0 || at.rect.isEmpty())
         return at.rect;
     QRect rect = at.rect;
     if (at.side) {
-        const int width = qRound(overlay.width() * std::clamp(share, minSide, maxSide));
+        const int width =
+            qRound(overlay.width() * std::clamp(share, minSide, largestShare(overlay, true, keep)));
         if (rect.center().x() < overlay.width() / 2)
             rect.setWidth(width);
         else
             rect.setLeft(rect.right() + 1 - width);
     } else {
         rect.setTop(rect.bottom() + 1 -
-                    qRound(overlay.height() * std::clamp(share, minSheet, maxSheet)));
+                    qRound(overlay.height() *
+                           std::clamp(share, minSheet, largestShare(overlay, false, keep))));
     }
     return rect;
 }
@@ -1441,7 +1453,7 @@ Panel::Panel(QWidget *overlay) : QWidget(overlay), d(std::make_unique<Private>(t
             return;
         const QSize size = d->overlay->size();
         auto &share = d->side ? sideShare : sheetShare;
-        const double largest = d->side ? maxSide : maxSheet;
+        const double largest = largestShare(size, d->side, keepFree ? keepFree() : QSize());
         const double now = d->side ? d->body.width() / double(size.width())
                                    : d->body.height() / double(size.height());
         share = now >= largest - 0.01 ? 0 : largest;
@@ -1536,7 +1548,8 @@ void Panel::place() {
         placement(size, d->left ? QRectF(size.width() - 2, 0, 1, 1) : QRectF(1, 0, 1, 1));
     d->side = at.side;
     const QRect before = d->body;
-    d->body = resizedRect(size, at, at.side ? sideShare : sheetShare);
+    d->body =
+        resizedRect(size, at, at.side ? sideShare : sheetShare, keepFree ? keepFree() : QSize());
     setGeometry(d->body.adjusted(-shadow, -shadow, shadow, shadow));
     // The handle covers the panel's inner edge, outside the controls: the top edge of a sheet,
     // the edge of a side panel that faces the screen.
@@ -1564,7 +1577,8 @@ QRect Panel::freeArea() const {
     const QRect body = d->body;
     if (!d->side)
         return QRect(all.left(), all.top(), all.width(), std::max(0, body.top() - 8));
-    if (body.left() > all.width() / 2)
+    // A panel on the right, also one widened past the middle, leaves the part on its left.
+    if (!d->left)
         return QRect(all.left(), all.top(), std::max(0, body.left() - 8), all.height());
     return QRect(body.right() + 9, all.top(), std::max(0, all.right() - body.right() - 8),
                  all.height());
