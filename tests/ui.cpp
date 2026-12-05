@@ -101,11 +101,12 @@ static QImage syntheticPage(QSize size, bool dark, QJsonArray &words) {
           20, false, y + 18);
     return image;
 }
-// The Search area results window's web view without a web engine: it records what the window
+// The Search area results panel's web view without a web engine: it records what the panel
 // asks of it, and tests play the page's part (loads, cookies, the probe's answers).
 struct FakeSearchView final : SearchPanel::View {
     struct Registry {
         FakeSearchView *last = nullptr;
+        QList<FakeSearchView *> live;
         int created = 0, destroyed = 0;
     };
     Registry *registry;
@@ -115,16 +116,18 @@ struct FakeSearchView final : SearchPanel::View {
     QStringList scripts, socs;
     QUrl current;
     bool history = false;
-    int backs = 0, reloads = 0, historyCleared = 0;
+    int backs = 0, reloads = 0, historyCleared = 0, stops = 0;
     // The probe's findings for the current page; the fill script reports "filled".
     QJsonObject probe;
     FakeSearchView(QWidget *parent, Registry *owner) : registry(owner), page(new QWidget(parent)) {
         page->setObjectName("fakeSearchPage");
         registry->last = this;
+        registry->live << this;
         ++registry->created;
     }
     ~FakeSearchView() override {
         ++registry->destroyed;
+        registry->live.removeAll(this);
         if (registry->last == this)
             registry->last = nullptr;
         delete page;
@@ -133,10 +136,20 @@ struct FakeSearchView final : SearchPanel::View {
     void load(const QUrl &url) override {
         loads << url;
         current = url;
+        if (loadStarted)
+            loadStarted();
     }
     void post(const SearchPanel::Request &request) override {
         posts << request;
         current = request.url;
+        if (loadStarted)
+            loadStarted();
+    }
+    void stop() override { ++stops; }
+    // No page arrived: a network error.
+    void fail() {
+        if (loadFinished)
+            loadFinished(false);
     }
     void run(const QString &script, std::function<void(const QVariant &)> done) override {
         scripts << script;
@@ -158,37 +171,44 @@ struct FakeSearchView final : SearchPanel::View {
         return name == "SOCS" ? socs : QStringList();
     }
     // The page arrives at `url` and finishes loading.
-    void arrive(const QUrl &url, const QJsonObject &found = {}) {
+    // A page arrives; `status` 500 and above arrives as a server error page, as in the real view.
+    void arrive(const QUrl &url, const QJsonObject &found = {}, int status = 200) {
         current = url;
         probe = found;
         if (urlChanged)
             urlChanged(url);
+        if (status >= 500 && serverError)
+            serverError(status);
         if (loadFinished)
             loadFinished(true);
     }
 };
-// Replaces the window's web view with fakes while it lives; null `available` builds a
-// Ranslator without Qt WebEngine.
+// Replaces the panel's web view with fakes while it lives; null `available` builds a
+// Ranslator without Qt WebEngine. Stages time out after `timeout` ms.
 struct FakeSearchViews {
     FakeSearchView::Registry registry;
     std::function<SearchPanel::View *(QWidget *)> previousView;
     std::function<void()> previousClear;
+    int previousTimeout;
     int cleared = 0;
-    explicit FakeSearchViews(bool available = true)
-        : previousView(SearchPanel::createView), previousClear(SearchPanel::clearData) {
+    explicit FakeSearchViews(bool available = true, int timeout = 60000)
+        : previousView(SearchPanel::createView), previousClear(SearchPanel::clearData),
+          previousTimeout(SearchPanel::stageTimeout) {
         SearchPanel::createView = nullptr;
         if (available)
             SearchPanel::createView = [this](QWidget *parent) -> SearchPanel::View * {
                 return new FakeSearchView(parent, &registry);
             };
         SearchPanel::clearData = [this] { ++cleared; };
+        SearchPanel::stageTimeout = timeout;
     }
     ~FakeSearchViews() {
-        if (auto *window = SearchPanel::window())
-            window->close();
+        if (auto *overlay = VisualSearch::overlay())
+            overlay->close();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         SearchPanel::createView = previousView;
         SearchPanel::clearData = previousClear;
+        SearchPanel::stageTimeout = previousTimeout;
     }
     FakeSearchView *view() const { return registry.last; }
 };
@@ -213,7 +233,7 @@ class UiTests : public QObject {
         callback = record;
         Design::initialize();
         Design::configure(defaults());
-        // Every test sees a build without the results window unless it installs fake views,
+        // Every test sees a build without the results panel unless it installs fake views,
         // whether or not this build has Qt WebEngine.
         SearchPanel::createView = nullptr;
     }
@@ -3907,6 +3927,12 @@ class UiTests : public QObject {
             overlay->close();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     }
+    // The results panel inside a Search area overlay (builds with WebEngine, or fake views).
+    static SearchPanel::Panel *panelOf(QWidget *overlay) {
+        return overlay ? static_cast<SearchPanel::Panel *>(overlay->findChild<QWidget *>(
+                             "searchPanel", Qt::FindDirectChildrenOnly))
+                       : nullptr;
+    }
 
   private slots:
     void mode_overlays_close_before_a_new_screenshot() {
@@ -4253,7 +4279,8 @@ class UiTests : public QObject {
         QTRY_VERIFY(!dialog);
     }
     // "Show results in Ranslator" applies to builds with Qt WebEngine, when it is on, for each
-    // engine the window knows.
+    // engine the panel knows. Without WebEngine the overlay has no panel and Search image keeps
+    // the browser flow.
     void search_panel_is_used_with_webengine_when_the_setting_is_on() {
         const QJsonObject unset, on{{"results_in_app", true}}, off{{"results_in_app", false}};
         for (const QString engine : {"google", "bing", "yandex", "tineye"}) {
@@ -4265,14 +4292,22 @@ class UiTests : public QObject {
         }
         QVERIFY(!SearchPanel::shouldUse(true, on, "altavista"));
         QVERIFY(!SearchPanel::shouldUse(true, on, ""));
+        QVERIFY(SearchPanel::movable("bing") && SearchPanel::movable("yandex"));
+        QVERIFY(!SearchPanel::movable("google") && !SearchPanel::movable("tineye"));
         {
             FakeSearchViews built;
             QVERIFY(SearchPanel::available());
         }
         FakeSearchViews without(false);
         QVERIFY(!SearchPanel::available());
-        SearchPanel::search(flagImage(), "google");
-        QVERIFY(!SearchPanel::window());
+        VisualSearchHost host({{"engine", "bing"}});
+        auto *overlay = openVisualSearch();
+        QVERIFY(!panelOf(overlay));
+        drag(overlay, {{100, 40}, {300, 180}});
+        visualAction(overlay, "search")->click();
+        QCOMPARE(host.sent.last()["type"].toString(), "visual_search_upload");
+        QVERIFY(host.sent.last()["id"].isDouble());
+        closeVisualSearch();
     }
     void search_panel_keeps_engine_pages_and_sends_other_links_to_the_browser() {
         using SearchPanel::engineHost;
@@ -4408,246 +4443,470 @@ class UiTests : public QObject {
                      "QtWebEngine/6.14.0 Chrome/134.0.6998.208 Safari/537.36"),
                  "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
                  "Chrome/134.0.6998.208 Safari/537.36");
-        // Beside the selection: right of it, else left, else over the screen's right edge.
-        const QRect screen(0, 0, 1600, 1000);
-        QCOMPARE(SearchPanel::placement(screen, {560, 820}, QRect(100, 100, 300, 200)),
-                 QPoint(416, 100));
-        QCOMPARE(SearchPanel::placement(screen, {560, 820}, QRect(900, 300, 400, 200)),
-                 QPoint(324, 180));
-        QCOMPARE(SearchPanel::placement(screen, {560, 820}, QRect(200, 50, 1300, 200)),
-                 QPoint(1040, 50));
-        QCOMPARE(SearchPanel::placement(QRect(1600, 0, 1280, 800), {560, 820},
-                                        QRect(1700, 600, 100, 100)),
-                 QPoint(1816, 0));
+        // A side panel on wide screens, away from the selection; a bottom sheet on narrow or
+        // portrait ones.
+        using SearchPanel::placement;
+        const auto wide = placement({1600, 1000}, QRectF(100, 100, 300, 200));
+        QVERIFY(wide.side);
+        QCOMPARE(wide.rect, QRect(948, 12, 640, 976));
+        const auto left = placement({1600, 1000}, QRectF(1100, 300, 300, 200));
+        QVERIFY(left.side);
+        QCOMPARE(left.rect, QRect(12, 12, 640, 976));
+        const auto narrow = placement({800, 600}, QRectF(100, 100, 300, 200));
+        QVERIFY(!narrow.side);
+        QCOMPARE(narrow.rect, QRect(12, 228, 776, 360));
+        const auto portrait = placement({1000, 1600}, {});
+        QVERIFY(!portrait.side);
+        QCOMPARE(portrait.rect, QRect(12, 628, 976, 960));
         QCOMPARE(SearchPanel::pasteUrl("google"), QUrl("https://www.google.com/?olud"));
         QCOMPARE(SearchPanel::pasteUrl("tineye"), QUrl("https://tineye.com/"));
         QCOMPARE(SearchPanel::pasteUrl("bing"), QUrl("https://www.bing.com/images"));
         QCOMPARE(SearchPanel::pasteUrl("yandex"), QUrl("https://yandex.com/images/"));
     }
-    // Google Lens in the window: Google opens first, the user answers its consent dialog, the
-    // page posts the image itself, and the upload is sent again once after a consent page.
-    void search_panel_google_waits_for_the_users_consent_and_posts_the_image() {
+    // Search image keeps the overlay, its frozen screen and the selection: the results open in a
+    // panel inside it. Google's own page uploads; a consent dialog and a robot check are the
+    // user's. Another area becomes a second result, each keeps its page, and Esc closes the
+    // panel before the overlay.
+    void search_panel_opens_inside_the_overlay_with_results_and_esc_order() {
+        using SearchPanel::State;
         FakeSearchViews views;
-        VisualSearchHost host;
-        const QRect area(100, 100, 300, 200);
-        SearchPanel::search(flagImage(), "google", area, nullptr);
-        QPointer<QWidget> window = SearchPanel::window();
-        QVERIFY(window && window->isVisible());
-        QCOMPARE(window->windowTitle(), UiText::tr("Results from %1").arg("Google Lens"));
-        auto *view = views.view();
-        QVERIFY(view);
-        QCOMPARE(view->loads, QList<QUrl>{QUrl("https://www.google.com/")});
-        QVERIFY(view->posts.isEmpty());
-        auto *hint = window->findChild<QLabel *>("searchPanelHint");
-        QVERIFY(hint->text().contains("Google Lens"));
-        // Google asks first: the window names it and waits; it never answers for the user.
-        view->arrive(QUrl("https://www.google.com/"), {{"consent", true}});
-        QVERIFY(hint->text().contains(UiText::tr("Choose your cookie settings for %1 below. "
-                                                 "The search continues afterwards.")
-                                          .arg("Google Lens")));
-        QVERIFY(view->posts.isEmpty());
-        for (const auto &script : view->scripts)
+        VisualSearchHost host({{"engine", "google"}});
+        auto *overlay = openVisualSearch();
+        QVERIFY(overlay);
+        auto *panel = panelOf(overlay);
+        QVERIFY(panel && !panel->isVisible());
+        drag(overlay, {{100, 40}, {300, 180}});
+        auto *search = visualAction(overlay, "search");
+        QVERIFY(search->toolTip().contains("show the results beside it"));
+        search->click();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCOMPARE(VisualSearch::overlay(), overlay);
+        QVERIFY(overlay->isVisible() && panel->isVisible());
+        QVERIFY(!panel->isWindow());
+        auto *first = views.view();
+        QVERIFY(first);
+        // No window of its own: the page is part of the overlay.
+        QCOMPARE(first->widget()->window(), overlay);
+        // A bottom sheet in this narrow overlay; the toolbar stays above it.
+        QCOMPARE(panel->geometry().adjusted(14, 14, -14, -14), QRect(12, 228, 776, 360));
+        auto *bar = overlay->findChild<QWidget *>("visualSearchBar");
+        QVERIFY(bar->isVisible() && bar->geometry().bottom() < 228);
+        QCOMPARE(panel->state(), State::Loading);
+        auto *title = panel->findChild<QLabel *>("searchPanelStateTitle");
+        QVERIFY(title && title->isVisible());
+        QCOMPARE(title->text(), UiText::tr("Searching with %1…").arg("Google Lens"));
+        QCOMPARE(first->loads, QList<QUrl>{QUrl("https://www.google.com/")});
+        QVERIFY(host.sent.isEmpty()); // Google's page uploads; the app sends nothing.
+
+        // Google's cookie dialog: the panel shows the page and names it; it never answers.
+        first->arrive(QUrl("https://www.google.com/"), {{"consent", true}});
+        QCOMPARE(panel->state(), State::Consent);
+        auto *hint = panel->findChild<QLabel *>("searchPanelHint");
+        QVERIFY(hint->isVisible() && hint->text().contains("cookie settings"));
+        QVERIFY(first->widget()->isVisible());
+        QVERIFY(first->posts.isEmpty());
+        for (const auto &script : first->scripts)
             QVERIFY(!script.contains(".click("));
-        // Decided: the dialog closes without a new page; the window sees it and goes on.
-        QCOMPARE(view->historyCleared, 1); // Google's page starts this search's history.
-        view->probe = {};
-        QTRY_COMPARE(view->posts.size(), 1);
-        QCOMPARE(hint->text(), UiText::tr("Searching with %1…").arg("Google Lens"));
-        const auto posted = view->posts.first();
+        QCOMPARE(first->historyCleared, 1); // Google's page starts this search's history.
+        // Answered: the dialog closes without a new page; the panel sees it and posts.
+        first->probe = {};
+        QTRY_COMPARE(first->posts.size(), 1);
+        QCOMPARE(panel->state(), State::Loading);
+        const auto posted = first->posts.first();
         QVERIFY(posted.url.toString().startsWith("https://lens.google.com/upload?ep=ccm&s=&st="));
         QVERIFY(posted.contentType.startsWith("multipart/form-data; boundary="));
         QVERIFY(posted.body.contains("name=\"encoded_image\"; filename=\"image.png\""));
         QVERIFY(posted.body.contains("\x89PNG"));
-        view->arrive(QUrl("https://www.google.com/search?vsrid=A&udm=26&lns_mode=un"));
-        QVERIFY(!window->findChild<QWidget *>("searchPanelHintRow")->isVisible());
+        // A consent page after the upload: once answered the upload goes again, once.
+        first->arrive(QUrl("https://consent.google.com/m?continue=https://lens.google.com/upload"));
+        QCOMPARE(panel->state(), State::Consent);
+        first->arrive(QUrl("https://lens.google.com/upload?ep=ccm"));
+        QCOMPARE(first->posts.size(), 2);
+        first->arrive(QUrl("https://consent.google.com/m?continue=x"));
+        first->arrive(QUrl("https://lens.google.com/upload?ep=ccm"));
+        QCOMPARE(first->posts.size(), 2);
+        // "Unusual traffic": the page is shown for the user, with Retry and another engine.
+        first->arrive(QUrl("https://www.google.com/sorry/index?continue=x"));
+        QCOMPARE(panel->state(), State::Check);
+        QCOMPARE(hint->text(), UiText::tr("%1 asks to confirm you're not a robot. Complete the "
+                                          "check below, or try another engine.")
+                                   .arg("Google Lens"));
+        QVERIFY(panel->findChild<QPushButton *>("searchPanelHintRetry")->isVisible());
+        QVERIFY(panel->findChild<QPushButton *>("searchPanelHintOther")->isVisible());
+        first->arrive(QUrl("https://www.google.com/search?vsrid=A&udm=26&lns_mode=un"));
+        QCOMPARE(panel->state(), State::Showing);
+        QVERIFY(first->widget()->isVisible() && !hint->isVisible());
+        // Saved in History: a picture, and no results URL for Google.
+        auto saved = host.sent.last();
+        QCOMPARE(saved["type"].toString(), "history_search");
+        QCOMPARE(saved["engine"].toString(), "google");
+        QVERIFY(saved["url"].toString().isEmpty());
+        QCOMPARE(QImage(saved["path"].toString()).size(), QSize(200, 140));
 
-        // A consent page after the upload: once it is answered the upload goes again, once.
-        view->arrive(QUrl("https://consent.google.com/m?continue=https://lens.google.com/upload"));
-        QVERIFY(hint->text().contains("cookie settings"));
-        view->arrive(QUrl("https://lens.google.com/upload?ep=ccm"));
-        QCOMPARE(view->posts.size(), 2);
-        view->arrive(QUrl("https://consent.google.com/m?continue=x"));
-        view->arrive(QUrl("https://lens.google.com/upload?ep=ccm"));
-        QCOMPARE(view->posts.size(), 2);
-        // A robot check is left to the user as well.
-        view->arrive(QUrl("https://www.google.com/sorry/index?continue=x"));
-        QVERIFY(hint->text().contains(UiText::tr("%1 wants to check that you are not a robot. "
-                                                 "Complete the check below.")
-                                          .arg("Google Lens")));
+        // Another area while the panel is open is searched at once, as a second result.
+        drag(overlay, {{420, 30}, {600, 170}});
+        QCOMPARE(panel->count(), 2);
+        auto *second = views.view();
+        QVERIFY(second && second != first);
+        QCOMPARE(second->loads, QList<QUrl>{QUrl("https://www.google.com/")});
+        second->arrive(QUrl("https://www.google.com/"));
+        QCOMPARE(second->posts.size(), 1);
+        second->arrive(QUrl("https://www.google.com/search?vsrid=B&udm=26"));
+        QVERIFY(second->widget()->isVisible() && !first->widget()->isVisible());
+        QCOMPARE(host.sent.last()["type"].toString(), "history_search");
+        // The offscreen screen may have resized the overlay meanwhile; the frozen picture
+        // scales with it.
+        QCOMPARE(QImage(host.sent.last()["path"].toString()).width(), 180);
+        // Switching keeps each page: nothing loads again.
+        first->history = true;
+        auto *chip = panel->findChild<QAbstractButton *>("searchPanelResult1");
+        QVERIFY(chip && chip->isVisible());
+        chip->click();
+        QVERIFY(chip->isChecked());
+        QVERIFY(first->widget()->isVisible() && !second->widget()->isVisible());
+        QCOMPARE(first->loads.size(), 1);
+        QCOMPARE(first->posts.size(), 2);
+        QCOMPARE(views.registry.created, 2);
 
-        // Links to other sites open in the browser and the page stays.
-        host.opened.clear();
-        QVERIFY(!view->navigationRequested(QUrl("https://example.com/flag"), true));
-        QVERIFY(!view->navigationRequested(
-            QUrl("https://www.google.com/url?q=https://example.org/japan&sa=U"), true));
-        QVERIFY(!view->navigationRequested(QUrl("https://www.google.com/goto?url=CAESAg"), true));
-        QVERIFY(view->navigationRequested(QUrl("https://www.google.com/search?q=x"), true));
-        QVERIFY(view->navigationRequested(QUrl("https://www.gstatic.com/frame"), false));
-        view->newWindowRequested(QUrl("https://example.net/new"));
-        view->downloadRequested(QUrl("https://example.net/file.zip"));
-        QCOMPARE(
-            host.opened,
-            (QList<QUrl>{QUrl("https://example.com/flag"), QUrl("https://example.org/japan"),
-                         QUrl("https://www.google.com/goto?url=CAESAg"),
-                         QUrl("https://example.net/new"), QUrl("https://example.net/file.zip")}));
-
-        // Google has been visited (its SOCS cookie): the next search posts at once.
-        view->socs = {".google.com"};
-        window->findChild<QPushButton *>("searchPanelReload")->click();
-        QCOMPARE(view->reloads, 1);
-        auto *engine = window->findChild<QComboBox *>("searchPanelEngine");
-        engine->setCurrentIndex(engine->findData("tineye"));
-        engine->setCurrentIndex(engine->findData("google"));
-        QCOMPARE(view->posts.size(), 3);
-        QCOMPARE(views.registry.created, 1);
-
-        // Open in browser: Google's results cannot move, so the image goes to the clipboard
-        // for Google's own page.
-        QApplication::clipboard()->clear();
-        host.opened.clear();
-        auto *browser = window->findChild<QPushButton *>("searchPanelBrowser");
-        QVERIFY(browser->toolTip().contains("Ctrl+V"));
-        browser->click();
-        QCOMPARE(host.opened, QList<QUrl>{QUrl("https://www.google.com/?olud")});
-        QCOMPARE(QApplication::clipboard()->image().size(), QSize(300, 200));
-        QVERIFY(host.statuses.last().contains("Google Lens") &&
-                host.statuses.last().contains("Ctrl+V"));
-
-        // Alt+Left goes back, Esc closes, and closing frees the page.
-        view->history = true;
+        // Back goes back in the current result's page.
         if (QGuiApplication::platformName() == "offscreen")
-            QApplication::setActiveWindow(window);
-        QTest::keyClick(window, Qt::Key_Left, Qt::AltModifier);
-        QCOMPARE(view->backs, 1);
-        QTest::keyClick(window, Qt::Key_Escape);
+            QApplication::setActiveWindow(overlay);
+        panel->findChild<QPushButton *>("searchPanelBack")->click();
+        QCOMPARE(first->backs, 1);
+        // Esc: the panel first, also from inside the page, then the overlay.
+        QTest::keyClick(first->widget(), Qt::Key_Escape);
+        QVERIFY(!panel->isVisible());
+        QCOMPARE(VisualSearch::overlay(), overlay);
+        QVERIFY(overlay->isVisible());
+        // Search image opens it again with a new result; the earlier ones stay.
+        visualAction(overlay, "search")->click();
+        QVERIFY(panel->isVisible());
+        QCOMPARE(panel->count(), 3);
+        panel->findChild<QPushButton *>("searchPanelClose")->click();
+        QVERIFY(!panel->isVisible());
+        QTest::keyClick(overlay, Qt::Key_Escape);
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-        QVERIFY(!window && !SearchPanel::window());
-        QCOMPARE(views.registry.destroyed, 1);
+        QVERIFY(!VisualSearch::overlay());
+        QCOMPARE(views.registry.destroyed, views.registry.created);
     }
-    // TinEye: its own page uploads the image once its upload box is there; a Cloudflare check
-    // is the user's to pass.
-    void search_panel_tineye_fills_its_own_upload_box() {
-        FakeSearchViews views;
-        VisualSearchHost host;
-        SearchPanel::search(flagImage(), "tineye");
-        auto *window = SearchPanel::window();
+    // No stage loads forever: each ends in a page or a state that names the problem, with
+    // Retry and another engine.
+    void search_panel_ends_every_stage_in_a_page_or_a_named_state() {
+        using SearchPanel::State;
+        FakeSearchViews views(true, 60);
+        VisualSearchHost host({{"engine", "google"}});
+        auto *overlay = openVisualSearch();
+        auto *panel = panelOf(overlay);
+        drag(overlay, {{100, 40}, {300, 180}});
+        visualAction(overlay, "search")->click();
         auto *view = views.view();
-        QCOMPARE(view->loads, QList<QUrl>{QUrl("https://tineye.com/")});
-        view->arrive(QUrl("https://tineye.com/"), {{"check", true}});
-        auto *hint = window->findChild<QLabel *>("searchPanelHint");
-        QVERIFY(hint->text().contains("TinEye") && hint->text().contains("robot"));
-        for (const auto &script : view->scripts)
-            QVERIFY(!script.contains("DataTransfer"));
-        // Passed: the page reloads, without the upload box at first.
-        view->arrive(QUrl("https://tineye.com/"));
-        view->probe = {{"file", true}};
-        QTRY_VERIFY(view->scripts.last().contains("DataTransfer"));
-        const int filled = view->scripts.size();
-        view->arrive(QUrl("https://tineye.com/search/abc?sort=score"), {{"file", true}});
-        QCOMPARE(view->scripts.size(), filled + 1); // Only the probe; the image went once.
-        QVERIFY(!window->findChild<QWidget *>("searchPanelHintRow")->isVisible());
-        QVERIFY(host.sent.isEmpty()); // Nothing went through the Rust core.
-    }
-    // Bing and Yandex: the Rust core uploads and the window loads the results URL.
-    void search_panel_bing_and_yandex_load_the_rust_upload_results() {
-        FakeSearchViews views;
-        VisualSearchHost host;
-        SearchPanel::search(flagImage(), "bing");
-        auto *window = SearchPanel::window();
-        auto *view = views.view();
+        auto *title = panel->findChild<QLabel *>("searchPanelStateTitle");
+        auto *detail = panel->findChild<QLabel *>("searchPanelStateDetail");
+        auto *retry = panel->findChild<QPushButton *>("searchPanelRetry");
+        auto *other = panel->findChild<QPushButton *>("searchPanelOtherEngine");
+        QVERIFY(title && detail && retry && other);
+        // Google never answers: the load stops and the panel says so.
+        QTRY_COMPARE(panel->state(), State::NetworkError);
+        QCOMPARE(view->stops, 1);
+        QCOMPARE(title->text(), UiText::tr("Could not reach %1").arg("Google Lens"));
+        QCOMPARE(detail->text(),
+                 UiText::tr("%1 did not answer in time. Check the network and retry.")
+                     .arg("Google Lens"));
+        QVERIFY(retry->isVisible() && other->isVisible());
+        // Retry loads again; a network error is named at once.
+        retry->click();
+        QCOMPARE(view->loads.size(), 2);
+        QCOMPARE(panel->state(), State::Loading);
+        view->fail();
+        QCOMPARE(panel->state(), State::NetworkError);
+        QCOMPARE(detail->text(),
+                 UiText::tr("Could not load %1. Check the network connection and retry.")
+                     .arg("Google Lens"));
+        // The upload went, a page came, but no results: the engine is unavailable.
+        retry->click();
+        view->arrive(QUrl("https://www.google.com/"));
+        QCOMPARE(view->posts.size(), 1);
+        view->arrive(QUrl("https://lens.google.com/upload?ep=ccm"));
+        QTRY_COMPARE(panel->state(), State::Unavailable);
+        QCOMPARE(title->text(), UiText::tr("%1 is not available right now").arg("Google Lens"));
+        QCOMPARE(detail->text(),
+                 UiText::tr("%1 did not show results for this image.").arg("Google Lens"));
+        // A server error after the upload is named at once, without waiting for the timeout.
+        retry->click();
+        view->arrive(QUrl("https://www.google.com/"));
+        view->arrive(QUrl("https://lens.google.com/upload?ep=ccm"), {}, 502);
+        QCOMPARE(panel->state(), State::Unavailable);
+        QCOMPARE(detail->text(),
+                 UiText::tr("%1 answered with a server error (%2).").arg("Google Lens").arg(502));
+        // A robot check waits for the user as long as it takes.
+        retry->click();
+        view->arrive(QUrl("https://www.google.com/"));
+        view->arrive(QUrl("https://www.google.com/sorry/index?continue=x"));
+        QCOMPARE(panel->state(), State::Check);
+        QTest::qWait(200);
+        QCOMPARE(panel->state(), State::Check);
+        // Try another engine: Bing, uploaded by the Rust core; the toolbar follows.
+        panel->findChild<QPushButton *>("searchPanelHintOther")->click();
+        auto *menu = panel->findChild<QMenu *>("searchPanelOtherEngines");
+        QTRY_VERIFY(menu && menu->isVisible());
+        QStringList offered;
+        QAction *bing = nullptr;
+        for (auto *action : menu->actions()) {
+            offered << action->text();
+            if (action->text() == "Bing")
+                bing = action;
+        }
+        QCOMPARE(offered, (QStringList{"Bing", "Yandex", "TinEye"}));
+        bing->trigger();
+        menu->hide();
+        QCOMPARE(panel->engine(), "bing");
+        QCOMPARE(overlay->findChild<QComboBox *>("visualSearchEngineChoice")->currentData(),
+                 QVariant("bing"));
         auto upload = host.sent.last();
         QCOMPARE(upload["type"].toString(), "visual_search_upload");
         QCOMPARE(upload["engine"].toString(), "bing");
         QVERIFY(upload["id"].isString());
-        QCOMPARE(QImage(upload["path"].toString()).size(), QSize(300, 200));
-        // Replies to the overlay's numeric ids are not the window's.
-        QVERIFY(!SearchPanel::receive(
-            {{"type", "visual_search_url"}, {"id", 1}, {"url", "https://www.bing.com/x"}}));
-        const QString results =
-            "https://www.bing.com/images/search?view=detailV2&insightsToken=bcid_X";
-        QVERIFY(Modes::receive({{"type", "visual_search_url"},
-                                {"id", upload["id"]},
-                                {"engine", "bing"},
-                                {"url", results}}));
-        QCOMPARE(view->loads.last(), QUrl(results));
-        view->arrive(QUrl(results));
-        QCOMPARE(view->historyCleared, 1); // Back stays with this search's engine.
-        host.opened.clear();
-        auto *browser = window->findChild<QPushButton *>("searchPanelBrowser");
-        QCOMPARE(browser->toolTip(), UiText::tr("Open these results in your browser"));
-        browser->click();
-        QCOMPARE(host.opened, QList<QUrl>{QUrl(results)});
-
-        // An upload error offers Retry, which uploads again.
-        auto *engine = window->findChild<QComboBox *>("searchPanelEngine");
-        engine->setCurrentIndex(engine->findData("yandex"));
+        // The Rust core does not answer in time: the upload is cancelled.
+        QTRY_COMPARE(panel->state(), State::NetworkError);
+        QCOMPARE(host.sent.last()["type"].toString(), "visual_search_cancel");
+        QCOMPARE(host.sent.last()["id"], upload["id"]);
+        // The Rust core's errors keep their kind.
+        retry->click();
         upload = host.sent.last();
-        QCOMPARE(upload["engine"].toString(), "yandex");
-        view->arrive(QUrl(results)); // Bing's page, still loading: not Yandex's history yet.
-        QCOMPARE(view->historyCleared, 1);
         Modes::receive({{"type", "visual_search_error"},
                         {"id", upload["id"]},
-                        {"engine", "yandex"},
-                        {"text", "Yandex Images did not answer in time."},
-                        {"fallback_url", "https://yandex.com/images/"}});
-        auto *hint = window->findChild<QLabel *>("searchPanelHint");
-        QCOMPARE(hint->text(), "Yandex Images did not answer in time.");
-        auto *retry = window->findChild<QPushButton *>("searchPanelRetry");
-        QVERIFY(retry->isVisible());
-        // Without results, Open in browser pastes on Yandex's own page.
-        host.opened.clear();
-        browser->click();
-        QCOMPARE(host.opened, QList<QUrl>{QUrl("https://yandex.com/images/")});
-        const int sent = host.sent.size();
+                        {"kind", "unavailable"},
+                        {"text", "Bing is limiting requests right now."}});
+        QCOMPARE(panel->state(), State::Unavailable);
+        QCOMPARE(detail->text(), "Bing is limiting requests right now.");
         retry->click();
-        QCOMPARE(host.sent.size(), sent + 1);
-        QCOMPARE(host.sent.last()["type"].toString(), "visual_search_upload");
-        QVERIFY(!retry->isVisible());
-        // Closing during an upload cancels it.
-        window->close();
-        QCOMPARE(host.sent.last()["type"].toString(), "visual_search_cancel");
+        upload = host.sent.last();
+        Modes::receive({{"type", "visual_search_error"},
+                        {"id", upload["id"]},
+                        {"kind", "network"},
+                        {"text", "Bing did not answer in time."}});
+        QCOMPARE(panel->state(), State::NetworkError);
+        // A results page that stops working.
+        retry->click();
+        upload = host.sent.last();
+        const QString results = "https://www.bing.com/images/search?view=detailV2&insightsToken=X";
+        Modes::receive({{"type", "visual_search_url"},
+                        {"id", upload["id"]},
+                        {"engine", "bing"},
+                        {"url", results}});
+        QCOMPARE(view->loads.last(), QUrl(results));
+        // Results that are mostly there show before every picture has loaded.
+        view->loadProgress(30);
+        QCOMPARE(panel->state(), State::Loading);
+        view->loadProgress(70);
+        QCOMPARE(panel->state(), State::Showing);
+        view->arrive(QUrl(results));
+        QCOMPARE(panel->state(), State::Showing);
+        view->crashed();
+        QCOMPARE(panel->state(), State::Unavailable);
+        QCOMPARE(detail->text(), UiText::tr("The page stopped working."));
+        // TinEye without its upload box.
+        auto *engine = panel->findChild<QComboBox *>("searchPanelEngine");
+        engine->setCurrentIndex(engine->findData("tineye"));
+        QCOMPARE(view->loads.last(), QUrl("https://tineye.com/"));
+        view->arrive(QUrl("https://tineye.com/"));
+        QTRY_COMPARE(panel->state(), State::Unavailable);
+        QCOMPARE(detail->text(), UiText::tr("%1 did not show its upload box.").arg("TinEye"));
+        closeVisualSearch();
     }
-    // Search image on the overlay opens the window instead of the browser, with the setting on.
-    void search_panel_opens_from_the_search_area_overlay() {
+    // Bing and Yandex: the Rust core uploads and the panel loads the results URL. At most four
+    // pages stay loaded; an older result loads its URL again. Links leave for the browser and
+    // the overlay closes.
+    void search_panel_keeps_four_pages_and_sends_links_to_the_browser() {
+        using SearchPanel::State;
         FakeSearchViews views;
-        QList<QPair<QString, QJsonValue>> remembered;
+        VisualSearchHost host({{"engine", "bing"}});
+        auto *overlay = openVisualSearch();
+        auto *panel = panelOf(overlay);
+        const auto results = [](int n) {
+            return QString("https://www.bing.com/images/search?view=detailV2&insightsToken=b%1")
+                .arg(n);
+        };
+        const auto reply = [&host](const QString &url) {
+            const auto upload = host.sent.last();
+            QCOMPARE(upload["type"].toString(), "visual_search_upload");
+            QVERIFY(Modes::receive({{"type", "visual_search_url"},
+                                    {"id", upload["id"]},
+                                    {"engine", upload["engine"]},
+                                    {"url", url}}));
+        };
+        drag(overlay, {{100, 40}, {300, 180}});
+        visualAction(overlay, "search")->click();
+        auto upload = host.sent.last();
+        QCOMPARE(upload["engine"].toString(), "bing");
+        QCOMPARE(QImage(upload["path"].toString()).size(), QSize(200, 140));
+        // Replies to the overlay's numeric ids are not the panel's.
+        Modes::receive({{"type", "visual_search_url"}, {"id", 1}, {"url", results(9)}});
+        QVERIFY(!views.view());
+        reply(results(1));
+        auto *first = views.view();
+        QCOMPARE(first->loads, QList<QUrl>{QUrl(results(1))});
+        first->arrive(QUrl(results(1)));
+        QCOMPARE(panel->state(), State::Showing);
+        QCOMPARE(first->historyCleared, 1); // Back stays with this search.
+        auto saved = host.sent.last();
+        QCOMPARE(saved["type"].toString(), "history_search");
+        QCOMPARE(saved["url"].toString(), results(1));
+
+        // Four more areas, four more results.
+        const QList<QRect> areas{
+            {420, 30, 150, 120}, {20, 20, 60, 60}, {620, 20, 150, 150}, {300, 60, 80, 80}};
+        int number = 1;
+        for (const auto &area : areas) {
+            drag(overlay, {area.topLeft(), area.bottomRight()});
+            reply(results(++number));
+            views.view()->arrive(QUrl(results(number)));
+        }
+        QCOMPARE(panel->count(), 5);
+        QCOMPARE(views.registry.created, 5);
+        QCOMPARE(views.registry.live.size(), SearchPanel::livePages);
+        // The first result gave its page up: choosing it loads its URL, without an upload or a
+        // second History entry.
+        const int sent = host.sent.size();
+        panel->findChild<QAbstractButton *>("searchPanelResult1")->click();
+        QCOMPARE(views.registry.created, 6);
+        QCOMPARE(views.view()->loads, QList<QUrl>{QUrl(results(1))});
+        views.view()->arrive(QUrl(results(1)));
+        QCOMPARE(panel->state(), State::Showing);
+        QCOMPARE(host.sent.size(), sent);
+        QCOMPARE(views.registry.live.size(), SearchPanel::livePages);
+        // The newest kept its page.
+        panel->findChild<QAbstractButton *>("searchPanelResult5")->click();
+        QCOMPARE(views.registry.created, 6);
+        QCOMPARE(panel->state(), State::Showing);
+
+        // Another engine searches the current image again; the toolbar follows.
+        auto *engine = panel->findChild<QComboBox *>("searchPanelEngine");
+        engine->setCurrentIndex(engine->findData("yandex"));
+        QCOMPARE(host.sent.last()["engine"].toString(), "yandex");
+        QCOMPARE(overlay->findChild<QComboBox *>("visualSearchEngineChoice")->currentData(),
+                 QVariant("yandex"));
+        const QString yandex = "https://yandex.com/images/search?rpt=imageview&cbir_id=1";
+        reply(yandex);
+        // The result keeps its page; Yandex loads in it.
+        FakeSearchView *page = nullptr;
+        for (auto *live : views.registry.live)
+            if (!live->loads.isEmpty() && live->loads.last() == QUrl(yandex))
+                page = live;
+        QVERIFY(page);
+        page->arrive(QUrl(yandex));
+        QCOMPARE(panel->state(), State::Showing);
+        QCOMPARE(host.sent.last()["engine"].toString(), "yandex");
+        QCOMPARE(host.sent.last()["url"].toString(), yandex);
+
+        // Engine pages stay; other sites open in the browser, and the overlay closes.
+        host.opened.clear();
+        QVERIFY(page->navigationRequested(QUrl("https://yandex.com/images/search?text=x"), true));
+        QVERIFY(!page->navigationRequested(QUrl("https://example.com/flag"), true));
+        QCOMPARE(host.opened, QList<QUrl>{QUrl("https://example.com/flag")});
+        QTRY_VERIFY(!VisualSearch::overlay());
+        QCOMPARE(views.registry.live.size(), 0);
+
+        // Open in browser: Bing's results move to the browser as they are.
+        overlay = openVisualSearch();
+        panel = panelOf(overlay);
+        drag(overlay, {{100, 40}, {300, 180}});
+        visualAction(overlay, "search")->click();
+        reply(results(7));
+        views.view()->arrive(QUrl(results(7)));
+        host.opened.clear();
+        auto *browser = panel->findChild<QPushButton *>("searchPanelBrowser");
+        QCOMPARE(browser->toolTip(), UiText::tr("Open these results in your browser"));
+        browser->click();
+        QCOMPARE(host.opened, QList<QUrl>{QUrl(results(7))});
+        QTRY_VERIFY(!VisualSearch::overlay());
+
+        // Google's results cannot move: the image is copied for Google's own page.
+        auto *google = openVisualSearch();
+        panel = panelOf(google);
+        drag(google, {{100, 40}, {300, 180}});
+        auto *choice = google->findChild<QComboBox *>("visualSearchEngineChoice");
+        choice->setCurrentIndex(choice->findData("google"));
+        visualAction(google, "search")->click();
+        QApplication::clipboard()->clear();
+        host.opened.clear();
+        browser = panel->findChild<QPushButton *>("searchPanelBrowser");
+        QVERIFY(browser->toolTip().contains("Ctrl+V"));
+        browser->click();
+        QCOMPARE(host.opened, QList<QUrl>{QUrl("https://www.google.com/?olud")});
+        QCOMPARE(QApplication::clipboard()->image().size(), QSize(200, 140));
+        QVERIFY(host.statuses.last().contains("Google Lens") &&
+                host.statuses.last().contains("Ctrl+V"));
+        QTRY_VERIFY(!VisualSearch::overlay());
+    }
+    // Searches are saved only while "Keep translation history" is on; a saved one reopens in
+    // the panel (its results URL for Bing and Yandex, otherwise a new search), or in the
+    // browser without WebEngine.
+    void search_panel_saves_searches_with_history_on_and_reopens_them() {
+        using SearchPanel::State;
+        QTemporaryDir directory;
+        const QString picture = directory.filePath("s1.png");
+        QVERIFY(flagImage().save(picture));
+        const QString bing = "https://www.bing.com/images/search?view=detailV2&insightsToken=S";
         {
-            VisualSearchHost host({{"engine", "google"}, {"results_size", QJsonArray{640, 700}}});
+            FakeSearchViews views;
+            VisualSearchHost host({{"engine", "bing"}});
             auto current = Modes::host();
-            current.rememberOption = [&remembered](QString, QString key, QJsonValue value) {
-                remembered.append({key, value});
+            current.config = [] {
+                return QJsonObject{
+                    {"modes", QJsonObject{{"visual_search", QJsonObject{{"engine", "bing"}}}}},
+                    {"history", QJsonObject{{"enabled", false}}}};
             };
+            QStringList captures;
+            current.capture = [&captures](QString purpose) { captures << purpose; };
             Modes::setHost(current);
             auto *overlay = openVisualSearch();
-            drag(overlay, {{100, 100}, {300, 250}});
-            auto *search = visualAction(overlay, "search");
-            QVERIFY(search->toolTip().contains("show the results in Ranslator"));
-            search->click();
-            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            auto *panel = panelOf(overlay);
+            drag(overlay, {{100, 40}, {300, 180}});
+            visualAction(overlay, "search")->click();
+            const auto upload = host.sent.last();
+            Modes::receive({{"type", "visual_search_url"},
+                            {"id", upload["id"]},
+                            {"engine", "bing"},
+                            {"url", bing + "1"}});
+            views.view()->arrive(QUrl(bing + "1"));
+            QCOMPARE(panel->state(), State::Showing);
+            for (const auto &message : host.sent)
+                QVERIFY(message["type"].toString() != "history_search");
+            QVERIFY(QDir(directory.path()).entryList({"visual-search-history-*"}).isEmpty());
+            // A saved Bing search loads its results; nothing is uploaded.
+            const int sent = host.sent.size();
+            VisualSearch::reopen({{"engine", "bing"}, {"url", bing}, {"image", picture}});
+            QCOMPARE(panel->count(), 2);
+            QCOMPARE(views.view()->loads, QList<QUrl>{QUrl(bing)});
+            QCOMPARE(host.sent.size(), sent);
+            closeVisualSearch();
+            // Without an overlay the screen is captured first, then the search opens over it.
+            VisualSearch::reopen({{"engine", "google"}, {"image", picture}});
+            QCOMPARE(captures, QStringList{"visual_search"});
             QVERIFY(!VisualSearch::overlay());
-            QVERIFY(host.sent.isEmpty()); // Google's page uploads; the app sends nothing.
-            auto *window = SearchPanel::window();
-            QVERIFY(window && window->isVisible());
-            // The remembered size, within the screen.
-            const auto room = window->screen()->availableGeometry().size() - QSize(32, 32);
-            QCOMPARE(window->size(), QSize(640, 700).boundedTo(room).expandedTo({320, 320}));
-            QCOMPARE(views.view()->loads.size(), 1);
-            window->resize(600, 760);
-            window->close();
-            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            VisualSearch::captured(visualSearchScreen({800, 600}), nullptr);
+            overlay = VisualSearch::overlay();
+            panel = panelOf(overlay);
+            QVERIFY(panel && panel->isVisible());
+            QCOMPARE(panel->engine(), "google");
+            QCOMPARE(views.view()->loads, QList<QUrl>{QUrl("https://www.google.com/")});
+            closeVisualSearch();
         }
-        QCOMPARE(remembered.size(), 1);
-        QCOMPARE(remembered.first().first, "results_size");
-        QCOMPARE(remembered.first().second, QJsonValue(QJsonArray{600, 760}));
-        // Off: the browser flow, as in builds without WebEngine.
-        VisualSearchHost host({{"engine", "google"}, {"results_in_app", false}});
-        auto *overlay = openVisualSearch();
-        drag(overlay, {{100, 100}, {300, 250}});
-        QVERIFY(visualAction(overlay, "search")->toolTip().contains("Ctrl+V"));
-        visualAction(overlay, "search")->click();
-        QCOMPARE(host.sent.last()["type"].toString(), "visual_search_upload");
-        QVERIFY(!SearchPanel::window());
-        closeVisualSearch();
+        FakeSearchViews without(false);
+        VisualSearchHost host;
+        const QString yandex = "https://yandex.com/images/search?rpt=imageview&cbir_id=2";
+        VisualSearch::reopen({{"engine", "yandex"}, {"url", yandex}, {"image", picture}});
+        QCOMPARE(host.opened, QList<QUrl>{QUrl(yandex)});
+        QVERIFY(!VisualSearch::overlay());
+        QApplication::clipboard()->clear();
+        VisualSearch::reopen({{"engine", "tineye"}, {"image", picture}});
+        QCOMPARE(host.opened.last(), QUrl("https://tineye.com/"));
+        QCOMPARE(QApplication::clipboard()->image().size(), QSize(300, 200));
+        // A results link that is not the engine's own is never opened.
+        VisualSearch::reopen(
+            {{"engine", "bing"}, {"url", "https://evil.example/"}, {"image", picture}});
+        QCOMPARE(host.opened.last(), QUrl("https://www.bing.com/images"));
     }
     void search_panel_setting_shows_only_with_webengine() {
         for (const bool built : {true, false}) {
@@ -4690,7 +4949,7 @@ class UiTests : public QObject {
             QVERIFY(!inApp->isChecked());
             QVERIFY(privacy->text().contains("Ctrl+V"));
             inApp->setChecked(true);
-            QVERIFY(privacy->text().contains("shows the results in a Ranslator window"));
+            QVERIFY(privacy->text().contains("shows the results in a panel beside it"));
             QVERIFY(privacy->text().contains("TinEye"));
             for (const auto &collect : collectors)
                 collect(candidate);
@@ -6368,6 +6627,89 @@ class UiTests : public QObject {
         QVERIFY(panel->isVisible());
         QTest::keyClick(QApplication::focusWidget(), Qt::Key_H, Qt::ControlModifier);
         QVERIFY(!panel->isVisible());
+    }
+    // The Searches filter lists image searches with their pictures; one can be deleted or
+    // reopened (here without WebEngine, so in the browser).
+    void history_panel_lists_image_searches_with_their_pictures() {
+        auto config = defaults();
+        Window window(config, true);
+        window.resize(564, 720);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        History::toggle(&window);
+        auto *panel = History::panel(&window);
+        QVERIFY(panel && panel->isVisible());
+        auto *filter = panel->findChild<QPushButton *>("historySearchesOnly");
+        QVERIFY(filter && filter->isCheckable() && filter->isVisible());
+        QCOMPARE(filter->text(), QString("Searches"));
+        filter->click();
+        QCOMPARE(sent["type"].toString(), "history_list");
+        QCOMPARE(sent["kind"].toString(), "searches");
+        // A late answer for translations is not shown as searches.
+        historyReply(historyItems());
+        auto *list = panel->findChild<QListView *>("historyList");
+        QCOMPARE(list->model()->rowCount(), 0);
+        auto *emptyTitle = panel->findChild<QLabel *>("historyEmptyTitle");
+        QTemporaryDir directory;
+        const QString picture = directory.filePath("s1.png");
+        QVERIFY(flagImage().save(picture));
+        const QString bing = "https://www.bing.com/images/search?view=detailV2&insightsToken=S";
+        const auto now = QDateTime::currentMSecsSinceEpoch();
+        const QJsonArray searches{QJsonObject{{"id", "s1"},
+                                              {"time", double(now - 60 * 1000)},
+                                              {"engine", "bing"},
+                                              {"url", bing},
+                                              {"image", picture}},
+                                  QJsonObject{{"id", "s2"},
+                                              {"time", double(now - 7200 * 1000)},
+                                              {"engine", "google"},
+                                              {"image", picture}}};
+        const auto reply = [](const QJsonArray &items) {
+            History::receive({{"type", "history_items"},
+                              {"kind", "searches"},
+                              {"items", items},
+                              {"query", ""},
+                              {"pinned", false},
+                              {"total", items.size()},
+                              {"enabled", true}});
+        };
+        reply({});
+        QVERIFY(emptyTitle->isVisible());
+        QCOMPARE(emptyTitle->text(), QString("No image searches yet"));
+        reply(searches);
+        QCOMPARE(list->model()->rowCount(), 2);
+        const auto row = [list](int index) {
+            return list->model()->index(index, 0).data(Qt::DisplayRole).toString();
+        };
+        QVERIFY(row(0).contains("Bing") && row(0).contains("Opens the saved results"));
+        QVERIFY(row(1).contains("Google Lens") && row(1).contains("Searches the picture again"));
+        // Only Delete is offered.
+        QTest::mouseMove(list->viewport(), historyAction(list, 1, 0));
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, historyAction(list, 1, 0));
+        QCOMPARE(sent["type"].toString(), "history_delete");
+        QCOMPARE(sent["id"].toString(), "s2");
+        QCOMPARE(sent["kind"].toString(), "searches");
+        QCOMPARE(list->model()->rowCount(), 1);
+        // Starred and Searches are one filter at a time.
+        auto *starred = panel->findChild<QPushButton *>("historyStarredOnly");
+        starred->click();
+        QVERIFY(!filter->isChecked());
+        QVERIFY(!sent.contains("kind"));
+        filter->click();
+        QVERIFY(!starred->isChecked());
+        reply(searches);
+        // Choosing one reopens it: without WebEngine, its results open in the browser.
+        QList<QUrl> opened;
+        const auto previous = VisualSearch::openUrl;
+        VisualSearch::openUrl = [&opened](const QUrl &url) {
+            opened << url;
+            return true;
+        };
+        const QRect first = list->visualRect(list->model()->index(0, 0));
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, first.center() + QPoint(-60, 10));
+        VisualSearch::openUrl = previous;
+        QVERIFY(!panel->isVisible());
+        QCOMPARE(opened, QList<QUrl>{QUrl(bing)});
     }
     void history_settings_switch_and_clear_button() {
         QWidget page;

@@ -2,6 +2,7 @@
 #include "design.hpp"
 #include "i18n.hpp"
 #include "modes.hpp"
+#include "search_panel.hpp"
 
 #include <QtWidgets>
 
@@ -35,14 +36,28 @@ QString routeLabel(const QJsonObject &entry) {
     return source.toUpper() + QStringLiteral(" → ") + entry["target"].toString().toUpper();
 }
 QColor starColor() { return Design::theme().dark ? QColor("#ffcc4d") : QColor("#e0a100"); }
+// An image search from Search area (the Searches filter), not a translation.
+bool isSearch(const QJsonObject &entry) { return entry.contains("engine"); }
+// What choosing a saved search does: Bing and Yandex keep a results link; Google Lens and
+// TinEye results stay with the session that searched, so the picture is searched again.
+QString searchDetail(const QJsonObject &entry) {
+    return entry["url"].toString().isEmpty() ? UiText::tr("Searches the picture again")
+                                             : UiText::tr("Opens the saved results");
+}
 
 // Hover actions sit in the top-right corner of a row, where the time is shown otherwise.
 QRect actionRect(const QRect &row, Action action) {
     const int size = 28, slot = action == Action::Delete ? 0 : action == Action::Star ? 1 : 2;
     return {row.right() - 14 - (slot + 1) * size - slot * 2, row.top() + 7, size, size};
 }
-Action actionAt(const QRect &row, const QPoint &point) {
-    for (auto action : {Action::Copy, Action::Star, Action::Delete})
+// A saved search can only be deleted.
+QList<Action> actionsFor(const QJsonObject &entry) {
+    if (isSearch(entry))
+        return {Action::Delete};
+    return {Action::Copy, Action::Star, Action::Delete};
+}
+Action actionAt(const QRect &row, const QPoint &point, const QJsonObject &entry) {
+    for (auto action : actionsFor(entry))
         if (actionRect(row, action).contains(point))
             return action;
     return Action::None;
@@ -83,7 +98,8 @@ class HistoryView : public QListView {
     }
     void mouseMoveEvent(QMouseEvent *event) override {
         const auto index = indexAt(event->position().toPoint());
-        setHover(index, index.isValid() ? actionAt(visualRect(index), event->position().toPoint())
+        setHover(index, index.isValid() ? actionAt(visualRect(index), event->position().toPoint(),
+                                                   index.data(EntryRole).toJsonObject())
                                         : Action::None);
         QListView::mouseMoveEvent(event);
     }
@@ -96,7 +112,8 @@ class HistoryView : public QListView {
         const auto index = indexAt(event->position().toPoint());
         if (event->button() != Qt::LeftButton || !index.isValid())
             return;
-        const auto action = actionAt(visualRect(index), event->position().toPoint());
+        const auto action = actionAt(visualRect(index), event->position().toPoint(),
+                                     index.data(EntryRole).toJsonObject());
         if (action != Action::None) {
             if (act)
                 act(index, action);
@@ -122,7 +139,8 @@ class HistoryView : public QListView {
             const auto index = indexAt(help->pos());
             const auto entry = index.data(EntryRole).toJsonObject();
             QString tip;
-            switch (index.isValid() ? actionAt(visualRect(index), help->pos()) : Action::None) {
+            switch (index.isValid() ? actionAt(visualRect(index), help->pos(), entry)
+                                    : Action::None) {
             case Action::Copy:
                 tip = UiText::tr("Copy translation");
                 break;
@@ -134,6 +152,8 @@ class HistoryView : public QListView {
                 tip = UiText::tr("Delete from history");
                 break;
             case Action::None:
+                if (index.isValid() && isSearch(entry))
+                    tip = searchDetail(entry);
                 break;
             }
             if (tip.isEmpty())
@@ -146,9 +166,84 @@ class HistoryView : public QListView {
     }
 };
 
-// Route and origin, then the original and its translation, each on one line.
+// Route and origin, then the original and its translation, each on one line. A saved search
+// shows its picture, the engine and what choosing it does.
 class EntryDelegate : public QStyledItemDelegate {
     HistoryView *view;
+    mutable QHash<QString, QPixmap> thumbnails;
+
+    QPixmap thumbnail(const QString &path, int size, qreal ratio) const {
+        const QString key = path + '@' + QString::number(ratio);
+        if (auto found = thumbnails.find(key); found != thumbnails.end())
+            return *found;
+        QPixmap tile(QSize(size, size) * ratio);
+        tile.setDevicePixelRatio(ratio);
+        tile.fill(Qt::transparent);
+        const QImage image(path);
+        if (!image.isNull()) {
+            QPainter p(&tile);
+            p.setRenderHint(QPainter::Antialiasing);
+            p.setRenderHint(QPainter::SmoothPixmapTransform);
+            QPainterPath clip;
+            clip.addRoundedRect(QRectF(0, 0, size, size), 10, 10);
+            p.setClipPath(clip);
+            const auto fitted =
+                image.scaled(QSize(size, size) * ratio, Qt::KeepAspectRatioByExpanding,
+                             Qt::SmoothTransformation);
+            p.drawImage(QRectF(0, 0, size, size), fitted,
+                        QRectF((fitted.width() - size * ratio) / 2,
+                               (fitted.height() - size * ratio) / 2, size * ratio, size * ratio));
+        }
+        if (thumbnails.size() > 300)
+            thumbnails.clear();
+        thumbnails.insert(key, tile);
+        return tile;
+    }
+    void paintSearch(QPainter *p, const QStyleOptionViewItem &option, const QJsonObject &entry,
+                     const QRect &row, bool hovered) const {
+        const auto &t = Design::theme();
+        const int size = rowHeight - 22;
+        const QRect picture(row.left() + 12, row.top() + (row.height() - size) / 2, size, size);
+        p->drawPixmap(picture.topLeft(),
+                      thumbnail(entry["image"].toString(), size, p->device()->devicePixelRatioF()));
+        p->setBrush(Qt::NoBrush);
+        p->setPen(QPen(t.dark ? QColor(255, 255, 255, 36) : QColor(0, 0, 0, 30), 1));
+        p->drawRoundedRect(QRectF(picture).adjusted(.5, .5, -.5, -.5), 10, 10);
+        const QRect inner = row.adjusted(picture.width() + 26, 0, -14, 0);
+        QFont font = option.font;
+        QFont name = font;
+        name.setPixelSize(13);
+        name.setWeight(QFont::Medium);
+        p->setFont(name);
+        p->setPen(t.ink());
+        p->drawText(QRect(inner.left(), row.top() + 18, inner.width() - 100, 20),
+                    Qt::AlignLeft | Qt::AlignVCenter,
+                    SearchPanel::engineName(entry["engine"].toString()));
+        QFont small = font;
+        small.setPixelSize(12);
+        p->setFont(small);
+        p->setPen(t.secondary());
+        p->drawText(QRect(inner.left(), row.top() + 42, inner.width(), 19),
+                    Qt::AlignLeft | Qt::AlignVCenter, searchDetail(entry));
+        if (hovered) {
+            const QRectF box = actionRect(row, Action::Delete);
+            if (view->hoverAction == Action::Delete) {
+                p->setPen(Qt::NoPen);
+                p->setBrush(t.dark ? QColor(255, 255, 255, 30) : QColor(0, 0, 0, 16));
+                p->drawEllipse(box);
+            }
+            Design::drawGlyph(*p, "trash", box.adjusted(6, 6, -6, -6),
+                              view->hoverAction == Action::Delete ? t.ink() : t.secondary());
+        } else {
+            QFont time = font;
+            time.setPixelSize(11);
+            p->setFont(time);
+            p->drawText(QRect(inner.right() - 160, row.top() + 19, 160, 19),
+                        Qt::AlignRight | Qt::AlignVCenter,
+                        History::relativeTime(qint64(entry["time"].toDouble()),
+                                              QDateTime::currentMSecsSinceEpoch()));
+        }
+    }
 
   public:
     explicit EntryDelegate(HistoryView *owner) : QStyledItemDelegate(owner), view(owner) {}
@@ -170,6 +265,11 @@ class EntryDelegate : public QStyledItemDelegate {
             p->setPen(Qt::NoPen);
             p->setBrush(fill);
             p->drawRoundedRect(QRectF(row), 12, 12);
+        }
+        if (isSearch(entry)) {
+            paintSearch(p, option, entry, row, hovered);
+            p->restore();
+            return;
         }
         const QRect inner = row.adjusted(14, 0, -14, 0);
         QFont font = option.font;
@@ -277,14 +377,14 @@ class HistoryPanel : public QFrame {
     QPointer<QWidget> returnFocus;
     QLabel *summary, *notice, *emptyTitle, *emptyDetail;
     QLineEdit *search;
-    GlassButton *starredOnly, *clearAll, *closeButton;
+    GlassButton *starredOnly, *searchesOnly, *clearAll, *closeButton;
     DestructiveButton *confirmClear;
     QWidget *confirm, *emptyState;
     HistoryView *view;
     QStandardItemModel model;
     QTimer debounce, flashTimer;
     QString requestedQuery;
-    bool requestedPinned = false;
+    bool requestedPinned = false, requestedSearches = false;
     int total = 0;
     QString summaryText;
 
@@ -311,7 +411,8 @@ class HistoryPanel : public QFrame {
         setGeometry(area.adjusted(-shadowMargin, -shadowMargin, shadowMargin, shadowMargin + 4));
     }
     void updateSummary() {
-        summaryText = UiText::tr("%n saved", nullptr, total);
+        summaryText = requestedSearches ? UiText::tr("%n searches", nullptr, total)
+                                        : UiText::tr("%n saved", nullptr, total);
         if (!flashTimer.isActive())
             summary->setText(total ? summaryText : QString());
         clearAll->setEnabled(total > 0);
@@ -327,7 +428,16 @@ class HistoryPanel : public QFrame {
         notice->setVisible(!enabled);
         if (!empty)
             return;
-        if (!enabled && total == 0) {
+        if (requestedSearches && !requestedQuery.trimmed().isEmpty()) {
+            emptyTitle->setText(UiText::tr("No matches"));
+            emptyDetail->setText(
+                UiText::tr("No saved search used “%1”.").arg(requestedQuery.trimmed()));
+        } else if (requestedSearches) {
+            emptyTitle->setText(enabled ? UiText::tr("No image searches yet")
+                                        : UiText::tr("History is off"));
+            emptyDetail->setText(UiText::tr("Searches from Search area appear here with their "
+                                            "picture, so you can open them again."));
+        } else if (!enabled && total == 0) {
             emptyTitle->setText(UiText::tr("History is off"));
             emptyDetail->setText(UiText::tr("Turn on “Keep translation history” in Settings → "
                                             "Modes to find your translations here later."));
@@ -374,7 +484,10 @@ class HistoryPanel : public QFrame {
             total = std::max(0, total - 1);
             updateSummary();
             updateEmptyState(notice->isHidden());
-            send({{"type", "history_delete"}, {"id", id}});
+            if (isSearch(entry))
+                send({{"type", "history_delete"}, {"id", id}, {"kind", "searches"}});
+            else
+                send({{"type", "history_delete"}, {"id", id}});
             break;
         case Action::None:
             break;
@@ -383,6 +496,10 @@ class HistoryPanel : public QFrame {
     void open(const QModelIndex &index) {
         const auto entry = index.data(EntryRole).toJsonObject();
         dismiss();
+        if (isSearch(entry)) {
+            VisualSearch::reopen(entry);
+            return;
+        }
         if (Modes::host().showTranslation)
             Modes::host().showTranslation(entry);
     }
@@ -485,6 +602,16 @@ class HistoryPanel : public QFrame {
         starredOnly->setCheckable(true);
         starredOnly->setFixedHeight(30);
         header->addWidget(starredOnly);
+        // Image searches from Search area, with their pictures.
+        searchesOnly = new GlassButton(UiText::tr("Searches"));
+        searchesOnly->setProperty("glyph", "search-area");
+        searchesOnly->setProperty("toggle", true);
+        searchesOnly->setObjectName("historySearchesOnly");
+        searchesOnly->setAccessibleName(UiText::tr("Show image searches"));
+        searchesOnly->setToolTip(UiText::tr("Show image searches"));
+        searchesOnly->setCheckable(true);
+        searchesOnly->setFixedHeight(30);
+        header->addWidget(searchesOnly);
         clearAll = new GlassButton(UiText::tr("Clear all"));
         clearAll->setObjectName("historyClearAll");
         clearAll->setProperty("quiet", true);
@@ -575,6 +702,21 @@ class HistoryPanel : public QFrame {
         connect(starredOnly, &QPushButton::toggled, this, [this](bool on) {
             starredOnly->setProperty("glyph", on ? "starred" : "star");
             starredOnly->update();
+            // One filter at a time: searches have no stars.
+            if (on && searchesOnly->isChecked()) {
+                const QSignalBlocker block(searchesOnly);
+                searchesOnly->setChecked(false);
+            }
+            request();
+        });
+        connect(searchesOnly, &QPushButton::toggled, this, [this](bool on) {
+            if (on && starredOnly->isChecked()) {
+                const QSignalBlocker block(starredOnly);
+                starredOnly->setChecked(false);
+                starredOnly->setProperty("glyph", "star");
+            }
+            view->setAccessibleName(on ? UiText::tr("Saved image searches")
+                                       : UiText::tr("Saved translations"));
             request();
         });
         connect(clearAll, &QPushButton::clicked, this, [this] { setConfirming(true); });
@@ -588,10 +730,11 @@ class HistoryPanel : public QFrame {
             send({{"type", "history_clear"}});
         });
         connect(closeButton, &QPushButton::clicked, this, [this] { dismiss(); });
-        for (QObject *child : {static_cast<QObject *>(search), static_cast<QObject *>(view),
-                               static_cast<QObject *>(clearAll), static_cast<QObject *>(cancel),
-                               static_cast<QObject *>(clear), static_cast<QObject *>(starredOnly),
-                               static_cast<QObject *>(closeButton)})
+        for (QObject *child :
+             {static_cast<QObject *>(search), static_cast<QObject *>(view),
+              static_cast<QObject *>(clearAll), static_cast<QObject *>(cancel),
+              static_cast<QObject *>(clear), static_cast<QObject *>(starredOnly),
+              static_cast<QObject *>(searchesOnly), static_cast<QObject *>(closeButton)})
             child->installEventFilter(this);
         window->installEventFilter(this);
         panels().append(this);
@@ -602,10 +745,14 @@ class HistoryPanel : public QFrame {
         debounce.stop();
         requestedQuery = search->text();
         requestedPinned = starredOnly->isChecked();
-        send({{"type", "history_list"},
-              {"query", requestedQuery},
-              {"limit", listLimit},
-              {"pinned", requestedPinned}});
+        requestedSearches = searchesOnly->isChecked();
+        QJsonObject message{{"type", "history_list"},
+                            {"query", requestedQuery},
+                            {"limit", listLimit},
+                            {"pinned", requestedPinned}};
+        if (requestedSearches)
+            message["kind"] = "searches";
+        send(message);
     }
     void present() {
         returnFocus = QApplication::focusWidget();
@@ -639,7 +786,8 @@ class HistoryPanel : public QFrame {
         } else if (type == "history_items") {
             // Typing faster than the reply: only the answer to the latest query is shown.
             if (message["query"].toString() != requestedQuery ||
-                message["pinned"].toBool() != requestedPinned)
+                message["pinned"].toBool() != requestedPinned ||
+                (message["kind"].toString() == "searches") != requestedSearches)
                 return;
             const QJsonValue current =
                 view->currentIndex().data(EntryRole).toJsonObject().value("id");
@@ -650,10 +798,19 @@ class HistoryPanel : public QFrame {
                 auto *item = new QStandardItem;
                 item->setData(QVariant(entry), EntryRole);
                 // What a screen reader announces for the row.
-                item->setData(UiText::tr("%1: %2 — %3")
-                                  .arg(routeLabel(entry), entry["source_text"].toString(),
-                                       entry["text"].toString()),
-                              Qt::DisplayRole);
+                if (isSearch(entry))
+                    item->setData(
+                        UiText::tr("%1 image search, %2. %3")
+                            .arg(SearchPanel::engineName(entry["engine"].toString()),
+                                 History::relativeTime(qint64(entry["time"].toDouble()),
+                                                       QDateTime::currentMSecsSinceEpoch()),
+                                 searchDetail(entry)),
+                        Qt::DisplayRole);
+                else
+                    item->setData(UiText::tr("%1: %2 — %3")
+                                      .arg(routeLabel(entry), entry["source_text"].toString(),
+                                           entry["text"].toString()),
+                                  Qt::DisplayRole);
                 item->setEditable(false);
                 if (entry["id"] == current)
                     currentRow = model.rowCount();

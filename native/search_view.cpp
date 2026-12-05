@@ -1,6 +1,6 @@
-// The Search area results window's web view: Qt WebEngine (built with RANSLATOR_WEBENGINE).
+// The Search area results panel's web view: Qt WebEngine (built with RANSLATOR_WEBENGINE).
 //
-// One persistent profile for the window, created on the first search: cookies (a consent
+// One persistent profile for every panel page, created on the first search: cookies (a consent
 // choice), cache and history live under <data>/ranslator/web and <cache>/ranslator/web, apart
 // from any browser. Its user agent reads as plain Chrome and it asks for pages in the interface
 // language. Nothing here is created at startup, so no web engine process runs until the user
@@ -18,6 +18,7 @@
 #include <QWebEngineDownloadRequest>
 #include <QWebEngineHistory>
 #include <QWebEngineHttpRequest>
+#include <QWebEngineLoadingInfo>
 #include <QWebEngineNewWindowRequest>
 #include <QWebEnginePage>
 #include <QWebEngineProfile>
@@ -94,10 +95,10 @@ QWebEngineProfile *profile() {
                          cookies().remove({QString::fromLatin1(cookie.name()), cookie.domain()});
                      });
     store->loadAllCookies();
-    // On quit the results window and then the profile go while the web engine still runs, so
+    // On quit the panels' pages and then the profile go while the web engine still runs, so
     // cookies and cache reach the disk and its GPU thread stops before the process exits.
     QObject::connect(qApp, &QCoreApplication::aboutToQuit, created, [] {
-        delete SearchPanel::window();
+        releaseViews();
         delete shared.data();
     });
     shared = created;
@@ -148,10 +149,27 @@ class WebView final : public View {
             if (loadProgress)
                 loadProgress(percent);
         });
-        QObject::connect(page, &QWebEnginePage::loadFinished, view, [this](bool ok) {
-            if (loadFinished)
-                loadFinished(ok);
-        });
+        QObject::connect(
+            page, &QWebEnginePage::loadingChanged, view, [this](const QWebEngineLoadingInfo &info) {
+                if (!loadFinished)
+                    return;
+                if (info.status() == QWebEngineLoadingInfo::LoadSucceededStatus)
+                    return loadFinished(true);
+                if (info.status() != QWebEngineLoadingInfo::LoadFailedStatus)
+                    return; // Started, or stopped by the panel.
+                // An HTTP error page has content to show (Google's "unusual
+                // traffic" page answers 429). A navigation that was refused or
+                // replaced by another ends as ERR_ABORTED: no page was lost.
+                if (info.errorDomain() == QWebEngineLoadingInfo::HttpStatusCodeDomain) {
+                    if (info.errorCode() >= 500 && serverError)
+                        serverError(info.errorCode());
+                    return loadFinished(true);
+                }
+                constexpr int aborted = -3;
+                if (info.errorCode() == aborted)
+                    return;
+                loadFinished(false);
+            });
         QObject::connect(page, &QWebEnginePage::newWindowRequested, view,
                          [this](QWebEngineNewWindowRequest &request) {
                              if (newWindowRequested)
@@ -177,7 +195,7 @@ class WebView final : public View {
                          });
     }
     ~WebView() override {
-        // The window is going away: nothing it set may run while the page is torn down. The
+        // The page is going away: nothing it set may run while the page is torn down. The
         // page is the view's child and goes with it, ending its renderer.
         navigationRequested = nullptr;
         newWindowRequested = downloadRequested = urlChanged = nullptr;
@@ -191,6 +209,7 @@ class WebView final : public View {
     }
     QWidget *widget() override { return view; }
     void load(const QUrl &url) override { page->load(url); }
+    void stop() override { page->triggerAction(QWebEnginePage::Stop); }
     void post(const Request &request) override {
         QWebEngineHttpRequest http(request.url, QWebEngineHttpRequest::Post);
         http.setHeader("Content-Type", request.contentType);

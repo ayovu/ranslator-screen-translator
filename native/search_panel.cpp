@@ -1,13 +1,13 @@
-// Search area results in a Ranslator window; see search_panel.hpp. The window itself is plain
-// Qt Widgets, so every build compiles and tests it; only the web view (search_view.cpp) needs
+// Search area results inside the overlay; see search_panel.hpp. The panel itself is plain Qt
+// Widgets, so every build compiles and tests it; only the web view (search_view.cpp) needs
 // Qt WebEngine.
 #include "search_panel.hpp"
-#include "activation.hpp"
 #include "design.hpp"
 #include "i18n.hpp"
 #include "modes.hpp"
 #include "visual_search.hpp"
 
+#include <QAbstractButton>
 #include <QApplication>
 #include <QBuffer>
 #include <QClipboard>
@@ -15,29 +15,31 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
-#include <QGuiApplication>
 #include <QHBoxLayout>
-#include <QJsonArray>
 #include <QJsonDocument>
 #include <QLabel>
+#include <QMenu>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPointer>
-#include <QProgressBar>
 #include <QRegularExpression>
-#include <QScreen>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSet>
-#include <QShortcut>
+#include <QStackedLayout>
 #include <QTimer>
 #include <QUrlQuery>
 #include <QUuid>
 #include <QVBoxLayout>
+#include <QWheelEvent>
+#include <vector>
 
 namespace SearchPanel {
 #ifndef HAVE_WEBENGINE
 std::function<View *(QWidget *)> createView;
 std::function<void()> clearData;
 #endif
+int stageTimeout = 20000;
 
 QList<Engine> engines() {
     return {{"google", QStringLiteral("Google Lens")},
@@ -61,6 +63,7 @@ static bool knownEngine(const QString &id) {
 bool shouldUse(bool built, const QJsonObject &options, const QString &engine) {
     return built && options["results_in_app"].toBool(true) && knownEngine(engine);
 }
+bool movable(const QString &engine) { return engine == "bing" || engine == "yandex"; }
 
 namespace {
 // "com", "de", "co.uk", "com.tr": the public suffixes a search engine's country sites use.
@@ -241,20 +244,6 @@ QString browserUserAgent(const QString &agent) {
     return QString(agent).remove(token).simplified();
 }
 
-QPoint placement(const QRect &available, const QSize &frame, const QRect &selection) {
-    constexpr int gap = 16;
-    int x = selection.right() + 1 + gap;
-    if (x + frame.width() > available.right() + 1) {
-        x = selection.left() - gap - frame.width();
-        if (x < available.left())
-            x = available.right() + 1 - frame.width();
-    }
-    x = qBound(available.left(), x, qMax(available.left(), available.right() + 1 - frame.width()));
-    const int y = qBound(available.top(), selection.top(),
-                         qMax(available.top(), available.bottom() + 1 - frame.height()));
-    return {x, y};
-}
-
 QUrl pasteUrl(const QString &engine) {
     if (engine == "bing")
         return QUrl("https://www.bing.com/images");
@@ -265,108 +254,613 @@ QUrl pasteUrl(const QString &engine) {
     return QUrl("https://www.google.com/?olud");
 }
 
+Placement placement(QSize overlay, const QRectF &selection) {
+    constexpr int margin = 12;
+    Placement result;
+    // Beside the selection when the screen is wide enough for both, as on a tablet in
+    // landscape; under it, as a bottom sheet, on narrow or portrait screens.
+    result.side = overlay.width() >= 1100 && overlay.width() >= overlay.height();
+    if (result.side) {
+        // Engines lay their results out for at least about 600 px.
+        const int width = std::clamp(int(overlay.width() * 0.4), 400, 680);
+        const bool left = selection.isValid() && selection.center().x() > overlay.width() / 2.0;
+        result.rect = QRect(left ? margin : overlay.width() - margin - width, margin, width,
+                            overlay.height() - 2 * margin);
+    } else {
+        const int height = std::clamp(int(overlay.height() * 0.6), std::min(300, overlay.height()),
+                                      std::max(300, overlay.height() - 140));
+        result.rect =
+            QRect(margin, overlay.height() - margin - height, overlay.width() - 2 * margin, height);
+    }
+    return result;
+}
+
+void remember(const QImage &image, const QString &engine, const QUrl &url) {
+    const auto &host = Modes::host();
+    if (!host.send || image.isNull() || !knownEngine(engine))
+        return;
+    // "Keep translation history" covers searches too; nothing is written while it is off.
+    if (host.config && !host.config()["history"].toObject()["enabled"].toBool(true))
+        return;
+    QImage picture = image;
+    if (std::max(picture.width(), picture.height()) > 512)
+        picture = picture.scaled(512, 512, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    const QString directory =
+        host.temporaryDirectory ? host.temporaryDirectory() : QDir::tempPath();
+    // The Rust core moves the file into the history, or deletes it.
+    const QString path = QDir(directory).filePath(
+        "visual-search-history-" + QUuid::createUuid().toString(QUuid::Id128) + ".png");
+    if (!picture.save(path, "PNG"))
+        return;
+    host.send({{"type", "history_search"},
+               {"path", path},
+               {"engine", engine},
+               {"url", movable(engine) ? url.toString(QUrl::FullyEncoded) : QString()}});
+}
+
 bool available() { return static_cast<bool>(createView); }
 
 namespace {
-constexpr QSize defaultSize(560, 820);
-// Uploads through the Rust core time out after 30 s; a reply that never comes (the request was
-// replaced by another one) must not leave the window searching forever.
-constexpr int uploadGuard = 45000;
-// After a load, the upload box of TinEye's page may still be rendering: look again this often,
-// this many times.
-constexpr int pollInterval = 700, pollLimit = 40;
+// While a consent dialog or robot check is on the page, or TinEye's upload box has not come
+// yet, the page is read again this often.
+constexpr int pollInterval = 700;
+// Transparent margin around the panel body for its soft shadow.
+constexpr int shadow = 14;
+constexpr qreal radius = 22;
+constexpr int chipSize = 40;
 int nextRequest = 0;
 
-QPushButton *headerTool(const QString &glyph, const QString &name, const QString &tip,
-                        const QString &object) {
-    auto *button = new GlassButton;
+// Where a result's search is: uploading through the Rust core (Bing, Yandex), opening Google
+// first so the user can answer its consent dialog, the Lens upload sent, waiting for TinEye's
+// upload box, the image given to it, loading a results URL, results showing, or failed.
+enum class Stage {
+    Idle,
+    Uploading,
+    WarmUp,
+    Posted,
+    WaitingForInput,
+    Filled,
+    Loading,
+    Showing,
+    Failed
+};
+
+QPixmap roundedThumbnail(const QImage &image, int size, qreal ratio, qreal corner) {
+    QPixmap tile(QSize(size, size) * ratio);
+    tile.setDevicePixelRatio(ratio);
+    tile.fill(Qt::transparent);
+    if (image.isNull())
+        return tile;
+    QPainter p(&tile);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setRenderHint(QPainter::SmoothPixmapTransform);
+    QPainterPath clip;
+    const QRectF box(0, 0, size, size);
+    clip.addRoundedRect(box, corner, corner);
+    p.setClipPath(clip);
+    const auto fitted = image.scaled(QSize(size, size) * ratio, Qt::KeepAspectRatioByExpanding,
+                                     Qt::SmoothTransformation);
+    const QRectF source((fitted.width() - size * ratio) / 2, (fitted.height() - size * ratio) / 2,
+                        size * ratio, size * ratio);
+    p.drawImage(box, fitted, source);
+    return tile;
+}
+
+// A result as a round-cornered thumbnail. The current one has an accent ring; a small dot says
+// that it is loading (accent), waits for the user (amber) or failed (red).
+class ResultChip final : public QAbstractButton {
+  public:
+    QPixmap thumb;
+    State state = State::Loading;
+    explicit ResultChip(QWidget *parent) : QAbstractButton(parent) {
+        setCheckable(true);
+        setCursor(Qt::PointingHandCursor);
+        setFocusPolicy(Qt::TabFocus);
+        setFixedSize(chipSize + 6, chipSize + 6);
+    }
+
+  protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const auto &t = Design::theme();
+        const QRectF box(3, 3, chipSize, chipSize);
+        p.drawPixmap(box.topLeft(), thumb);
+        p.setBrush(Qt::NoBrush);
+        if (isChecked()) {
+            p.setPen(QPen(t.accent, 2.2));
+            p.drawRoundedRect(box.adjusted(-1.5, -1.5, 1.5, 1.5), 11, 11);
+        } else {
+            p.setPen(QPen(t.dark ? QColor(255, 255, 255, underMouse() ? 90 : 40)
+                                 : QColor(0, 0, 0, underMouse() ? 80 : 34),
+                          1));
+            p.drawRoundedRect(box.adjusted(.5, .5, -.5, -.5), 10, 10);
+        }
+        QColor dot;
+        if (state == State::Loading)
+            dot = t.accent;
+        else if (state == State::Consent || state == State::Check)
+            dot = QColor("#f5a524");
+        else if (state == State::NetworkError || state == State::Unavailable)
+            dot = Design::errorColor();
+        if (dot.isValid()) {
+            const QRectF mark(box.right() - 9, box.top() - 1, 10, 10);
+            p.setPen(QPen(t.dark ? QColor(40, 40, 44) : Qt::white, 2));
+            p.setBrush(dot);
+            p.drawEllipse(mark);
+        }
+    }
+    void enterEvent(QEnterEvent *event) override {
+        QAbstractButton::enterEvent(event);
+        update();
+    }
+    void leaveEvent(QEvent *event) override {
+        QAbstractButton::leaveEvent(event);
+        update();
+    }
+};
+
+// The state card: a spinner while loading, a mark for errors, a title, a detail line and the
+// actions Retry and Try another engine.
+class StateCard final : public QWidget {
+    QTimer spin;
+    qreal angle = 0;
+
+  public:
+    State state = State::Loading;
+    QLabel *title, *detail;
+    QPushButton *retry, *other;
+    explicit StateCard(QWidget *parent) : QWidget(parent) {
+        setObjectName("searchPanelState");
+        auto *layout = new QVBoxLayout(this);
+        layout->setContentsMargins(28, 0, 28, 0);
+        layout->setSpacing(8);
+        layout->addStretch(3);
+        layout->addSpacing(64); // The spinner or mark is painted here.
+        title = new QLabel;
+        title->setObjectName("searchPanelStateTitle");
+        title->setAlignment(Qt::AlignCenter);
+        title->setWordWrap(true);
+        title->setStyleSheet("font-size: 15px; font-weight: 600;");
+        layout->addWidget(title);
+        detail = new QLabel;
+        detail->setObjectName("searchPanelStateDetail");
+        detail->setProperty("muted", true);
+        detail->setAlignment(Qt::AlignCenter);
+        detail->setWordWrap(true);
+        detail->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        layout->addWidget(detail);
+        layout->addSpacing(10);
+        auto *row = new QHBoxLayout;
+        row->setSpacing(8);
+        row->addStretch();
+        retry = new GlassButton(UiText::tr("Retry"));
+        retry->setObjectName("searchPanelRetry");
+        retry->setProperty("glyph", "loop");
+        retry->setFixedHeight(32);
+        retry->setCursor(Qt::PointingHandCursor);
+        row->addWidget(retry);
+        other = new GlassButton(UiText::tr("Try another engine"));
+        other->setObjectName("searchPanelOtherEngine");
+        other->setProperty("quiet", true);
+        other->setFixedHeight(32);
+        other->setCursor(Qt::PointingHandCursor);
+        row->addWidget(other);
+        row->addStretch();
+        layout->addLayout(row);
+        layout->addStretch(4);
+        spin.setInterval(16);
+        connect(&spin, &QTimer::timeout, this, [this] {
+            angle = std::fmod(angle + 6, 360.0);
+            update(markRect().toAlignedRect().adjusted(-4, -4, 4, 4));
+        });
+    }
+    void setState(State value, const QString &heading, const QString &text) {
+        state = value;
+        title->setText(heading);
+        detail->setText(text);
+        detail->setVisible(!text.isEmpty());
+        setAccessibleName(text.isEmpty() ? heading : heading + ". " + text);
+        animate();
+        update();
+    }
+    QRectF markRect() const {
+        const int top = title->geometry().top() - 64;
+        return QRectF(width() / 2.0 - 20, top + 6, 40, 40);
+    }
+    void animate() {
+        const bool running = isVisible() && state == State::Loading && Design::animatedOverlay() &&
+                             !property("designPreview").toBool();
+        if (running && !spin.isActive())
+            spin.start();
+        else if (!running)
+            spin.stop();
+    }
+
+  protected:
+    void showEvent(QShowEvent *event) override {
+        QWidget::showEvent(event);
+        animate();
+    }
+    void hideEvent(QHideEvent *event) override {
+        QWidget::hideEvent(event);
+        spin.stop();
+    }
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const auto &t = Design::theme();
+        const QRectF mark = markRect();
+        if (state == State::Loading) {
+            p.setPen(QPen(t.dark ? QColor(255, 255, 255, 30) : QColor(0, 0, 0, 22), 3.5));
+            p.drawEllipse(mark.adjusted(4, 4, -4, -4));
+            QConicalGradient sweep(mark.center(), -angle);
+            sweep.setColorAt(0, t.accent);
+            sweep.setColorAt(0.7, QColor(t.accent.red(), t.accent.green(), t.accent.blue(), 0));
+            p.setPen(QPen(QBrush(sweep), 3.5, Qt::SolidLine, Qt::RoundCap));
+            p.drawArc(mark.adjusted(4, 4, -4, -4), int(-angle * 16), -270 * 16);
+            return;
+        }
+        // An exclamation mark in a soft disc: red for errors, amber for a check.
+        const QColor color = state == State::Check || state == State::Consent
+                                 ? QColor("#f5a524")
+                                 : Design::errorColor();
+        QColor disc = color;
+        disc.setAlpha(t.dark ? 60 : 36);
+        p.setPen(Qt::NoPen);
+        p.setBrush(disc);
+        p.drawEllipse(mark);
+        p.setBrush(color);
+        const QPointF c = mark.center();
+        p.drawRoundedRect(QRectF(c.x() - 2, c.y() - 11, 4, 14), 2, 2);
+        p.drawEllipse(QRectF(c.x() - 2.4, c.y() + 6, 4.8, 4.8));
+    }
+};
+
+QPushButton *tool(const QString &glyph, const QString &name, const QString &tip,
+                  const QString &object) {
+    auto *button = Design::overlayTool(glyph, name, tip);
     button->setObjectName(object);
-    button->setProperty("glyph", glyph);
-    button->setProperty("quiet", true);
-    button->setFixedSize(34, 34);
     button->setCursor(Qt::PointingHandCursor);
-    button->setAccessibleName(name);
-    button->setToolTip(tip);
     return button;
 }
-QColor surfaceColor() { return Design::theme().dark ? QColor(22, 22, 26) : QColor(238, 238, 242); }
 
-class Window final : public QWidget {
+QList<QPointer<Panel>> &panels() {
+    static QList<QPointer<Panel>> list;
+    return list;
+}
+} // namespace
+
+struct Result {
+    int number = 0;
+    QString engine;
     QImage image;
     QByteArray png;
-    QString engine;
+    QRectF area;
+    // A results URL that loads in any session (Bing, Yandex).
+    QUrl url;
     View *view = nullptr;
-    QWidget *header = nullptr, *hintRow = nullptr;
-    QLabel *thumbnail = nullptr, *hint = nullptr;
-    QComboBox *engineBox = nullptr;
-    QPushButton *backButton = nullptr, *reloadButton = nullptr, *browserButton = nullptr,
-                *closeButton = nullptr, *retryButton = nullptr;
-    QProgressBar *progress = nullptr;
-    QTimer poll, guard;
-    // Where the search is: uploading through the Rust core (Bing, Yandex), opening Google first
-    // so the user can answer its consent dialog, the Lens upload sent, waiting for TinEye's
-    // upload box, the image given to it, results showing, or failed.
-    enum class Stage { Uploading, WarmUp, Posted, WaitingForInput, Filled, Showing, Failed };
-    Stage stage = Stage::Showing;
+    qint64 shown = 0;
+    Stage stage = Stage::Idle;
+    State state = State::Loading;
+    QString title, detail;
     Blocker blocked = Blocker::None;
+    QString requestId;
     // A consent page or a robot check came up after the upload was sent; once it is gone the
     // upload is sent again, at most once for each kind.
     bool blockedSinceSend = false;
     QSet<int> resentAfter;
-    QString requestId;
-    int polls = 0;
-    bool hintIsError = false;
-    // A new search: the history goes once its engine's first page is there.
+    // A new search: the page history goes once its engine's first page is there.
     bool freshHistory = false;
+    bool loading = false, checkedEarly = false;
+    int progress = 0;
+    // Engines this result was saved in History with.
+    QSet<QString> recorded;
+    ResultChip *chip = nullptr;
+    QTimer timer, poll;
+};
 
-    void setHint(const QString &text, bool error = false) {
-        hintIsError = error && !text.isEmpty();
-        hint->setText(text);
-        hint->setStyleSheet(
-            hintIsError ? QString("color: %1; font-size: 12px;").arg(Design::errorColor().name())
-                        : QString());
-        hint->setProperty("muted", !hintIsError);
-        hint->style()->unpolish(hint);
-        hint->style()->polish(hint);
-        hint->setAccessibleName(text);
-        retryButton->setVisible(stage == Stage::Failed);
-        hintRow->setVisible(!text.isEmpty());
-    }
-    void clearHint() {
-        if (!hintIsError)
-            setHint({});
-    }
-    void setBusy(bool indefinite) {
-        progress->setRange(0, indefinite ? 0 : 100);
-        if (!indefinite)
-            progress->setValue(5);
-        progress->show();
-    }
-    void updateButtons() {
-        backButton->setEnabled(view && view->canGoBack());
-        const bool pastes = engine == "google" || engine == "tineye";
-        browserButton->setToolTip(
-            pastes ? UiText::tr("Open %1 in your browser. Its results cannot move to another "
-                                "browser, so the image is copied for you to paste there with "
-                                "Ctrl+V.")
-                         .arg(engineName(engine))
-                   : UiText::tr("Open these results in your browser"));
-    }
-    void open(const QUrl &url) {
-        if (VisualSearch::openUrl(url))
-            return;
-        QApplication::clipboard()->setText(url.toString(QUrl::FullyEncoded));
-        setHint(
-            UiText::tr("Could not open the browser. The results link was copied to the clipboard."),
-            true);
-    }
+struct Panel::Private {
+    Panel *q;
+    QPointer<QWidget> overlay;
+    std::vector<std::unique_ptr<Result>> results;
+    Result *current = nullptr;
+    int nextNumber = 0;
+    bool placed = false, side = true, left = false;
+    QRect body;
+
+    QComboBox *engineBox = nullptr;
+    QPushButton *backButton = nullptr, *reloadButton = nullptr, *browserButton = nullptr,
+                *closeButton = nullptr;
+    QScrollArea *chipScroll = nullptr;
+    QWidget *chipRow = nullptr;
+    QHBoxLayout *chipLayout = nullptr;
+    QWidget *strip = nullptr;
+    QLabel *stripText = nullptr;
+    QPushButton *stripRetry = nullptr, *stripOther = nullptr;
+    QWidget *pageHost = nullptr;
+    QStackedLayout *stack = nullptr;
+    StateCard *card = nullptr;
+    QWidget *progress = nullptr;
+    QMenu *otherMenu = nullptr;
+
+    explicit Private(Panel *panel) : q(panel) {}
+
+    // --- History and the browser ---------------------------------------------------------
     void notify(const QString &text) {
         if (Modes::host().status)
             Modes::host().status(text);
     }
+    bool open(const QUrl &url) {
+        if (VisualSearch::openUrl(url))
+            return true;
+        QApplication::clipboard()->setText(url.toString(QUrl::FullyEncoded));
+        notify(UiText::tr("Could not open the browser. The results link was copied to the "
+                          "clipboard."));
+        return false;
+    }
+    // The overlay closes before the browser opens, as Circle to Search does when a result
+    // opens: the frozen screen would cover the browser. It closes first because on Wayland Qt
+    // asks the focused window for an activation token before it starts the browser, and a
+    // window that closes meanwhile drops that request and the browser with it. The overlay
+    // is deleted later, so the panel is still here afterwards.
+    void leave() {
+        if (q->leave)
+            q->leave();
+    }
+    void openLink(const QUrl &url) {
+        leave();
+        open(url);
+    }
+    void openInBrowser() {
+        if (!current)
+            return;
+        const QUrl at = current->view ? current->view->url() : QUrl();
+        if (movable(current->engine) && current->stage == Stage::Showing &&
+            engineHost(current->engine, at.host()) &&
+            (at.scheme() == "https" || at.scheme() == "http")) {
+            openLink(at);
+            return;
+        }
+        // Google Lens and TinEye results belong to the panel's session: the browser gets the
+        // image to paste on the engine's own page, as without the panel.
+        const QString engine = current->engine;
+        QApplication::clipboard()->setImage(current->image);
+        leave();
+        if (!VisualSearch::openUrl(pasteUrl(engine))) {
+            notify(UiText::tr("Could not open the browser."));
+            return;
+        }
+        notify(UiText::tr("Image copied. Paste it on %1 with Ctrl+V.").arg(engineName(engine)));
+    }
+
+    // --- Results ------------------------------------------------------------------------
+    Result *byRequest(const QString &id) {
+        for (auto &result : results)
+            if (!result->requestId.isEmpty() && result->requestId == id)
+                return result.get();
+        return nullptr;
+    }
+    void cancelUpload(Result *r) {
+        if (r->requestId.isEmpty())
+            return;
+        if (Modes::host().send)
+            Modes::host().send({{"type", "visual_search_cancel"}, {"id", r->requestId}});
+        r->requestId.clear();
+    }
+    void dropView(Result *r) {
+        if (!r->view)
+            return;
+        r->timer.stop();
+        r->poll.stop();
+        r->loading = false;
+        // Callbacks first: nothing may reach this result while the page is torn down.
+        auto *view = std::exchange(r->view, nullptr);
+        stack->removeWidget(view->widget());
+        delete view;
+        // Its page is gone: choosing it again loads or searches it again.
+        if (r->stage != Stage::Uploading && r->stage != Stage::Failed)
+            r->stage = Stage::Idle;
+    }
+    // Keeps at most `livePages` pages: the result shown longest ago gives its page up.
+    void evict(Result *keep) {
+        for (;;) {
+            int live = 0;
+            Result *oldest = nullptr;
+            for (auto &result : results) {
+                if (!result->view)
+                    continue;
+                ++live;
+                if (result.get() != keep && result.get() != current &&
+                    (!oldest || result->shown < oldest->shown))
+                    oldest = result.get();
+            }
+            if (live < livePages || !oldest)
+                return;
+            dropView(oldest);
+        }
+    }
+    View *ensureView(Result *r) {
+        if (r->view)
+            return r->view;
+        evict(r);
+        r->view = createView(pageHost);
+        auto *view = r->view;
+        view->widget()->setObjectName("searchPanelView");
+        view->widget()->setAccessibleName(UiText::tr("Search results"));
+        stack->addWidget(view->widget());
+        view->navigationRequested = [this, r](const QUrl &url, bool mainFrame) {
+            const auto decision = navigation(r->engine, url, mainFrame);
+            if (decision.route == Route::Browser)
+                openLink(decision.url);
+            return decision.route == Route::Stay;
+        };
+        view->newWindowRequested = [this, r](const QUrl &url) {
+            const auto decision = newWindow(r->engine, url);
+            if (decision.route == Route::Browser)
+                openLink(decision.url);
+        };
+        view->downloadRequested = [this](const QUrl &url) {
+            // Files are not saved from the panel; the browser downloads what it can reach.
+            const auto scheme = url.scheme().toLower();
+            if (scheme == "https" || scheme == "http")
+                open(url);
+        };
+        view->urlChanged = [this, r](const QUrl &url) {
+            // Back stays with this search: pages of an earlier engine would open in the browser.
+            if (r->freshHistory && engineHost(r->engine, url.host())) {
+                r->freshHistory = false;
+                r->view->clearHistory();
+            }
+            if (r == current)
+                updateTools();
+        };
+        view->loadStarted = [this, r] {
+            r->loading = true;
+            r->progress = 0;
+            r->checkedEarly = false;
+            if (r == current)
+                updateProgress();
+        };
+        view->loadProgress = [this, r](int percent) {
+            r->progress = percent;
+            // Heavy results pages (Yandex) finish loading long after they show: look once the
+            // page is mostly there, so it shows without waiting for every picture.
+            if (percent >= 60 && !r->checkedEarly && r->view &&
+                (r->stage == Stage::Loading || r->stage == Stage::Posted ||
+                 r->stage == Stage::Filled) &&
+                resultsPage(r->engine, r->view->url())) {
+                r->checkedEarly = true;
+                check(r);
+            }
+            if (r == current)
+                updateProgress();
+        };
+        view->loadFinished = [this, r](bool ok) { finished(r, ok); };
+        view->serverError = [this, r](int status) {
+            // The engine failed before its results: waiting for the timeout would not help.
+            switch (r->stage) {
+            case Stage::WarmUp:
+            case Stage::Posted:
+            case Stage::WaitingForInput:
+            case Stage::Filled:
+            case Stage::Loading:
+                unavailable(r, UiText::tr("%1 answered with a server error (%2).")
+                                   .arg(engineName(r->engine))
+                                   .arg(status));
+                break;
+            default:
+                break;
+            }
+        };
+        view->crashed = [this, r] {
+            r->loading = false;
+            fail(r, State::Unavailable,
+                 UiText::tr("%1 is not available right now").arg(engineName(r->engine)),
+                 UiText::tr("The page stopped working."));
+        };
+        return view;
+    }
+    void remove(Result *r) {
+        cancelUpload(r);
+        dropView(r);
+        delete r->chip;
+        if (current == r)
+            current = nullptr;
+        results.erase(std::remove_if(results.begin(), results.end(),
+                                     [r](const auto &result) { return result.get() == r; }),
+                      results.end());
+    }
+    Result *add(const QImage &image, const QString &engine, const QRectF &area) {
+        // The oldest result goes when there are too many to show as chips.
+        while (int(results.size()) >= maxResults)
+            remove(results.front().get());
+        auto owned = std::make_unique<Result>();
+        auto *r = owned.get();
+        r->number = ++nextNumber;
+        r->engine = knownEngine(engine) ? engine : QStringLiteral("google");
+        r->image = image;
+        QBuffer buffer(&r->png);
+        buffer.open(QIODevice::WriteOnly);
+        image.save(&buffer, "PNG");
+        r->area = area;
+        r->timer.setSingleShot(true);
+        QObject::connect(&r->timer, &QTimer::timeout, q, [this, r] { timedOut(r); });
+        r->poll.setSingleShot(true);
+        r->poll.setInterval(pollInterval);
+        QObject::connect(&r->poll, &QTimer::timeout, q, [this, r] {
+            if (r->stage == Stage::WaitingForInput || r->blocked != Blocker::None)
+                check(r);
+        });
+        r->chip = new ResultChip(chipRow);
+        r->chip->setObjectName(QString("searchPanelResult%1").arg(r->number));
+        r->chip->thumb = roundedThumbnail(image, chipSize, q->devicePixelRatioF(), 10);
+        chipLayout->insertWidget(chipLayout->count() - 1, r->chip);
+        QObject::connect(r->chip, &QAbstractButton::clicked, q, [this, r] { select(r); });
+        results.push_back(std::move(owned));
+        updateChipTip(r);
+        return r;
+    }
+    void updateChipTip(Result *r) {
+        const auto when =
+            QLocale().toString(QDateTime::currentDateTime().time(), QLocale::ShortFormat);
+        const auto tip = UiText::tr("%1 · %2").arg(engineName(r->engine), when);
+        r->chip->setToolTip(tip);
+        r->chip->setAccessibleName(UiText::tr("Result %1: %2").arg(r->number).arg(tip));
+    }
+    void select(Result *r) {
+        current = r;
+        r->shown = QDateTime::currentMSecsSinceEpoch() * 100 + r->number % 100;
+        for (auto &result : results)
+            result->chip->setChecked(result.get() == r);
+        chipScroll->ensureWidgetVisible(r->chip, 8, 0);
+        if (r->stage == Stage::Idle) {
+            // Its page was given up for newer ones: load or search it again.
+            if (movable(r->engine) && r->url.isValid())
+                loadResults(r);
+            else
+                start(r);
+        }
+        updateView();
+        if (q->currentChanged)
+            q->currentChanged(r->area);
+    }
+
+    // --- Stages -----------------------------------------------------------------------
+    void arm(Result *r) { r->timer.start(stageTimeout); }
+    void setState(Result *r, State state, const QString &title = {}, const QString &detail = {}) {
+        r->state = state;
+        r->title = title;
+        r->detail = detail;
+        r->chip->state = state;
+        r->chip->update();
+        if (r == current)
+            updateView();
+    }
+    void loadingState(Result *r) {
+        setState(r, State::Loading, UiText::tr("Searching with %1…").arg(engineName(r->engine)),
+                 r->stage == Stage::Uploading
+                     ? UiText::tr("Uploading the selected area…")
+                     : UiText::tr("Waiting for %1…").arg(engineName(r->engine)));
+    }
+    void fail(Result *r, State state, const QString &title, const QString &detail) {
+        r->stage = Stage::Failed;
+        r->timer.stop();
+        r->poll.stop();
+        cancelUpload(r);
+        setState(r, state, title, detail);
+    }
+    void networkError(Result *r, const QString &detail) {
+        fail(r, State::NetworkError, UiText::tr("Could not reach %1").arg(engineName(r->engine)),
+             detail);
+    }
+    void unavailable(Result *r, const QString &detail) {
+        fail(r, State::Unavailable,
+             UiText::tr("%1 is not available right now").arg(engineName(r->engine)), detail);
+    }
     // Google has set its cookies in this profile before (SOCS, also while its cookie dialog is
     // unanswered): the upload goes straight out. A dialog still open shows over the results.
-    bool googleVisited() const {
+    static bool googleVisited(View *view) {
         for (auto domain : view->cookieDomains("SOCS")) {
             while (domain.startsWith('.'))
                 domain.remove(0, 1);
@@ -376,28 +870,56 @@ class Window final : public QWidget {
         return false;
     }
     static bool resultsPage(const QString &engine, const QUrl &url) {
-        return engine == "google" && engineHost(engine, url.host()) && url.path() == "/search" &&
-               QUrlQuery(url).hasQueryItem("vsrid");
+        if (!engineHost(engine, url.host()))
+            return false;
+        if (engine == "google")
+            return url.path() == "/search";
+        if (engine == "tineye")
+            return url.path().startsWith("/search");
+        return true;
     }
-    void postLens() {
-        stage = Stage::Posted;
-        blockedSinceSend = false;
+    void start(Result *r) {
+        cancelUpload(r);
+        r->timer.stop();
+        r->poll.stop();
+        r->blocked = Blocker::None;
+        r->blockedSinceSend = false;
+        r->resentAfter.clear();
+        r->url.clear();
+        if (r->engine == "google") {
+            auto *view = ensureView(r);
+            r->freshHistory = true;
+            // The first search opens Google itself, as a browser would, so a consent dialog
+            // comes up there; once a choice is stored the upload goes straight out.
+            if (googleVisited(view)) {
+                postLens(r);
+            } else {
+                r->stage = Stage::WarmUp;
+                view->load(QUrl("https://www.google.com/"));
+            }
+        } else if (r->engine == "tineye") {
+            auto *view = ensureView(r);
+            r->freshHistory = true;
+            r->stage = Stage::WaitingForInput;
+            view->load(QUrl("https://tineye.com/"));
+        } else {
+            upload(r);
+            if (r->stage == Stage::Failed)
+                return;
+        }
+        arm(r);
+        loadingState(r);
+    }
+    void postLens(Result *r) {
+        r->stage = Stage::Posted;
+        r->blockedSinceSend = false;
         const QByteArray boundary =
             "----RanslatorLens" + QUuid::createUuid().toString(QUuid::Id128).toLatin1();
-        view->post(lensUpload(png, QDateTime::currentMSecsSinceEpoch(), boundary,
-                              I18n::interfaceLanguage()));
+        r->view->post(lensUpload(r->png, QDateTime::currentMSecsSinceEpoch(), boundary,
+                                 I18n::interfaceLanguage()));
     }
-    void cancelUpload() {
-        guard.stop();
-        if (requestId.isEmpty())
-            return;
-        // The Rust core cancels whatever runs; an open overlay may own that request.
-        if (!VisualSearch::overlay() && Modes::host().send)
-            Modes::host().send({{"type", "visual_search_cancel"}, {"id", requestId}});
-        requestId.clear();
-    }
-    void upload() {
-        stage = Stage::Uploading;
+    void upload(Result *r) {
+        r->stage = Stage::Uploading;
         const auto &host = Modes::host();
         const QString directory =
             host.temporaryDirectory ? host.temporaryDirectory() : QDir::tempPath();
@@ -405,419 +927,560 @@ class Window final : public QWidget {
         const QString path = QDir(directory).filePath(
             "visual-search-" + QUuid::createUuid().toString(QUuid::Id128) + ".png");
         QFile file(path);
-        if (!host.send || !file.open(QIODevice::WriteOnly) || file.write(png) != png.size()) {
+        if (!host.send || !file.open(QIODevice::WriteOnly) || file.write(r->png) != r->png.size()) {
             file.remove();
-            return fail(UiText::tr("Could not prepare the selected area. Select it again."));
+            unavailable(r, UiText::tr("Could not prepare the selected area. Select it again."));
+            return;
         }
         file.close();
-        requestId = QString("results-%1").arg(++nextRequest);
+        r->requestId = QString("results-%1").arg(++nextRequest);
         host.send({{"type", "visual_search_upload"},
-                   {"id", requestId},
+                   {"id", r->requestId},
                    {"path", path},
-                   {"engine", engine}});
-        guard.start(uploadGuard);
+                   {"engine", r->engine}});
     }
-    void fail(const QString &text) {
-        stage = Stage::Failed;
-        progress->hide();
-        setHint(text, true);
-        retryButton->setFocus();
+    void loadResults(Result *r) {
+        auto *view = ensureView(r);
+        r->freshHistory = true;
+        r->stage = Stage::Loading;
+        r->blocked = Blocker::None;
+        view->load(r->url);
+        arm(r);
+        loadingState(r);
+    }
+    void timedOut(Result *r) {
+        // Results that are there but still loading pictures or scripts: show them.
+        if ((r->stage == Stage::Loading || r->stage == Stage::Posted ||
+             r->stage == Stage::Filled) &&
+            r->view && resultsPage(r->engine, r->view->url()) && r->progress >= 30)
+            return showing(r);
+        switch (r->stage) {
+        case Stage::Uploading:
+        case Stage::WarmUp:
+        case Stage::Loading:
+            if (r->view && r->loading)
+                r->view->stop();
+            networkError(r, UiText::tr("%1 did not answer in time. Check the network and retry.")
+                                .arg(engineName(r->engine)));
+            break;
+        case Stage::Posted:
+        case Stage::Filled:
+            if (r->view && r->loading) {
+                r->view->stop();
+                networkError(r,
+                             UiText::tr("%1 did not answer in time. Check the network and retry.")
+                                 .arg(engineName(r->engine)));
+            } else {
+                unavailable(r, UiText::tr("%1 did not show results for this image.")
+                                   .arg(engineName(r->engine)));
+            }
+            break;
+        case Stage::WaitingForInput:
+            if (r->view && r->loading)
+                r->view->stop();
+            unavailable(r,
+                        UiText::tr("%1 did not show its upload box.").arg(engineName(r->engine)));
+            break;
+        default:
+            break;
+        }
+    }
+    void finished(Result *r, bool ok) {
+        r->loading = false;
+        if (r == current)
+            updateProgress();
+        if (!ok) {
+            switch (r->stage) {
+            case Stage::WarmUp:
+            case Stage::Posted:
+            case Stage::WaitingForInput:
+            case Stage::Filled:
+            case Stage::Loading:
+                networkError(r, UiText::tr("Could not load %1. Check the network connection and "
+                                           "retry.")
+                                    .arg(engineName(r->engine)));
+                return;
+            default:
+                break;
+            }
+        }
+        if (r == current)
+            updateTools();
+        check(r);
     }
     // Looks at the page: a consent dialog or robot check is left to the user and named in the
-    // header; otherwise the search moves on.
-    void check() {
-        if (!view)
+    // panel; otherwise the search moves on.
+    void check(Result *r) {
+        if (!r->view)
             return;
-        const QUrl at = view->url();
-        view->run(probeScript(), [self = QPointer<Window>(this), at](const QVariant &result) {
-            if (self)
-                self->checked(at, QJsonDocument::fromJson(result.toString().toUtf8()).object());
+        const QUrl at = r->view->url();
+        r->view->run(probeScript(), [panel = QPointer<Panel>(q), r, at](const QVariant &result) {
+            if (panel)
+                panel->d->checked(r, at,
+                                  QJsonDocument::fromJson(result.toString().toUtf8()).object());
         });
     }
-    void checked(const QUrl &at, const QJsonObject &probe) {
-        const auto found = blocker(engine, at, probe);
+    bool alive(Result *r) const {
+        for (const auto &result : results)
+            if (result.get() == r)
+                return true;
+        return false;
+    }
+    void checked(Result *r, const QUrl &at, const QJsonObject &probe) {
+        if (!alive(r) || !r->view || r->stage == Stage::Failed || r->stage == Stage::Idle)
+            return;
+        const auto found = blocker(r->engine, at, probe);
         if (found != Blocker::None) {
-            blocked = found;
-            if (stage == Stage::Posted)
-                blockedSinceSend = true;
-            // Answering often closes a dialog without a new page: look again until it is gone.
-            poll.start();
-            progress->hide();
-            setHint(found == Blocker::Consent
-                        ? UiText::tr("Choose your cookie settings for %1 below. The search "
-                                     "continues afterwards.")
-                              .arg(engineName(engine))
-                        : UiText::tr("%1 wants to check that you are not a robot. Complete the "
-                                     "check below.")
-                              .arg(engineName(engine)));
+            r->blocked = found;
+            if (r->stage == Stage::Posted || r->stage == Stage::Filled)
+                r->blockedSinceSend = true;
+            // The user is answering: no timeout. Answering often closes a dialog without a new
+            // page, so look again until it is gone.
+            r->timer.stop();
+            r->poll.start();
+            const auto name = engineName(r->engine);
+            if (found == Blocker::Consent)
+                setState(r, State::Consent,
+                         UiText::tr("Choose your cookie settings for %1 below. The search "
+                                    "continues afterwards.")
+                             .arg(name));
+            else
+                setState(r, State::Check,
+                         UiText::tr("%1 asks to confirm you're not a robot. Complete the check "
+                                    "below, or try another engine.")
+                             .arg(name));
             return;
         }
-        const auto was = std::exchange(blocked, Blocker::None);
-        if (was != Blocker::None)
-            setHint(UiText::tr("Searching with %1…").arg(engineName(engine)));
-        // A page that finishes while the Rust core uploads belongs to the previous search.
-        if (stage == Stage::Uploading)
-            return;
-        if (stage == Stage::WarmUp) {
-            postLens();
-            return;
-        }
-        if (stage == Stage::Posted && was != Blocker::None && blockedSinceSend &&
-            !resentAfter.contains(int(was)) && !resultsPage(engine, at)) {
-            resentAfter.insert(int(was));
-            postLens();
-            return;
-        }
-        if (stage == Stage::WaitingForInput) {
-            if (probe["file"].toBool())
-                return fill();
-            if (polls++ < pollLimit)
-                poll.start();
-            return;
-        }
-        clearHint();
-    }
-    void fill() {
-        stage = Stage::Filled;
-        poll.stop();
-        view->run(fillScript(png), [self = QPointer<Window>(this)](const QVariant &result) {
-            if (!self || result.toString() == "filled")
-                return;
-            self->stage = Stage::WaitingForInput;
-            self->poll.start();
-        });
-    }
-    void navigationFinished(bool) {
-        polls = 0;
-        if (stage != Stage::Uploading)
-            progress->hide();
-        updateButtons();
-        check();
-    }
-    bool navigationRequested(const QUrl &url, bool mainFrame) {
-        const auto decision = navigation(engine, url, mainFrame);
-        if (decision.route == Route::Browser)
-            open(decision.url);
-        return decision.route == Route::Stay;
-    }
-    void openInBrowser() {
-        const QUrl at = view ? view->url() : QUrl();
-        const bool movable = engine == "bing" || engine == "yandex";
-        if (movable && stage != Stage::Failed && engineHost(engine, at.host()) &&
-            (at.scheme() == "https" || at.scheme() == "http")) {
-            open(at);
-            return;
-        }
-        // Google Lens and TinEye results belong to this window's session: the browser gets
-        // the image to paste on the engine's own page, as without this window.
-        QApplication::clipboard()->setImage(image);
-        if (!VisualSearch::openUrl(pasteUrl(engine))) {
-            setHint(UiText::tr("Could not open the browser."), true);
-            return;
-        }
-        const auto text =
-            UiText::tr("Image copied. Paste it on %1 with Ctrl+V.").arg(engineName(engine));
-        notify(text);
-        setHint(text);
-    }
-    void createWebView() {
-        view = createView(this);
-        view->navigationRequested = [this](const QUrl &url, bool mainFrame) {
-            return navigationRequested(url, mainFrame);
-        };
-        view->newWindowRequested = [this](const QUrl &url) {
-            const auto decision = newWindow(engine, url);
-            if (decision.route == Route::Browser)
-                open(decision.url);
-        };
-        view->downloadRequested = [this](const QUrl &url) {
-            // Files are not saved from this window; the browser downloads what it can reach.
-            const auto scheme = url.scheme().toLower();
-            if (scheme == "https" || scheme == "http")
-                open(url);
-        };
-        view->urlChanged = [this](const QUrl &url) {
-            // Back stays with this search: pages of an earlier engine would open in the browser.
-            if (freshHistory && engineHost(engine, url.host())) {
-                freshHistory = false;
-                view->clearHistory();
+        const auto was = std::exchange(r->blocked, Blocker::None);
+        if (was != Blocker::None) {
+            r->poll.stop();
+            if (r->stage != Stage::Showing) {
+                arm(r);
+                loadingState(r);
             }
-            updateButtons();
-        };
-        view->loadStarted = [this] {
-            if (stage != Stage::Uploading)
-                setBusy(false);
-        };
-        view->loadProgress = [this](int percent) {
-            if (progress->maximum() > 0)
-                progress->setValue(qMax(5, percent));
-        };
-        view->loadFinished = [this](bool ok) { navigationFinished(ok); };
-        view->crashed = [this] {
-            progress->hide();
-            setHint(UiText::tr("The page stopped working. Press Reload."), true);
-        };
-        view->widget()->setObjectName("searchPanelView");
-        view->widget()->setAccessibleName(UiText::tr("Search results"));
-    }
-
-  protected:
-    void paintEvent(QPaintEvent *) override {
-        QPainter p(this);
-        p.fillRect(rect(), surfaceColor());
-        // A hairline between the header and the page.
-        p.fillRect(QRect(0, view->widget()->geometry().top() - 1, width(), 1),
-                   Design::theme().dark ? QColor(255, 255, 255, 24) : QColor(0, 0, 0, 22));
-    }
-    void closeEvent(QCloseEvent *event) override {
-        cancelUpload();
-        const QSize kept = isMaximized() || isFullScreen() ? normalGeometry().size() : size();
-        const auto saved = Modes::host().config ? Modes::host()
-                                                      .config()["modes"]
-                                                      .toObject()["visual_search"]
-                                                      .toObject()["results_size"]
-                                                      .toArray()
-                                                : QJsonArray();
-        const QJsonArray remembered{kept.width(), kept.height()};
-        if (saved != remembered && Modes::host().rememberOption)
-            Modes::host().rememberOption("visual_search", "results_size", remembered);
-        QWidget::closeEvent(event);
-    }
-
-  public:
-    explicit Window(QScreen *screen) : QWidget(nullptr, Qt::Window) {
-        setAttribute(Qt::WA_DeleteOnClose);
-        setObjectName("searchPanel");
-        auto *layout = new QVBoxLayout(this);
-        layout->setContentsMargins(0, 0, 0, 0);
-        layout->setSpacing(0);
-
-        header = new QWidget;
-        header->setObjectName("searchPanelHeader");
-        auto *row = new QHBoxLayout(header);
-        row->setContentsMargins(12, 8, 8, 8);
-        row->setSpacing(4);
-        thumbnail = new QLabel;
-        thumbnail->setObjectName("searchPanelImage");
-        thumbnail->setFixedSize(34, 34);
-        thumbnail->setAccessibleName(UiText::tr("Searched area"));
-        thumbnail->setToolTip(UiText::tr("Searched area"));
-        row->addWidget(thumbnail);
-        row->addSpacing(6);
-        engineBox = new GlassComboBox;
-        engineBox->setObjectName("searchPanelEngine");
-        engineBox->setAccessibleName(UiText::tr("Image search engine"));
-        engineBox->setToolTip(UiText::tr("Search this image with another engine"));
-        for (const auto &item : engines())
-            engineBox->addItem(item.name, item.id);
-        row->addWidget(engineBox);
-        row->addStretch();
-        backButton = headerTool("back", UiText::tr("Back"), UiText::tr("Back (Alt+Left)"),
-                                "searchPanelBack");
-        reloadButton =
-            headerTool("loop", UiText::tr("Reload"), UiText::tr("Reload"), "searchPanelReload");
-        browserButton =
-            headerTool("browser", UiText::tr("Open in browser"), {}, "searchPanelBrowser");
-        closeButton =
-            headerTool("close", UiText::tr("Close"), UiText::tr("Close (Esc)"), "searchPanelClose");
-        for (auto *button : {backButton, reloadButton, browserButton, closeButton})
-            row->addWidget(button);
-        layout->addWidget(header);
-
-        hintRow = new QWidget;
-        hintRow->setObjectName("searchPanelHintRow");
-        auto *hintLayout = new QHBoxLayout(hintRow);
-        hintLayout->setContentsMargins(16, 0, 12, 6);
-        hintLayout->setSpacing(8);
-        hint = new QLabel;
-        hint->setObjectName("searchPanelHint");
-        hint->setWordWrap(true);
-        hint->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        hintLayout->addWidget(hint, 1);
-        retryButton = new GlassButton(UiText::tr("Retry"));
-        retryButton->setObjectName("searchPanelRetry");
-        retryButton->setFixedHeight(30);
-        retryButton->hide();
-        hintLayout->addWidget(retryButton, 0, Qt::AlignTop);
-        hintRow->hide();
-        layout->addWidget(hintRow);
-
-        progress = new QProgressBar;
-        progress->setObjectName("searchPanelProgress");
-        progress->setTextVisible(false);
-        progress->setFixedHeight(2);
-        progress->hide();
-        layout->addWidget(progress);
-        layout->addSpacing(1); // The hairline under the header.
-
-        createWebView();
-        layout->addWidget(view->widget(), 1);
-
-        connect(engineBox, &QComboBox::currentIndexChanged, this, [this] {
-            const auto chosen = engineBox->currentData().toString();
-            if (chosen != engine)
-                search(chosen);
-        });
-        connect(backButton, &QPushButton::clicked, this, [this] { view->back(); });
-        connect(reloadButton, &QPushButton::clicked, this, [this] { reload(); });
-        connect(browserButton, &QPushButton::clicked, this, [this] { openInBrowser(); });
-        connect(closeButton, &QPushButton::clicked, this, &QWidget::close);
-        connect(retryButton, &QPushButton::clicked, this, [this] { search(engine); });
-        auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), this);
-        connect(escape, &QShortcut::activated, this, &QWidget::close);
-        for (const auto &key : {QKeySequence(Qt::ALT | Qt::Key_Left), QKeySequence(Qt::Key_Back)})
-            connect(new QShortcut(key, this), &QShortcut::activated, this, [this] {
-                if (view->canGoBack())
-                    view->back();
-            });
-        connect(new QShortcut(QKeySequence::Refresh, this), &QShortcut::activated, this,
-                [this] { reload(); });
-
-        poll.setSingleShot(true);
-        poll.setInterval(pollInterval);
-        connect(&poll, &QTimer::timeout, this, [this] {
-            if (stage == Stage::WaitingForInput || blocked != Blocker::None)
-                check();
-        });
-        guard.setSingleShot(true);
-        connect(&guard, &QTimer::timeout, this, [this] {
-            requestId.clear();
-            fail(UiText::tr("%1 did not answer in time. Check the network and retry.")
-                     .arg(engineName(engine)));
-        });
-        // A window still open when the application quits goes first, before its web engine.
-        connect(qApp, &QCoreApplication::aboutToQuit, this, [this] { delete this; });
-
-        resize(initialSize(screen));
-    }
-    ~Window() override {
-        cancelUpload();
-        // The page and its renderer go with the window; the profile stays.
-        delete std::exchange(view, nullptr);
-    }
-    static QSize initialSize(QScreen *screen) {
-        QSize size = defaultSize;
-        if (Modes::host().config) {
-            const auto saved = Modes::host()
-                                   .config()["modes"]
-                                   .toObject()["visual_search"]
-                                   .toObject()["results_size"]
-                                   .toArray();
-            if (saved.size() == 2 && saved[0].toInt() >= 320 && saved[1].toInt() >= 320)
-                size = QSize(saved[0].toInt(), saved[1].toInt());
         }
-        if (screen) {
-            const auto room = screen->availableGeometry().size() - QSize(32, 32);
-            size = size.boundedTo(room).expandedTo(QSize(320, 320));
+        switch (r->stage) {
+        case Stage::Uploading:
+            // A page that finishes while the Rust core uploads belongs to the previous search.
+            return;
+        case Stage::WarmUp:
+            postLens(r);
+            arm(r);
+            return;
+        case Stage::Posted:
+            if (resultsPage(r->engine, at))
+                return showing(r);
+            if (was != Blocker::None && r->blockedSinceSend && !r->resentAfter.contains(int(was))) {
+                r->resentAfter.insert(int(was));
+                postLens(r);
+                arm(r);
+            }
+            return;
+        case Stage::WaitingForInput:
+            if (probe["file"].toBool())
+                return fill(r);
+            r->poll.start();
+            return;
+        case Stage::Filled:
+            if (resultsPage(r->engine, at))
+                showing(r);
+            return;
+        case Stage::Loading:
+            if (resultsPage(r->engine, at))
+                showing(r);
+            return;
+        case Stage::Showing:
+            if (was != Blocker::None || r->state != State::Showing)
+                setState(r, State::Showing);
+            return;
+        default:
+            return;
         }
-        return size;
     }
-    void setImage(const QImage &picture) {
-        image = picture;
-        png.clear();
-        QBuffer buffer(&png);
-        buffer.open(QIODevice::WriteOnly);
-        image.save(&buffer, "PNG");
-        const qreal ratio = devicePixelRatioF();
-        QPixmap tile(thumbnail->size() * ratio);
-        tile.setDevicePixelRatio(ratio);
-        tile.fill(Qt::transparent);
-        QPainter p(&tile);
-        p.setRenderHint(QPainter::Antialiasing);
-        p.setRenderHint(QPainter::SmoothPixmapTransform);
-        QPainterPath clip;
-        const QRectF box(QPointF(), QSizeF(thumbnail->size()));
-        clip.addRoundedRect(box, 8, 8);
-        p.setClipPath(clip);
-        const auto fitted = image.scaled(thumbnail->size() * ratio, Qt::KeepAspectRatioByExpanding,
-                                         Qt::SmoothTransformation);
-        const QRectF source((fitted.width() - box.width() * ratio) / 2,
-                            (fitted.height() - box.height() * ratio) / 2, box.width() * ratio,
-                            box.height() * ratio);
-        p.drawImage(box, fitted, source);
-        p.end();
-        thumbnail->setPixmap(tile);
+    void fill(Result *r) {
+        r->stage = Stage::Filled;
+        r->poll.stop();
+        arm(r);
+        r->view->run(fillScript(r->png), [panel = QPointer<Panel>(q), r](const QVariant &result) {
+            if (!panel || !panel->d->alive(r) || result.toString() == "filled")
+                return;
+            r->stage = Stage::WaitingForInput;
+            r->poll.start();
+        });
     }
-    void search(const QString &id) {
-        engine = knownEngine(id) ? id : QStringLiteral("google");
+    void showing(Result *r) {
+        r->stage = Stage::Showing;
+        r->timer.stop();
+        r->poll.stop();
+        setState(r, State::Showing);
+        // Saved once per engine; a reopened search was saved before.
+        if (!r->recorded.contains(r->engine)) {
+            r->recorded.insert(r->engine);
+            remember(r->image, r->engine, r->url);
+        }
+    }
+
+    // --- Presentation --------------------------------------------------------------------
+    void updateProgress() {
+        const bool busy = current && current->loading && current->state == State::Showing;
+        progress->setVisible(busy);
+    }
+    void updateTools() {
+        const bool page = current && current->view &&
+                          (current->state == State::Showing || current->state == State::Consent ||
+                           current->state == State::Check);
+        backButton->setEnabled(page && current->view->canGoBack());
+        reloadButton->setEnabled(current != nullptr);
+        browserButton->setEnabled(current != nullptr);
+        if (!current)
+            return;
+        browserButton->setToolTip(
+            movable(current->engine)
+                ? UiText::tr("Open these results in your browser")
+                : UiText::tr("Open %1 in your browser. Its results cannot move to another "
+                             "browser, so the image is copied for you to paste there with "
+                             "Ctrl+V.")
+                      .arg(engineName(current->engine)));
+    }
+    void updateView() {
+        if (!current) {
+            stack->setCurrentWidget(card);
+            strip->hide();
+            return;
+        }
+        auto *r = current;
         {
             const QSignalBlocker block(engineBox);
-            engineBox->setCurrentIndex(qMax(0, engineBox->findData(engine)));
+            engineBox->setCurrentIndex(qMax(0, engineBox->findData(r->engine)));
         }
-        const auto title = UiText::tr("Results from %1").arg(engineName(engine));
-        setWindowTitle(title);
-        setAccessibleName(title);
-        cancelUpload();
-        poll.stop();
-        blocked = Blocker::None;
-        freshHistory = true;
-        blockedSinceSend = false;
-        resentAfter.clear();
-        polls = 0;
-        stage = Stage::Showing;
-        setHint(UiText::tr("Searching with %1…").arg(engineName(engine)));
-        setBusy(true);
-        updateButtons();
-        if (engine == "google") {
-            // The first search opens Google itself, as a browser would, so a consent dialog
-            // comes up there; once a choice is stored the upload goes straight out.
-            if (googleVisited()) {
-                postLens();
-            } else {
-                stage = Stage::WarmUp;
-                view->load(QUrl("https://www.google.com/"));
-            }
-        } else if (engine == "tineye") {
-            stage = Stage::WaitingForInput;
-            view->load(QUrl("https://tineye.com/"));
+        const bool page = r->view && (r->state == State::Showing || r->state == State::Consent ||
+                                      r->state == State::Check);
+        if (page) {
+            stack->setCurrentWidget(r->view->widget());
         } else {
-            upload();
+            card->setState(r->state, r->title, r->detail);
+            stack->setCurrentWidget(card);
         }
+        const bool waiting = r->state == State::Consent || r->state == State::Check;
+        strip->setVisible(waiting);
+        if (waiting) {
+            stripText->setText(r->title);
+            stripText->setAccessibleName(r->title);
+            stripRetry->setVisible(r->state == State::Check);
+        }
+        q->setAccessibleName(UiText::tr("Results from %1").arg(engineName(r->engine)));
+        updateTools();
+        updateProgress();
+    }
+    void showOtherEngines(QPushButton *anchor) {
+        otherMenu->clear();
+        for (const auto &item : engines()) {
+            if (current && item.id == current->engine)
+                continue;
+            otherMenu->addAction(item.name, q, [this, id = item.id] { switchEngine(id); });
+        }
+        otherMenu->popup(anchor->mapToGlobal(QPoint(0, anchor->height() + 4)));
+    }
+    void switchEngine(const QString &id) {
+        if (!current || !knownEngine(id))
+            return;
+        current->engine = id;
+        updateChipTip(current);
+        if (q->engineChanged)
+            q->engineChanged(id);
+        start(current);
+        updateView();
     }
     void reload() {
-        if (stage == Stage::Failed || stage == Stage::Uploading || view->url().isEmpty() ||
-            view->url().scheme() == "about")
-            search(engine);
+        if (!current)
+            return;
+        if (current->stage == Stage::Showing && current->view && current->state == State::Showing)
+            current->view->reload();
         else
-            view->reload();
-    }
-    bool receive(const QJsonObject &message) {
-        if (requestId.isEmpty() || message["id"].toString() != requestId)
-            return false;
-        requestId.clear();
-        guard.stop();
-        const auto type = message["type"].toString();
-        if (type == "visual_search_url") {
-            stage = Stage::Showing;
-            setBusy(false);
-            view->load(QUrl(message["url"].toString()));
-        } else if (type == "visual_search_error") {
-            fail(message["text"].toString());
-        }
-        return true;
+            start(current);
+        updateView();
     }
 };
 
-QPointer<Window> current;
-} // namespace
+Panel::Panel(QWidget *overlay) : QWidget(overlay), d(std::make_unique<Private>(this)) {
+    d->overlay = overlay;
+    setObjectName("searchPanel");
+    setAttribute(Qt::WA_NoMousePropagation);
+    setCursor(Qt::ArrowCursor);
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(shadow + 10, shadow + 8, shadow + 10, shadow + 10);
+    layout->setSpacing(6);
 
-void search(const QImage &image, const QString &engine, const QRect &selection, QScreen *screen) {
-    if (!available() || image.isNull())
-        return;
-    const bool opened = !current;
-    if (opened)
-        current = new Window(screen);
-    current->setImage(image);
-    if (opened && screen && selection.isValid() &&
-        !QGuiApplication::platformName().startsWith("wayland")) {
-        // Wayland compositors place new windows themselves.
-        current->move(placement(screen->availableGeometry(), current->size(), selection));
+    // A handle line: the panel reads as a sheet over the frozen screen.
+    auto *header = new QHBoxLayout;
+    header->setSpacing(2);
+    d->engineBox = new GlassComboBox;
+    d->engineBox->setObjectName("searchPanelEngine");
+    Design::styleOverlayChip(d->engineBox);
+    d->engineBox->setAccessibleName(UiText::tr("Image search engine"));
+    d->engineBox->setToolTip(UiText::tr("Search this image with another engine"));
+    d->engineBox->setFocusPolicy(Qt::TabFocus);
+    for (const auto &item : engines())
+        d->engineBox->addItem(item.name, item.id);
+    header->addWidget(d->engineBox);
+    header->addStretch();
+    d->backButton =
+        tool("back", UiText::tr("Back"), UiText::tr("Back (Alt+Left)"), "searchPanelBack");
+    d->reloadButton = tool("loop", UiText::tr("Reload"), UiText::tr("Reload"), "searchPanelReload");
+    d->browserButton = tool("browser", UiText::tr("Open in browser"), {}, "searchPanelBrowser");
+    d->closeButton = tool("close", UiText::tr("Close results"), UiText::tr("Close results (Esc)"),
+                          "searchPanelClose");
+    for (auto *button : {d->backButton, d->reloadButton, d->browserButton, d->closeButton})
+        header->addWidget(button);
+    layout->addLayout(header);
+
+    // The results of this overlay, newest last.
+    d->chipScroll = new QScrollArea;
+    d->chipScroll->setObjectName("searchPanelResults");
+    d->chipScroll->setAccessibleName(UiText::tr("Searches"));
+    d->chipScroll->setFrameShape(QFrame::NoFrame);
+    d->chipScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    d->chipScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    d->chipScroll->setWidgetResizable(true);
+    d->chipScroll->setFixedHeight(chipSize + 8);
+    d->chipScroll->setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget "
+                                 "{ background: transparent; }");
+    d->chipRow = new QWidget;
+    d->chipLayout = new QHBoxLayout(d->chipRow);
+    d->chipLayout->setContentsMargins(0, 0, 0, 0);
+    d->chipLayout->setSpacing(4);
+    d->chipLayout->addStretch();
+    d->chipScroll->setWidget(d->chipRow);
+    d->chipScroll->viewport()->installEventFilter(this);
+    layout->addWidget(d->chipScroll);
+
+    // Consent dialogs and robot checks are the user's: the page shows, and this line says so.
+    d->strip = new QWidget;
+    d->strip->setObjectName("searchPanelHintRow");
+    auto *stripLayout = new QHBoxLayout(d->strip);
+    stripLayout->setContentsMargins(4, 0, 0, 2);
+    stripLayout->setSpacing(6);
+    d->stripText = new QLabel;
+    d->stripText->setObjectName("searchPanelHint");
+    d->stripText->setWordWrap(true);
+    d->stripText->setStyleSheet("font-size: 12px;");
+    stripLayout->addWidget(d->stripText, 1);
+    d->stripRetry = new GlassButton(UiText::tr("Retry"));
+    d->stripRetry->setObjectName("searchPanelHintRetry");
+    d->stripRetry->setProperty("quiet", true);
+    d->stripRetry->setFixedHeight(28);
+    stripLayout->addWidget(d->stripRetry, 0, Qt::AlignTop);
+    d->stripOther = new GlassButton(UiText::tr("Try another engine"));
+    d->stripOther->setObjectName("searchPanelHintOther");
+    d->stripOther->setProperty("quiet", true);
+    d->stripOther->setFixedHeight(28);
+    stripLayout->addWidget(d->stripOther, 0, Qt::AlignTop);
+    d->strip->hide();
+    layout->addWidget(d->strip);
+
+    d->progress = new QWidget;
+    d->progress->setObjectName("searchPanelProgress");
+    d->progress->setFixedHeight(2);
+    d->progress->setStyleSheet(QString("background: %1;").arg(Design::theme().accent.name()));
+    d->progress->hide();
+    layout->addWidget(d->progress);
+
+    d->pageHost = new QWidget;
+    d->pageHost->setObjectName("searchPanelPage");
+    d->stack = new QStackedLayout(d->pageHost);
+    d->stack->setContentsMargins(0, 0, 0, 0);
+    d->card = new StateCard(d->pageHost);
+    d->stack->addWidget(d->card);
+    layout->addWidget(d->pageHost, 1);
+
+    d->otherMenu = new QMenu(this);
+    d->otherMenu->setObjectName("searchPanelOtherEngines");
+
+    connect(d->engineBox, &QComboBox::currentIndexChanged, this,
+            [this] { d->switchEngine(d->engineBox->currentData().toString()); });
+    connect(d->backButton, &QPushButton::clicked, this, [this] {
+        if (d->current && d->current->view && d->current->view->canGoBack())
+            d->current->view->back();
+    });
+    connect(d->reloadButton, &QPushButton::clicked, this, [this] { d->reload(); });
+    connect(d->browserButton, &QPushButton::clicked, this, [this] { d->openInBrowser(); });
+    connect(d->closeButton, &QPushButton::clicked, this, [this] { dismiss(); });
+    for (auto *retry : {d->card->retry, d->stripRetry})
+        connect(retry, &QPushButton::clicked, this, [this] {
+            if (d->current) {
+                d->start(d->current);
+                d->updateView();
+            }
+        });
+    for (auto *other : {d->card->other, d->stripOther})
+        connect(other, &QPushButton::clicked, this, [this, other] { d->showOtherEngines(other); });
+    for (const auto &key : {QKeySequence(Qt::ALT | Qt::Key_Left), QKeySequence(Qt::Key_Back)}) {
+        auto *shortcut = new QShortcut(key, this);
+        shortcut->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(shortcut, &QShortcut::activated, this, [this] {
+            if (d->current && d->current->view && d->current->view->canGoBack())
+                d->current->view->back();
+        });
     }
-    Activation::bringToFront(current);
-    current->search(engine);
+    panels().append(this);
+    d->updateView();
+    hide();
 }
 
-bool receive(const QJsonObject &message) { return current && current->receive(message); }
+Panel::~Panel() {
+    panels().removeAll(this);
+    // The pages and their renderers go first, while the web engine still runs.
+    for (auto &result : d->results) {
+        d->cancelUpload(result.get());
+        result->timer.stop();
+        result->poll.stop();
+        delete std::exchange(result->view, nullptr);
+    }
+    d->current = nullptr;
+}
 
-QWidget *window() { return current; }
+void releaseViews() {
+    for (const auto &panel : panels())
+        if (panel)
+            for (auto &result : panel->d->results)
+                panel->d->dropView(result.get());
+}
+
+void Panel::search(const QImage &image, const QString &engine, const QRectF &area) {
+    if (image.isNull() || !available())
+        return;
+    auto *r = d->add(image, engine, area);
+    // Current before the panel opens, so it opens on the side away from this area.
+    d->current = r;
+    present();
+    d->start(r);
+    d->select(r);
+}
+
+void Panel::reopen(const QJsonObject &saved) {
+    const QImage image(saved["image"].toString());
+    const auto engine = saved["engine"].toString();
+    if (image.isNull() || !available())
+        return;
+    auto *r = d->add(image, engine, {});
+    // A saved search is in History already.
+    r->recorded.insert(r->engine);
+    const QUrl url(saved["url"].toString());
+    d->current = r;
+    present();
+    if (movable(r->engine) && url.isValid() && engineHost(r->engine, url.host()) &&
+        url.scheme() == "https") {
+        r->url = url;
+        d->loadResults(r);
+    } else {
+        d->start(r);
+    }
+    d->select(r);
+}
+
+bool Panel::receive(const QJsonObject &message) {
+    auto *r = d->byRequest(message["id"].toString());
+    if (!r || message["id"].isDouble())
+        return false;
+    r->requestId.clear();
+    const auto type = message["type"].toString();
+    if (type == "visual_search_url") {
+        r->url = QUrl(message["url"].toString());
+        d->loadResults(r);
+    } else if (type == "visual_search_error") {
+        if (message["kind"].toString() == "network")
+            d->networkError(r, message["text"].toString());
+        else
+            d->unavailable(r, message["text"].toString());
+    }
+    return true;
+}
+
+void Panel::place() {
+    if (!d->overlay)
+        return;
+    const QSize size = d->overlay->size();
+    // The side is chosen when the panel opens; it does not jump with each new selection.
+    if (!d->placed) {
+        d->placed = true;
+        const auto at = placement(size, d->current ? d->current->area : QRectF());
+        d->left = at.side && at.rect.center().x() < size.width() / 2;
+    }
+    // A selection in the right half puts a side panel on the left.
+    const auto at =
+        placement(size, d->left ? QRectF(size.width() - 2, 0, 1, 1) : QRectF(1, 0, 1, 1));
+    d->side = at.side;
+    d->body = at.rect;
+    setGeometry(d->body.adjusted(-shadow, -shadow, shadow, shadow));
+}
+
+QRect Panel::freeArea() const {
+    if (!d->overlay)
+        return {};
+    const QRect all = d->overlay->rect();
+    if (isHidden())
+        return all;
+    const QRect body = d->body;
+    if (!d->side)
+        return QRect(all.left(), all.top(), all.width(), std::max(0, body.top() - 8));
+    if (body.left() > all.width() / 2)
+        return QRect(all.left(), all.top(), std::max(0, body.left() - 8), all.height());
+    return QRect(body.right() + 9, all.top(), std::max(0, all.right() - body.right() - 8),
+                 all.height());
+}
+
+void Panel::present() {
+    const bool was = isVisible();
+    place();
+    show();
+    raise();
+    if (!was && visibilityChanged)
+        visibilityChanged();
+}
+
+void Panel::dismiss() {
+    if (isHidden())
+        return;
+    hide();
+    if (visibilityChanged)
+        visibilityChanged();
+}
+
+int Panel::count() const { return int(d->results.size()); }
+State Panel::state() const { return d->current ? d->current->state : State::Loading; }
+QString Panel::engine() const { return d->current ? d->current->engine : QString(); }
+
+void Panel::paintEvent(QPaintEvent *) {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const auto &t = Design::theme();
+    const QRectF body = QRectF(rect()).adjusted(shadow, shadow, -shadow, -shadow);
+    // A soft, slightly lowered shadow, painted: a graphics effect cannot hold a web view.
+    p.setPen(Qt::NoPen);
+    for (int i = shadow; i > 0; --i) {
+        const qreal fade = 1 - qreal(i) / shadow;
+        p.setBrush(QColor(0, 0, 0, int((t.dark ? 14 : 8) * fade * fade + .5)));
+        p.drawRoundedRect(body.adjusted(-i, -i + 4, i, i + 4), radius + i, radius + i);
+    }
+    // The overlay toolbar's material, in its solid state: the panel carries a page.
+    Design::paintOverlayMaterial(p, body, radius, 1);
+    // The page sits on an opaque card, so a page that is still empty does not show the
+    // frozen screen through it.
+    if (d->pageHost) {
+        const QRectF page = QRectF(d->pageHost->geometry()).adjusted(-1, -1, 1, 1);
+        p.setBrush(t.dark ? QColor(30, 30, 34) : QColor(255, 255, 255));
+        p.setPen(QPen(t.dark ? QColor(255, 255, 255, 22) : QColor(0, 0, 0, 20), 1));
+        p.drawRoundedRect(page, 12, 12);
+    }
+    // A handle along the top edge, as on a sheet.
+    p.setPen(Qt::NoPen);
+    p.setBrush(t.dark ? QColor(255, 255, 255, 60) : QColor(0, 0, 0, 40));
+    p.drawRoundedRect(QRectF(body.center().x() - 18, body.top() + 5, 36, 4), 2, 2);
+}
+
+void Panel::resizeEvent(QResizeEvent *event) {
+    QWidget::resizeEvent(event);
+    update();
+}
+
 } // namespace SearchPanel

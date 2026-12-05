@@ -952,9 +952,21 @@
     </message>
     <message>
         <location line="+2"/>
+        <source>Could not read the search history</source>
+        <extracomment>src/history.rs</extracomment>
+        <translation>Не удалось прочитать историю поиска</translation>
+    </message>
+    <message>
+        <location line="+2"/>
         <source>Could not read translation history</source>
         <extracomment>src/history.rs</extracomment>
         <translation>Не удалось прочитать историю переводов</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not save the search in history</source>
+        <extracomment>src/history.rs</extracomment>
+        <translation>Не удалось сохранить поиск в истории</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -1821,7 +1833,7 @@
     <message>
         <location line="+93"/>
         <location line="+1"/>
-        <location filename="../native/history.cpp" line="+26"/>
+        <location filename="../native/history.cpp" line="+27"/>
         <source>Dictation</source>
         <translation>Диктовка</translation>
     </message>
@@ -2112,7 +2124,7 @@
     </message>
     <message>
         <location line="-22"/>
-        <location filename="../native/visual_search.cpp" line="+437"/>
+        <location filename="../native/visual_search.cpp" line="+461"/>
         <source>Search screen area</source>
         <translation>Поиск по области экрана</translation>
     </message>
@@ -2263,7 +2275,6 @@
     </message>
     <message>
         <location line="+5"/>
-        <location filename="../native/search_panel.cpp" line="+619"/>
         <location filename="../native/visual_search.cpp" line="+38"/>
         <source>Close (Esc)</source>
         <translation>Закрыть (Esc)</translation>
@@ -2392,7 +2403,7 @@
         <translation>Авто</translation>
     </message>
     <message>
-        <location line="+93"/>
+        <location line="+110"/>
         <location filename="../native/screen_translate.cpp" line="-544"/>
         <source>Copy translation</source>
         <translation>Копировать перевод</translation>
@@ -2413,7 +2424,7 @@
         <translation>Удалить из истории</translation>
     </message>
     <message numerus="yes">
-        <location line="+180"/>
+        <location line="+263"/>
         <source>%n saved</source>
         <translation>
             <numerusform>%n запись</numerusform>
@@ -2422,7 +2433,8 @@
         </translation>
     </message>
     <message>
-        <location line="+17"/>
+        <location line="+22"/>
+        <location line="+4"/>
         <source>History is off</source>
         <translation>История отключена</translation>
     </message>
@@ -2432,12 +2444,47 @@
         <translation>Включите «Сохранять историю переводов» в Настройки → Режимы, чтобы потом находить здесь свои переводы.</translation>
     </message>
     <message>
-        <location line="+3"/>
+        <location line="-10"/>
+        <location line="+13"/>
         <source>No matches</source>
         <translation>Ничего не найдено</translation>
     </message>
     <message>
+        <location line="-401"/>
+        <source>Searches the picture again</source>
+        <translation>Ищет картинку заново</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Opens the saved results</source>
+        <translation>Открывает сохранённые результаты</translation>
+    </message>
+    <message numerus="yes">
+        <location line="+369"/>
+        <source>%n searches</source>
+        <translation>
+            <numerusform>%n поиск</numerusform>
+            <numerusform>%n поиска</numerusform>
+            <numerusform>%n поисков</numerusform>
+        </translation>
+    </message>
+    <message>
+        <location line="+20"/>
+        <source>No saved search used “%1”.</source>
+        <translation>Нет сохранённых поисков через «%1».</translation>
+    </message>
+    <message>
         <location line="+2"/>
+        <source>No image searches yet</source>
+        <translation>Поисков по картинкам пока нет</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Searches from Search area appear here with their picture, so you can open them again.</source>
+        <translation>Поиски из «Поиска области» появляются здесь вместе с картинкой, чтобы их можно было открыть снова.</translation>
+    </message>
+    <message>
+        <location line="+9"/>
         <source>Nothing in your history contains “%1”.</source>
         <translation>В истории нет записей с «%1».</translation>
     </message>
@@ -2471,13 +2518,13 @@ They stay on this computer.</source>
         <translation>Перевод скопирован</translation>
     </message>
     <message>
-        <location line="+95"/>
-        <location line="+258"/>
+        <location line="+102"/>
+        <location line="+298"/>
         <source>Translation history</source>
         <translation>История переводов</translation>
     </message>
     <message>
-        <location line="-247"/>
+        <location line="-287"/>
         <location filename="../native/ui.cpp" line="+3370"/>
         <source>History</source>
         <translation>История</translation>
@@ -2492,6 +2539,18 @@ They stay on this computer.</source>
         <location line="+1"/>
         <source>Show starred only</source>
         <translation>Только избранное</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <location filename="../native/search_panel.cpp" line="+1240"/>
+        <source>Searches</source>
+        <translation>Поиски</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <location line="+1"/>
+        <source>Show image searches</source>
+        <translation>Показать поиски по картинкам</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -2527,11 +2586,22 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+8"/>
+        <location line="+56"/>
         <source>Saved translations</source>
         <translation>Сохранённые переводы</translation>
     </message>
     <message>
-        <location line="+117"/>
+        <location line="-1"/>
+        <source>Saved image searches</source>
+        <translation>Сохранённые поиски по картинкам</translation>
+    </message>
+    <message>
+        <location line="+85"/>
+        <source>%1 image search, %2. %3</source>
+        <translation>Поиск по картинке через %1, %2. %3</translation>
+    </message>
+    <message>
+        <location line="+7"/>
         <source>%1: %2 — %3</source>
         <translation>%1: %2 — %3</translation>
     </message>
@@ -2677,53 +2747,51 @@ They stay on this computer.</source>
         <translation type="vanished">Авто</translation>
     </message>
     <message>
-        <location filename="../native/search_panel.cpp" line="-272"/>
+        <location filename="../native/search_panel.cpp" line="-100"/>
         <source>Open %1 in your browser. Its results cannot move to another browser, so the image is copied for you to paste there with Ctrl+V.</source>
         <translation>Открыть %1 в браузере. Эти результаты нельзя перенести в браузер, поэтому изображение копируется: вставьте его там через Ctrl+V.</translation>
     </message>
     <message>
-        <location line="+4"/>
+        <location line="-1"/>
         <source>Open these results in your browser</source>
         <translation>Открыть эти результаты в браузере</translation>
     </message>
     <message>
-        <location line="+93"/>
+        <location line="-95"/>
         <source>Choose your cookie settings for %1 below. The search continues afterwards.</source>
         <translation>Выберите ниже настройки cookie для %1. Затем поиск продолжится.</translation>
     </message>
     <message>
-        <location line="+3"/>
         <source>%1 wants to check that you are not a robot. Complete the check below.</source>
-        <translation>%1 хочет убедиться, что вы не робот. Пройдите проверку ниже.</translation>
+        <translation type="vanished">%1 хочет убедиться, что вы не робот. Пройдите проверку ниже.</translation>
     </message>
     <message>
-        <location line="+65"/>
+        <location line="-413"/>
+        <location filename="../native/visual_search.cpp" line="+530"/>
+        <location line="+10"/>
         <source>Could not open the browser.</source>
         <translation>Не удалось открыть браузер.</translation>
     </message>
     <message>
-        <location line="+43"/>
         <source>The page stopped working. Press Reload.</source>
-        <translation>Страница перестала работать. Нажмите «Обновить».</translation>
+        <translation type="vanished">Страница перестала работать. Нажмите «Обновить».</translation>
     </message>
     <message>
-        <location line="+3"/>
+        <location line="+59"/>
         <source>Search results</source>
         <translation>Результаты поиска</translation>
     </message>
     <message>
-        <location line="+42"/>
-        <location line="+1"/>
         <source>Searched area</source>
-        <translation>Выделенная область</translation>
+        <translation type="vanished">Выделенная область</translation>
     </message>
     <message>
-        <location line="+6"/>
+        <location line="+531"/>
         <source>Search this image with another engine</source>
         <translation>Найти изображение в другой поисковой системе</translation>
     </message>
     <message>
-        <location line="+5"/>
+        <location line="+7"/>
         <source>Back</source>
         <translation>Назад</translation>
     </message>
@@ -2733,34 +2801,113 @@ They stay on this computer.</source>
         <translation>Назад (Alt+←)</translation>
     </message>
     <message>
-        <location line="+3"/>
+        <location line="+1"/>
         <location line="+0"/>
         <source>Reload</source>
         <translation>Обновить</translation>
     </message>
     <message>
-        <location line="+2"/>
+        <location line="+1"/>
         <source>Open in browser</source>
         <translation>Открыть в браузере</translation>
     </message>
     <message>
-        <location line="+17"/>
+        <location line="-793"/>
+        <location line="+831"/>
         <location filename="../native/ui.cpp" line="-367"/>
         <location line="+275"/>
-        <location filename="../native/visual_search.cpp" line="-341"/>
-        <location line="+314"/>
+        <location filename="../native/visual_search.cpp" line="-887"/>
+        <location line="+320"/>
         <source>Retry</source>
         <translation>Повторить</translation>
     </message>
     <message>
-        <location line="+48"/>
+        <location line="-825"/>
+        <location line="+830"/>
+        <source>Try another engine</source>
+        <translation>Другая поисковая система</translation>
+    </message>
+    <message>
+        <location line="-525"/>
+        <source>%1 answered with a server error (%2).</source>
+        <translation>%1 ответил ошибкой сервера (%2).</translation>
+    </message>
+    <message>
+        <location line="+11"/>
+        <location line="+100"/>
+        <source>%1 is not available right now</source>
+        <translation>%1 сейчас недоступен</translation>
+    </message>
+    <message>
+        <location line="-99"/>
+        <source>The page stopped working.</source>
+        <translation>Страница перестала работать.</translation>
+    </message>
+    <message>
+        <location line="+47"/>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Result %1: %2</source>
+        <translation>Результат %1: %2</translation>
+    </message>
+    <message>
+        <location line="+34"/>
+        <source>Uploading the selected area…</source>
+        <translation>Загрузка выделенной области…</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Waiting for %1…</source>
+        <translation>Ожидание ответа %1…</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>Could not reach %1</source>
+        <translation>Не удалось связаться с %1</translation>
+    </message>
+    <message>
+        <location line="+109"/>
+        <location line="+8"/>
         <source>%1 did not answer in time. Check the network and retry.</source>
         <translation>%1 не ответил вовремя. Проверьте сеть и повторите.</translation>
     </message>
     <message>
-        <location line="+62"/>
+        <location line="+3"/>
+        <source>%1 did not show results for this image.</source>
+        <translation>%1 не показал результатов для этой картинки.</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>%1 did not show its upload box.</source>
+        <translation>%1 не показал поле для загрузки картинки.</translation>
+    </message>
+    <message>
+        <location line="+17"/>
+        <source>Could not load %1. Check the network connection and retry.</source>
+        <translation>Не удалось загрузить %1. Проверьте подключение к сети и повторите.</translation>
+    </message>
+    <message>
+        <location line="+50"/>
+        <source>%1 asks to confirm you&apos;re not a robot. Complete the check below, or try another engine.</source>
+        <translation>%1 просит подтвердить, что вы не робот. Пройдите проверку ниже или выберите другую поисковую систему.</translation>
+    </message>
+    <message>
+        <location line="+122"/>
         <source>Results from %1</source>
         <translation>Результаты %1</translation>
+    </message>
+    <message>
+        <location line="+60"/>
+        <source>Close results</source>
+        <translation>Закрыть результаты</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Close results (Esc)</source>
+        <translation>Закрыть результаты (Esc)</translation>
     </message>
     <message>
         <location filename="../native/ui.cpp" line="+3"/>
@@ -2816,7 +2963,7 @@ They stay on this computer.</source>
         <location filename="../native/screen_translate.cpp" line="+102"/>
         <location filename="../native/ui.cpp" line="+95"/>
         <location line="+4841"/>
-        <location filename="../native/visual_search.cpp" line="+136"/>
+        <location filename="../native/visual_search.cpp" line="+178"/>
         <source>%1 is turned off. Enable it in Settings → Modes.</source>
         <translation>Режим «%1» выключен. Включите его в разделе «Настройки → Режимы».</translation>
     </message>
@@ -2841,7 +2988,7 @@ They stay on this computer.</source>
         <translation>Выделите текст · Чтение экрана…</translation>
     </message>
     <message>
-        <location filename="../native/history.cpp" line="-270"/>
+        <location filename="../native/history.cpp" line="-300"/>
         <location filename="../native/ui.cpp" line="-35"/>
         <location line="+2003"/>
         <source>Cancel</source>
@@ -3057,7 +3204,7 @@ They stay on this computer.</source>
         <location line="+804"/>
         <location line="+799"/>
         <location line="+2711"/>
-        <location filename="../native/visual_search.cpp" line="-111"/>
+        <location filename="../native/visual_search.cpp" line="-153"/>
         <source>Translate</source>
         <translation>Перевести</translation>
     </message>
@@ -3893,7 +4040,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Повторить перевод</translation>
     </message>
     <message>
-        <location filename="../native/history.cpp" line="-491"/>
+        <location filename="../native/history.cpp" line="-617"/>
         <location filename="../native/modes.cpp" line="+20"/>
         <location line="+0"/>
         <location filename="../native/ui.cpp" line="-2361"/>
@@ -4208,7 +4355,6 @@ Try again, or choose another method in Settings → Text recognition.</source>
     </message>
     <message>
         <location filename="../native/screen_translate.cpp" line="+277"/>
-        <location filename="../native/search_panel.cpp" line="-125"/>
         <location filename="../native/ui.cpp" line="+1"/>
         <location filename="../native/visual_search.cpp" line="+5"/>
         <source>Close</source>
@@ -4477,7 +4623,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Настройки сохранены.</translation>
     </message>
     <message>
-        <location filename="../native/visual_search.cpp" line="-450"/>
+        <location filename="../native/visual_search.cpp" line="-470"/>
         <source>Save selected area</source>
         <translation>Сохранить выделенную область</translation>
     </message>
@@ -4487,40 +4633,40 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Изображения (*.png *.jpg *.webp)</translation>
     </message>
     <message>
-        <location line="+408"/>
+        <location line="+428"/>
         <source>Search actions</source>
         <translation>Действия поиска</translation>
     </message>
     <message>
-        <location line="-328"/>
+        <location line="-344"/>
         <source>Circle or drag over what you want to search · Esc to cancel</source>
         <translation>Обведите или выделите то, что хотите найти · Esc — отмена</translation>
     </message>
     <message>
-        <location filename="../native/search_panel.cpp" line="-212"/>
-        <location filename="../native/visual_search.cpp" line="+82"/>
+        <location filename="../native/search_panel.cpp" line="-299"/>
+        <location filename="../native/visual_search.cpp" line="+92"/>
         <source>Could not prepare the selected area. Select it again.</source>
         <translation>Не удалось подготовить выделенную область. Выделите её ещё раз.</translation>
     </message>
     <message>
-        <location line="-49"/>
+        <location line="-334"/>
         <location filename="../native/visual_search.cpp" line="+20"/>
         <source>Could not open the browser. The results link was copied to the clipboard.</source>
         <translation>Не удалось открыть браузер. Ссылка на результаты скопирована в буфер обмена.</translation>
     </message>
     <message>
-        <location filename="../native/visual_search.cpp" line="+212"/>
+        <location filename="../native/visual_search.cpp" line="+218"/>
         <source>Search screen area. Drag or circle what you want to search. Enter searches the image; Escape cancels.</source>
         <translation>Поиск по области экрана. Выделите или обведите то, что хотите найти. Enter — найти изображение, Escape — отмена.</translation>
     </message>
     <message>
-        <location line="-286"/>
-        <location line="+314"/>
+        <location line="-292"/>
+        <location line="+320"/>
         <source>Search image</source>
         <translation>Найти картинку</translation>
     </message>
     <message>
-        <location filename="../native/search_panel.cpp" line="+248"/>
+        <location filename="../native/search_panel.cpp" line="+622"/>
         <location filename="../native/visual_search.cpp" line="+6"/>
         <source>Image search engine</source>
         <translation>Поисковая система</translation>
@@ -4553,18 +4699,17 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="vanished">Скопировать выделенную область и открыть TinEye, чтобы вставить её</translation>
     </message>
     <message>
-        <location line="+125"/>
+        <location line="+166"/>
         <source>Upload the selected area to %1 and open the results in your browser</source>
         <translation>Загрузить выделенную область в %1 и открыть результаты в браузере</translation>
     </message>
     <message>
-        <location line="+21"/>
+        <location line="+20"/>
         <source>Opening %1…</source>
         <translation>Открывается %1…</translation>
     </message>
     <message>
-        <location filename="../native/search_panel.cpp" line="-152"/>
-        <location line="+301"/>
+        <location filename="../native/search_panel.cpp" line="-379"/>
         <location filename="../native/visual_search.cpp" line="+1"/>
         <source>Searching with %1…</source>
         <translation>Поиск через %1…</translation>
@@ -4590,8 +4735,9 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Изображение сохранено.</translation>
     </message>
     <message>
-        <location filename="../native/search_panel.cpp" line="-239"/>
+        <location filename="../native/search_panel.cpp" line="-207"/>
         <location filename="../native/visual_search.cpp" line="+9"/>
+        <location line="+297"/>
         <source>Image copied. Paste it on %1 with Ctrl+V.</source>
         <translation>Изображение скопировано. Вставьте его на %1 с помощью Ctrl+V.</translation>
     </message>
@@ -4600,17 +4746,17 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="vanished">Вставить на %1</translation>
     </message>
     <message>
-        <location filename="../native/visual_search.cpp" line="+34"/>
+        <location filename="../native/visual_search.cpp" line="-245"/>
         <source>Copy the selected area and open %1, where you paste it with Ctrl+V</source>
         <translation>Скопировать выделенную область и открыть %1, чтобы вставить её через Ctrl+V</translation>
     </message>
     <message>
-        <location line="+205"/>
+        <location line="+214"/>
         <source>Could not capture the screen for searching.</source>
         <translation>Не удалось сделать снимок экрана для поиска.</translation>
     </message>
     <message>
-        <location line="+32"/>
+        <location line="+66"/>
         <source>Image search</source>
         <translation>Поиск по картинкам</translation>
     </message>
@@ -4619,37 +4765,34 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="vanished">TinEye не принимает загрузки из приложений. «Найти картинку» копирует выделенную область и открывает TinEye, где её можно вставить через Ctrl+V.</translation>
     </message>
     <message>
-        <location line="-348"/>
         <source>Search the selected area with %1 and show the results in Ranslator</source>
-        <translation>Найти выделенную область через %1 и показать результаты в Ranslator</translation>
+        <translation type="vanished">Найти выделенную область через %1 и показать результаты в Ranslator</translation>
     </message>
     <message>
-        <location line="+4"/>
+        <location line="-404"/>
         <source>Copy the selected area and open %1 to paste it with Ctrl+V</source>
         <translation>Скопировать выделенную область и открыть %1, чтобы вставить её через Ctrl+V</translation>
     </message>
     <message>
-        <location line="+89"/>
+        <location line="+106"/>
         <source>Image copied. When %1 has opened, paste it with Ctrl+V.</source>
         <translation>Изображение скопировано. Когда %1 откроется, вставьте его с помощью Ctrl+V.</translation>
     </message>
     <message>
-        <location line="+259"/>
+        <location line="+302"/>
         <source>Show results in Ranslator</source>
         <translation>Показывать результаты в Ranslator</translation>
     </message>
     <message>
-        <location line="+3"/>
         <source>Search image shows the engine&apos;s results in a Ranslator window; links on it open in your browser.</source>
-        <translation>«Найти картинку» показывает результаты в окне Ranslator; ссылки из него открываются в браузере.</translation>
+        <translation type="vanished">«Найти картинку» показывает результаты в окне Ranslator; ссылки из него открываются в браузере.</translation>
     </message>
     <message>
-        <location line="+9"/>
         <source>Search image sends the selected area to %1 and shows the results in a Ranslator window. Nothing is sent until you select an area and choose a search.</source>
-        <translation>«Найти картинку» отправляет выделенную область в %1 и показывает результаты в окне Ranslator. Ничего не отправляется, пока вы не выделите область и не выберете поиск.</translation>
+        <translation type="vanished">«Найти картинку» отправляет выделенную область в %1 и показывает результаты в окне Ranslator. Ничего не отправляется, пока вы не выделите область и не выберете поиск.</translation>
     </message>
     <message>
-        <location line="+5"/>
+        <location line="+17"/>
         <source>Search image copies the selected area and opens %1, where you paste it with Ctrl+V. Your browser then uploads it; nothing is sent before that.</source>
         <translation>«Найти картинку» копирует выделенную область и открывает %1, где вы вставляете её через Ctrl+V. Затем изображение загружает браузер; до этого ничего не отправляется.</translation>
     </message>
@@ -4665,9 +4808,33 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Очистить данные поиска</translation>
     </message>
     <message>
-        <location line="-11"/>
         <source>Delete the cookies, cache and history of the results window. Your browser is not affected.</source>
-        <translation>Удалить cookie, кэш и историю окна результатов. Браузер это не затрагивает.</translation>
+        <translation type="vanished">Удалить cookie, кэш и историю окна результатов. Браузер это не затрагивает.</translation>
+    </message>
+    <message>
+        <location line="-463"/>
+        <source>Search the selected area with %1 and show the results beside it</source>
+        <translation>Найти выделенную область через %1 и показать результаты рядом с ней</translation>
+    </message>
+    <message>
+        <location line="+369"/>
+        <source>The saved picture of this search is gone.</source>
+        <translation>Сохранённая картинка этого поиска пропала.</translation>
+    </message>
+    <message>
+        <location line="+45"/>
+        <source>Search image shows the engine&apos;s results in a panel beside the selected area; links on it open in your browser.</source>
+        <translation>«Найти картинку» показывает результаты на панели рядом с выделенной областью; ссылки с неё открываются в браузере.</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Search image sends the selected area to %1 and shows the results in a panel beside it. Nothing is sent until you select an area and choose a search.</source>
+        <translation>«Найти картинку» отправляет выделенную область в %1 и показывает результаты на панели рядом с ней. Ничего не отправляется, пока вы не выделите область и не выберете поиск.</translation>
+    </message>
+    <message>
+        <location line="+29"/>
+        <source>Delete the cookies, cache and history of the results panel. Your browser is not affected.</source>
+        <translation>Удалить cookie, кэш и историю панели результатов. Браузер это не затрагивает.</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -4756,7 +4923,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Копировать весь переведённый текст (Ctrl+C)</translation>
     </message>
     <message>
-        <location filename="../native/visual_search.cpp" line="-574"/>
+        <location filename="../native/visual_search.cpp" line="-675"/>
         <source>Copy image (Ctrl+C)</source>
         <translation>Копировать изображение (Ctrl+C)</translation>
     </message>
@@ -4781,7 +4948,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Не переведено</translation>
     </message>
     <message>
-        <location filename="../native/visual_search.cpp" line="+240"/>
+        <location filename="../native/visual_search.cpp" line="+298"/>
         <source>Open %1 and paste</source>
         <translation>Открыть %1 и вставить</translation>
     </message>
@@ -4797,7 +4964,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Оригинал скопирован</translation>
     </message>
     <message>
-        <location filename="../native/visual_search.cpp" line="-248"/>
+        <location filename="../native/visual_search.cpp" line="-306"/>
         <source>Read the text in the area and search for it</source>
         <translation>Распознать текст в области и найти его</translation>
     </message>
@@ -4817,12 +4984,12 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Повторить перевод неудачных блоков</translation>
     </message>
     <message>
-        <location filename="../native/visual_search.cpp" line="+248"/>
+        <location filename="../native/visual_search.cpp" line="+306"/>
         <source>Retry, or choose More options → Open %1 and paste.</source>
         <translation>Повторите или выберите «Другие параметры» → «Открыть %1 и вставить».</translation>
     </message>
     <message>
-        <location line="-241"/>
+        <location line="-299"/>
         <source>Save the image, or open the search page to paste it</source>
         <translation>Сохранить изображение или открыть страницу поиска, чтобы вставить его</translation>
     </message>
@@ -4863,7 +5030,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
     </message>
     <message>
         <location filename="../native/dictate.cpp" line="-3"/>
-        <location filename="../native/visual_search.cpp" line="-333"/>
+        <location filename="../native/visual_search.cpp" line="-339"/>
         <source>Try again</source>
         <translation>Повторить</translation>
     </message>
@@ -4875,7 +5042,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
     <message>
         <location line="+540"/>
         <location filename="../native/ui.cpp" line="-4443"/>
-        <location filename="../native/visual_search.cpp" line="+306"/>
+        <location filename="../native/visual_search.cpp" line="+312"/>
         <source>Capture mode</source>
         <translation>Режим захвата</translation>
     </message>
@@ -4951,12 +5118,12 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Ввод</translation>
     </message>
     <message>
-        <location line="+451"/>
+        <location line="+567"/>
         <source>Starred</source>
         <translation>Избранное</translation>
     </message>
     <message>
-        <location line="+261"/>
+        <location line="+301"/>
         <source>History &amp; privacy</source>
         <translation>История и конфиденциальность</translation>
     </message>
