@@ -1836,22 +1836,91 @@ class UiTests : public QObject {
         QVERIFY(tray && tray->contextMenu());
         QVERIFY(tray->contextMenu()->findChild<QAction *>("trayClipboard"));
         QVERIFY(tray->contextMenu()->findChild<QAction *>("trayMode_dictate"));
-        // The action bar is a row of actions with an overflow menu for the other modes.
+        // The tray lists the capture modes first, each with its shortcut.
+        auto config = defaults();
+        config["screen_translate"] = QJsonObject{{"sequence", "Ctrl+Alt+E"}, {"taps", 1}};
+        config["visual_search"] = QJsonObject{{"sequence", "Ctrl+Alt+F"}, {"taps", 1}};
+        window.receive({{"type", "config_saved"}, {"config", config}});
+        emit tray->contextMenu()->aboutToShow();
+        QList<QAction *> entries;
+        for (auto *entry : tray->contextMenu()->actions())
+            if (!entry->isSeparator())
+                entries << entry;
+        QCOMPARE(entries.at(1)->objectName(), QString("trayHistory"));
+        QCOMPARE(entries.at(2)->objectName(), QString("trayMode_snapshot"));
+        QCOMPARE(entries.at(3)->objectName(), QString("trayMode_screen_translate"));
+        QCOMPARE(entries.at(4)->objectName(), QString("trayMode_visual_search"));
+        QVERIFY(entries.at(3)->text().startsWith("Translate screen\t"));
+        QVERIFY(entries.at(3)->text().endsWith("Ctrl+Alt+E"));
+        QVERIFY(entries.at(2)->text().endsWith("Ctrl+Alt+O"));
+        QVERIFY(!entries.at(3)->icon().isNull());
+        // The action bar shows the capture modes as labeled buttons; ⋯ keeps the rest.
         auto *more = window.findChild<QPushButton *>("moreActions");
         QVERIFY(more);
         auto *menu = more->findChild<QMenu *>("moreActionsMenu");
         QVERIFY(menu);
-        auto config = defaults();
+        QVERIFY(!menu->findChild<QAction *>("moreMode_screen_translate"));
+        QVERIFY(!menu->findChild<QAction *>("moreMode_visual_search"));
+        QVERIFY(menu->findChild<QAction *>("moreMode_dictate"));
+        QVERIFY(menu->findChild<QAction *>("moreClipboard"));
+        window.resize(760, 640);
+        QCoreApplication::processEvents();
+        const QList<std::tuple<QString, QString, QString>> buttons{
+            {"actionSnapshot", "snapshot", "Ctrl+Alt+O"},
+            {"actionScreenTranslate", "screen_translate", "Ctrl+Alt+E"},
+            {"actionVisualSearch", "visual_search", "Ctrl+Alt+F"}};
+        for (const auto &[name, mode, keys] : buttons) {
+            auto *button = window.findChild<QPushButton *>(name);
+            QVERIFY2(button && button->isVisible(), qPrintable(name));
+            QVERIFY2(!button->text().isEmpty(), qPrintable(name));
+            QVERIFY2(button->toolTip().endsWith(keys), qPrintable(button->toolTip()));
+            button->click();
+            QCOMPARE(sent["action"].toString(), mode);
+        }
+        QCOMPARE(window.findChild<QPushButton *>("actionScreenTranslate")->text(),
+                 QString("Translate screen"));
+        QVERIFY(window.findChild<QPushButton *>("actionScreenTranslate")
+                    ->toolTip()
+                    .contains("Ctrl+Alt+E"));
+        // Narrow windows keep every action, as a glyph with its tooltip.
+        window.resize(380, 640);
+        QCoreApplication::processEvents();
+        auto *bar = window.findChild<QWidget *>("actionBar");
+        QVERIFY(bar);
+        for (auto *button : bar->findChildren<QPushButton *>()) {
+            QVERIFY2(button->isVisible(), qPrintable(button->accessibleName()));
+            QVERIFY2(button->geometry().right() <= bar->width(),
+                     qPrintable(button->accessibleName()));
+            QVERIFY(!button->toolTip().isEmpty());
+        }
+        QVERIFY(named(&window, "Select once")->text().isEmpty());
+        window.resize(760, 640);
+        QCoreApplication::processEvents();
+        // Turned-off modes leave the bar and the tray.
         auto modes = config["modes"].toObject();
         modes["visual_search"] = QJsonObject{{"enabled", false}};
         config["modes"] = modes;
         window.receive({{"type", "config_saved"}, {"config", config}});
-        emit menu->aboutToShow();
-        QVERIFY(menu->findChild<QAction *>("moreMode_screen_translate")->isVisible());
-        QVERIFY(!menu->findChild<QAction *>("moreMode_visual_search")->isVisible());
-        QVERIFY(menu->findChild<QAction *>("moreClipboard"));
+        QVERIFY(window.findChild<QPushButton *>("actionScreenTranslate")->isVisible());
+        QVERIFY(!window.findChild<QPushButton *>("actionVisualSearch")->isVisible());
+        emit tray->contextMenu()->aboutToShow();
+        QVERIFY(!tray->contextMenu()->findChild<QAction *>("trayMode_visual_search")->isVisible());
+        QVERIFY(
+            tray->contextMenu()->findChild<QAction *>("trayMode_screen_translate")->isVisible());
         auto *snapshot = named(&window, "Snapshot");
         QVERIFY(snapshot && !snapshot->property("segment").toBool());
+        if (const auto directory = qEnvironmentVariable("RANSLATOR_TEST_RENDER_DIR");
+            !directory.isEmpty()) {
+            modes["visual_search"] = QJsonObject{{"enabled", true}};
+            config["modes"] = modes;
+            window.receive({{"type", "config_saved"}, {"config", config}});
+            for (const int width : {564, 760, 420}) {
+                window.resize(width, 640);
+                QCoreApplication::processEvents();
+                Design::preview(&window).save(
+                    QString("%1/action-bar-%2.png").arg(directory).arg(width));
+            }
+        }
     }
     void welcome_card_lists_shortcuts_and_is_remembered_once_dismissed() {
         auto config = defaults();
@@ -2600,7 +2669,9 @@ class UiTests : public QObject {
         QVERIFY(!focus());
         auto *listen = named(&window, "Auto translate");
         QVERIFY(listen->isChecked());
-        QCOMPARE(listen->text(), QString("Auto translate"));
+        // Its name stays (as a label, or as the tooltip in a narrow bar).
+        QCOMPARE(listen->property("label").toString(), QString("Auto translate"));
+        QVERIFY(listen->text().isEmpty() || listen->text() == "Auto translate");
         QTest::qWait(30);
         window.launch({{"_window", true}});
         if (QGuiApplication::platformName() == "offscreen")
@@ -2611,7 +2682,7 @@ class UiTests : public QObject {
         QCOMPARE(sent["action"].toString(), QString("continuous"));
         window.receive({{"type", "listening"}, {"mode", "off"}, {"generation", 2}});
         QVERIFY(!listen->isChecked());
-        QCOMPARE(listen->text(), QString("Auto translate"));
+        QVERIFY(listen->text().isEmpty() || listen->text() == "Auto translate");
     }
     void snapshot_reader_preserves_other_cards_and_shift_selection() {
         QImage image(800, 600, QImage::Format_RGB32);
@@ -3653,6 +3724,22 @@ class UiTests : public QObject {
             QCOMPARE(bar->height(), 44);
             QVERIFY(qAbs(bar->geometry().center().x() - 640) <= 1);
             QVERIFY(bar->y() < 40);
+            // The modes are named in the bar, which still fits a 1024 px screen.
+            for (const auto &mode : {"snapshot", "screen_translate", "visual_search"}) {
+                QPushButton *segment = nullptr;
+                for (auto *button : bar->findChildren<QPushButton *>())
+                    if (button->property("overlayMode") == mode)
+                        segment = button;
+                QVERIFY2(segment && segment->isVisible() && !segment->text().isEmpty(), mode);
+            }
+            overlay->resize(1024, 768);
+            QTRY_VERIFY(overlay->rect().contains(bar->geometry()));
+            QVERIFY(bar->width() <= 1024 - 16);
+            if (const auto directory = qEnvironmentVariable("RANSLATOR_TEST_RENDER_DIR");
+                !directory.isEmpty())
+                overlay->grab().save(directory + "/screen-translate-1024.png");
+            overlay->resize(screen.size());
+            QTRY_VERIFY(qAbs(bar->geometry().center().x() - 640) <= 1);
             Modes::receive({{"type", "screen_translate_block"},
                             {"session", session},
                             {"id", 0},
@@ -4074,13 +4161,21 @@ class UiTests : public QObject {
         QCOMPARE(QApplication::clipboard()->text(), "Hello world");
         for (const auto &name : {"Select all", "Copy text", "Open in translator", "Keep open"})
             QVERIFY2(named(view, name) && named(view, name)->isVisible(), name);
-        // Zoom and the other modes wait in the overflow menu.
+        // The other modes are named in the bar itself; zoom waits in the overflow menu.
+        auto *screenSegment = view->findChild<QPushButton *>("snapshotScreenTranslate");
+        auto *searchSegment = view->findChild<QPushButton *>("snapshotVisualSearch");
+        QVERIFY(screenSegment && screenSegment->isVisible() && bar->isAncestorOf(screenSegment));
+        QVERIFY(searchSegment && searchSegment->isVisible() && bar->isAncestorOf(searchSegment));
+        QCOMPARE(screenSegment->property("label").toString(), QString("Translate screen"));
+        QCOMPARE(searchSegment->property("label").toString(), QString("Search area"));
+        if (view->width() >= 1000)
+            QCOMPARE(screenSegment->text(), QString("Translate screen"));
+        QVERIFY(screenSegment->property("glyph").toString() != "search-area");
         QVERIFY(!named(view, "Zoom in")->isVisible());
         view->findChild<QPushButton *>("snapshotMore")->click();
         for (const auto &name : {"Zoom in", "Zoom out", "Fit"})
             QVERIFY2(named(view, name) && named(view, name)->isVisible(), name);
-        QVERIFY(view->findChild<QPushButton *>("snapshotScreenTranslate")->isVisible());
-        QVERIFY(view->findChild<QPushButton *>("snapshotVisualSearch")->isVisible());
+        QVERIFY(!view->findChild<QWidget *>("snapshotMoreMenu")->isAncestorOf(screenSegment));
         named(view, "Zoom in")->click();
         QCOMPARE(view->findChild<QLabel *>("zoomLevel")->text(), "140%");
         named(view, "Fit")->click();
@@ -4156,16 +4251,16 @@ class UiTests : public QObject {
         auto *view = new SnapshotView(image, false, {});
         auto *screenMode = view->findChild<QPushButton *>("snapshotScreenTranslate");
         auto *searchMode = view->findChild<QPushButton *>("snapshotVisualSearch");
-        view->findChild<QPushButton *>("snapshotMore")->click();
+        view->show();
         QVERIFY(screenMode->isVisible() && !searchMode->isVisible());
-        QTest::keyClick(view, Qt::Key_Escape);
-        // The menu is checked each time it opens, after Settings change.
+        // The switcher is checked again when the overflow menu opens, after Settings change.
         modes["screen_translate"] = QJsonObject{{"enabled", false}};
         config["modes"] = modes;
         view->findChild<QPushButton *>("snapshotMore")->click();
         QVERIFY(!screenMode->isVisible() && !searchMode->isVisible());
+        QVERIFY(!view->findChild<QWidget *>("snapshotModes")->isVisible());
         QVERIFY(view->findChild<QWidget *>("snapshotMoreMenu")->isVisible());
-        // A mode turned off after the menu opened explains itself in the overlay.
+        // A mode turned off after the switcher was shown explains itself in the overlay.
         modes["screen_translate"] = QJsonObject{{"enabled", true}};
         config["modes"] = modes;
         QTest::keyClick(view, Qt::Key_Escape);
@@ -4228,10 +4323,13 @@ class UiTests : public QObject {
                 if (width == 1280)
                     QVERIFY(bar->y() > view->height() / 2);
                 QVERIFY2(bar->height() <= 48, "The toolbar is a single short row");
-                QVERIFY2(bar->width() <= 600, "The toolbar leaves the screen to the screenshot");
+                // With the modes named in it, the bar still fits a 1366 px screen with room to
+                // spare.
+                QVERIFY2(bar->width() <= 930, "The toolbar leaves the screen to the screenshot");
                 for (auto *button : bar->findChildren<QPushButton *>())
                     if (button->isVisible())
-                        QVERIFY2(qAbs(button->geometry().center().y() - bar->height() / 2) <= 2,
+                        QVERIFY2(qAbs(button->mapTo(bar, button->rect().center()).y() -
+                                      bar->height() / 2) <= 2,
                                  qPrintable(button->accessibleName()));
                 // The secondary controls wait in the overflow menu until it is opened.
                 QVERIFY(!named(view, "Zoom in")->isVisible());
@@ -4288,7 +4386,7 @@ class UiTests : public QObject {
         auto *status = view->findChild<QLabel *>("snapshotStatus");
         auto *grip = view->findChild<QLabel *>("snapshotBarGrip");
         auto *bar = view->findChild<QWidget *>("snapshotBar");
-        QVERIFY(status->isVisible() && status->text().contains("Keep open"));
+        QVERIFY(status->isVisible() && status->text().contains("Shift"));
         QVERIFY(grip->toolTip().contains(status->text()) && grip->toolTip().contains("reset"));
         QCOMPARE(bar->toolTip(), status->text());
         QTest::mousePress(view, Qt::LeftButton, Qt::NoModifier, QPoint(5, view->height() - 5));

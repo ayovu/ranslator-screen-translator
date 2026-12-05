@@ -959,7 +959,7 @@ class SnapshotView : public QWidget {
     QPushButton *selectAllAction = nullptr, *primaryAction = nullptr, *copyAction = nullptr;
     QPushButton *keepOpenAction = nullptr, *openAction = nullptr;
     QPushButton *moreAction = nullptr, *screenMode = nullptr, *searchMode = nullptr;
-    SnapshotDivider *modesDivider = nullptr;
+    QWidget *modeSwitch = nullptr;
     SnapshotPopover *moreMenu = nullptr;
     // Target language for new selections: the shared searchable picker, in the toolbar itself.
     LanguagePicker *sessionTarget = nullptr;
@@ -1018,9 +1018,15 @@ class SnapshotView : public QWidget {
         toast->move(x, qBound(8, y, qMax(8, height() - toast->height() - 8)));
     }
     QString hintText() const {
-        return cardsMode() ? UiText::tr("Select more text · Drag cards · Esc to leave")
-                           : UiText::tr("Select text · Keep open (or hold Shift) for several "
-                                        "translations · Esc to leave");
+        if (cardsMode())
+            return UiText::tr("Select more text · Drag cards · Esc to leave");
+        auto text = UiText::tr("Select text · Hold Shift for several · Esc to leave");
+        // Points at the mode people miss: the whole screen translated in place.
+        const auto &host = Modes::host();
+        const auto keys = Modes::shortcut("screen_translate");
+        if (!keys.isEmpty() && (!host.config || Modes::enabled(host.config(), "screen_translate")))
+            text += "\n" + UiText::tr("Tip: %1 translates the whole screen").arg(keys);
+        return text;
     }
     // Instructions are shown briefly when they change, not again for every new card, and not
     // at all after the first selection. They stay available as the toolbar's tooltip.
@@ -1119,14 +1125,18 @@ class SnapshotView : public QWidget {
         syncTargetChip();
         updateHint();
     }
-    // Modes turned off in Settings are not offered; the overflow menu is checked as it opens.
+    // Modes turned off in Settings are not offered in the switcher; with neither on, Snapshot
+    // alone needs no switcher.
     void syncModes() {
         const auto &host = Modes::host();
         const auto config = host.config ? host.config() : QJsonObject{};
-        screenMode->setVisible(Modes::enabled(config, "screen_translate"));
-        searchMode->setVisible(Modes::enabled(config, "visual_search"));
-        modesDivider->setVisible(screenMode->isVisibleTo(moreMenu) ||
-                                 searchMode->isVisibleTo(moreMenu));
+        const bool screen = !host.config || Modes::enabled(config, "screen_translate");
+        const bool search = !host.config || Modes::enabled(config, "visual_search");
+        screenMode->setVisible(screen);
+        searchMode->setVisible(search);
+        modeSwitch->setVisible(screen || search);
+        if (toolbar->isVisible())
+            placeToolbar();
     }
     // Closes the toolbar's panels; true when one was open.
     bool closePanels() {
@@ -1181,6 +1191,7 @@ class SnapshotView : public QWidget {
         return covered;
     }
     void placeToolbar() {
+        Design::fitSegments(modeSwitch, toolbar, width() - 16);
         toolbar->adjustSize();
         toolbar->resize(qMin(toolbar->sizeHint().width(), width() - 16),
                         toolbar->sizeHint().height());
@@ -1799,12 +1810,27 @@ class SnapshotView : public QWidget {
         setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
         toolbar = new SnapshotToolbar(this);
         toast = new SnapshotToast(this);
-        // One capsule: grip · select all, copy, keep open, open in translator · target
-        // language and the primary action · overflow menu and cancel.
+        // One capsule: grip · the capture modes, named · select all, copy, keep open, open in
+        // translator · target language and the primary action · zoom menu and cancel.
         auto *controls = new QHBoxLayout(toolbar);
         controls->setContentsMargins(6, 6, 8, 6);
         controls->setSpacing(2);
         controls->addWidget(toolbar->grip);
+        // The same labeled switcher as Translate screen and Search screen area: the other modes
+        // reuse this screenshot.
+        modeSwitch = Design::overlaySegments(Modes::captureSegments(), "snapshot",
+                                             [this](const QString &id) { handOver(id); });
+        modeSwitch->setObjectName("snapshotModes");
+        modeSwitch->setAccessibleName(UiText::tr("Capture mode"));
+        for (auto *segment : modeSwitch->findChildren<QPushButton *>()) {
+            const auto id = segment->property("overlayMode").toString();
+            if (id == "screen_translate")
+                screenMode = segment, segment->setObjectName("snapshotScreenTranslate");
+            else if (id == "visual_search")
+                searchMode = segment, segment->setObjectName("snapshotVisualSearch");
+        }
+        controls->addWidget(modeSwitch);
+        controls->addWidget(new SnapshotDivider);
         // Toolbar buttons leave keyboard focus on the screenshot, so its shortcuts keep
         // working after a click; Tab still reaches them.
         const auto tool = [](const QString &glyph, const QString &name, const QString &tip) {
@@ -1858,8 +1884,7 @@ class SnapshotView : public QWidget {
         }
         controls->addWidget(primaryAction);
         controls->addSpacing(4);
-        moreAction = tool("more", UiText::tr("More options"),
-                          UiText::tr("Zoom, Translate screen and Search screen area"));
+        moreAction = tool("more", UiText::tr("More options"), UiText::tr("Zoom"));
         moreAction->setObjectName("snapshotMore");
         moreAction->setCheckable(true);
         moreAction->setProperty("toggle", true);
@@ -1867,7 +1892,7 @@ class SnapshotView : public QWidget {
         auto *cancel = tool("close", UiText::tr("Cancel"), UiText::tr("Leave the snapshot (Esc)"));
         controls->addWidget(cancel);
 
-        // The overflow menu: zoom, then the modes that can reuse this screenshot.
+        // The overflow menu: zoom. The modes are in the bar itself.
         moreMenu = new SnapshotPopover(this, "snapshotMoreMenu");
         moreMenu->setAccessibleName(UiText::tr("More options"));
         auto *menu = new QVBoxLayout(moreMenu);
@@ -1892,25 +1917,9 @@ class SnapshotView : public QWidget {
         zoomRow->addStretch();
         zoomRow->addWidget(fit);
         menu->addLayout(zoomRow);
-        modesDivider = new SnapshotDivider(Qt::Horizontal);
-        menu->addWidget(modesDivider);
-        const auto row = [&](const QString &glyph, const QString &mode, const QString &name,
-                             const QString &tip) {
-            auto *action = button(Modes::title(mode), name);
-            action->setProperty("glyph", glyph);
-            action->setProperty("navigation", true);
-            action->setFixedHeight(34);
-            action->setFocusPolicy(Qt::TabFocus);
-            action->setToolTip(tip);
-            menu->addWidget(action);
-            return action;
-        };
-        screenMode = row("screen", "screen_translate", "snapshotScreenTranslate",
-                         UiText::tr("Translate every block of text on this screen"));
-        searchMode = row("search-area", "visual_search", "snapshotVisualSearch",
-                         UiText::tr("Search an area of this screenshot on the web"));
         moreMenu->setMinimumWidth(228);
 
+        syncModes();
         syncTargetChip();
         syncActions();
         lastHint = hintText();
@@ -2000,8 +2009,6 @@ class SnapshotView : public QWidget {
             close();
             translateText(text);
         });
-        connect(screenMode, &QPushButton::clicked, this, [this] { handOver("screen_translate"); });
-        connect(searchMode, &QPushButton::clicked, this, [this] { handOver("visual_search"); });
         connect(cancel, &QPushButton::clicked, this, [this] {
             close();
             send({{"type", "cancel"}});
@@ -2416,6 +2423,64 @@ class Window : public GlassWindow {
     QComboBox *sourceLanguage, *targetLanguage;
     QPushButton *translateButton, *continuousButton, *copyButton;
     QPushButton *onceButton, *stopButton;
+    // The bottom action bar: Select once, Auto translate and the capture modes, then ⋯.
+    QWidget *actionBar = nullptr;
+    QPushButton *snapshotButton = nullptr, *screenButton = nullptr, *searchButton = nullptr;
+    QList<QPushButton *> actionButtons;
+    // Shows the capture modes that are on, and drops labels (keeping glyph and tooltip) when the
+    // bar is too narrow for them: Select once and Auto translate first, Translate screen last.
+    void fitActionBar() {
+        if (!actionBar)
+            return;
+        screenButton->setVisible(Modes::enabled(config, "screen_translate"));
+        searchButton->setVisible(Modes::enabled(config, "visual_search"));
+        auto *row = static_cast<QHBoxLayout *>(actionBar->layout());
+        const auto margins = row->contentsMargins();
+        int available = actionBar->width() - margins.left() - margins.right();
+        QList<QPushButton *> shown;
+        for (auto *b : actionButtons)
+            if (!b->isHidden())
+                shown << b;
+        available -= 36 + row->spacing() * shown.size(); // ⋯ and the gaps
+        int needed = 0;
+        for (auto *b : shown) {
+            b->setText(b->property("label").toString());
+            needed += b->sizeHint().width();
+        }
+        // Translate screen keeps its name longest: it is the mode people miss.
+        const QList<QPushButton *> dropOrder{onceButton, continuousButton, snapshotButton,
+                                             searchButton, screenButton};
+        for (auto *b : dropOrder) {
+            if (b->isHidden())
+                continue;
+            const bool compact = needed > available;
+            if (compact) {
+                needed -= b->sizeHint().width() - 36;
+                b->setText({});
+            }
+            b->setMaximumWidth(compact ? 36 : QWIDGETSIZE_MAX);
+            b->setMinimumWidth(36);
+        }
+    }
+    // Each action's tooltip says what it does and its current shortcut.
+    void syncActionTips() {
+        const auto withKeys = [this](const QString &text, const char *id) {
+            const auto keys = bindingDescription(id);
+            return keys.isEmpty() ? text : text + " · " + keys;
+        };
+        onceButton->setToolTip(withKeys(UiText::tr("Select text once"), "once"));
+        continuousButton->setToolTip(withKeys(
+            UiText::tr("Translate each new text selection in other apps; click again to stop"),
+            "continuous"));
+        snapshotButton->setToolTip(withKeys(
+            UiText::tr("Snapshot: freeze the screen and select text to translate"), "snapshot"));
+        screenButton->setToolTip(
+            withKeys(UiText::tr("Translate screen: translate all text on the screen in place"),
+                     "screen_translate"));
+        searchButton->setToolTip(withKeys(UiText::tr("Search screen area: select part of the "
+                                                     "screen and search for it on the web"),
+                                          "visual_search"));
+    }
     QProgressBar *progress;
     TranslationError *translationError = nullptr;
     // The last request sent for translation, so Retry can send it again.
@@ -4797,6 +4862,8 @@ class Window : public GlassWindow {
 
   protected:
     bool eventFilter(QObject *watched, QEvent *event) override {
+        if (watched == actionBar && event->type() == QEvent::Resize)
+            fitActionBar();
         if (event->type() == QEvent::WindowDeactivate && watched == this)
             lastDeactivated.start();
         if (event->type() == QEvent::WindowDeactivate) {
@@ -5048,9 +5115,10 @@ class Window : public GlassWindow {
         connect(stopButton, &QPushButton::clicked, this, [] { send({{"type", "cancel"}}); });
         connect(translateButton, &QPushButton::clicked, this, [this] { translate(); });
         setupTypingConveniences();
-        // Actions, not a segmented control: Select once and Snapshot start something, Auto
-        // translate is a toggle that reads "Auto: on" while active, and ⋯ holds the other ways in.
+        // Actions, not a segmented control: Select once and the capture modes start something,
+        // Auto translate is a toggle, and ⋯ holds the less used ways in.
         auto *modeSurface = new GlassSurface;
+        actionBar = modeSurface;
         modeSurface->setObjectName("actionBar");
         modeSurface->setProperty("radius", 26);
         auto *modes = new QHBoxLayout(modeSurface);
@@ -5070,10 +5138,23 @@ class Window : public GlassWindow {
         continuousButton->setProperty("liveDot", true);
         continuousButton->setCheckable(true);
         auto *snapshot = button(UiText::tr("Snapshot"));
+        snapshotButton = snapshot;
+        snapshot->setObjectName("actionSnapshot");
         snapshot->setAccessibleName(UiText::tr("Snapshot"));
         snapshot->setProperty("glyph", "snapshot");
-        for (auto *b : {onceButton, continuousButton, snapshot}) {
+        // Translate screen and Search screen area are first-class: one click, never hidden in ⋯.
+        screenButton = button(UiText::tr("Translate screen"));
+        screenButton->setObjectName("actionScreenTranslate");
+        screenButton->setAccessibleName(Modes::title("screen_translate"));
+        screenButton->setProperty("glyph", "screen");
+        searchButton = button(UiText::tr("Search area"));
+        searchButton->setObjectName("actionVisualSearch");
+        searchButton->setAccessibleName(Modes::title("visual_search"));
+        searchButton->setProperty("glyph", "search-area");
+        actionButtons = {onceButton, continuousButton, snapshot, screenButton, searchButton};
+        for (auto *b : actionButtons) {
             b->setProperty("quiet", true);
+            b->setProperty("label", b->text());
             b->setFixedHeight(36);
             modes->addWidget(b, 1);
         }
@@ -5084,7 +5165,7 @@ class Window : public GlassWindow {
         auto *moreMenu = new QMenu(more);
         moreMenu->setObjectName("moreActionsMenu");
         QList<QPair<QString, QAction *>> modeEntries;
-        for (const QString id : {"screen_translate", "visual_search", "dictate"}) {
+        for (const QString id : {"dictate"}) {
             auto *entry = moreMenu->addAction(Modes::title(id), this, [id] { action(id); });
             entry->setObjectName(QString("moreMode_%1").arg(id));
             modeEntries.append({id, entry});
@@ -5097,9 +5178,7 @@ class Window : public GlassWindow {
         connect(moreMenu, &QMenu::aboutToShow, this, [this, modeEntries] {
             // Shortcuts may change in Settings; disabled modes are not offered. Each mode keeps
             // its glyph from the welcome card, drawn in the current theme's ink.
-            static const QHash<QString, QString> glyphs{{"screen_translate", "screen"},
-                                                        {"visual_search", "search-area"},
-                                                        {"dictate", "mic"}};
+            static const QHash<QString, QString> glyphs{{"dictate", "mic"}};
             for (const auto &[id, entry] : modeEntries) {
                 const auto keys = bindingDescription(id.toUtf8().constData());
                 entry->setText(Modes::title(id) + (keys.isEmpty() ? QString() : "\t" + keys));
@@ -5113,16 +5192,12 @@ class Window : public GlassWindow {
             moreMenu->popup(
                 more->mapToGlobal(QPoint(more->width() - size.width(), -size.height() - 6)));
         });
-        onceButton->setToolTip(UiText::tr("Select text once · %1").arg(bindingDescription("once")));
-        continuousButton->setToolTip(
-            UiText::tr("Translate each new text selection in other apps; click again to stop · %1")
-                .arg(bindingDescription("continuous")));
-        snapshot->setToolTip(
-            UiText::tr("Snapshot: freeze the screen and select text to translate · %1")
-                .arg(bindingDescription("snapshot")));
+        syncActionTips();
         connect(onceButton, &QPushButton::clicked, this, [] { action("once"); });
         connect(continuousButton, &QPushButton::clicked, this, [] { action("continuous"); });
         connect(snapshot, &QPushButton::clicked, this, [] { action("snapshot"); });
+        connect(screenButton, &QPushButton::clicked, this, [] { action("screen_translate"); });
+        connect(searchButton, &QPushButton::clicked, this, [] { action("visual_search"); });
         layout->addWidget(modeSurface);
 
         status = label(readyHint(), "status");
@@ -5190,19 +5265,39 @@ class Window : public GlassWindow {
         tray->setToolTip(UiText::tr("Ranslator — ready"));
         auto *menu = new QMenu(this);
         menu->addAction(UiText::tr("Open translator"), this, [this] { showCard(); });
+        menu->addAction(Design::icon("history"), UiText::tr("History"), this,
+                        [this] {
+                            showCard();
+                            const auto *panel = History::panel(this);
+                            if (!panel || !panel->isVisible())
+                                History::toggle(this);
+                        })
+            ->setObjectName("trayHistory");
         menu->addSeparator();
-        menu->addAction(UiText::tr("Select once"), this, [] { action("once"); });
-        autoTranslateAction =
-            menu->addAction(UiText::tr("Auto translate"), this, [] { action("continuous"); });
+        // The capture modes first, then the selection tools; each shows its current shortcut
+        // (Settings may change it) and turned-off modes are not offered.
+        const auto trayEntry = [this, menu](const QString &id, const QString &title,
+                                            const QString &glyph) {
+            auto *entry = menu->addAction(title, this, [id] { action(id); });
+            entry->setObjectName(QString("trayMode_%1").arg(id));
+            connect(menu, &QMenu::aboutToShow, entry, [this, entry, id, title, glyph] {
+                const auto keys = bindingDescription(id.toUtf8().constData());
+                entry->setText(title + (keys.isEmpty() ? QString() : "\t" + keys));
+                entry->setIcon(Design::icon(glyph));
+                if (id == "screen_translate" || id == "visual_search" || id == "dictate")
+                    entry->setVisible(Modes::enabled(config, id));
+            });
+            return entry;
+        };
+        trayEntry("snapshot", UiText::tr("Snapshot"), "snapshot");
+        trayEntry("screen_translate", Modes::title("screen_translate"), "screen");
+        trayEntry("visual_search", Modes::title("visual_search"), "search-area");
+        trayEntry("dictate", Modes::title("dictate"), "mic");
+        menu->addSeparator();
+        trayEntry("once", UiText::tr("Select once"), "select");
+        autoTranslateAction = trayEntry("continuous", UiText::tr("Auto translate"), "loop");
         autoTranslateAction->setObjectName("trayAutoTranslate");
         autoTranslateAction->setCheckable(true);
-        menu->addAction(UiText::tr("Snapshot"), this, [] { action("snapshot"); });
-        for (const QString id : {"screen_translate", "visual_search", "dictate"}) {
-            auto *entry = menu->addAction(Modes::title(id), this, [id] { action(id); });
-            entry->setObjectName(QString("trayMode_%1").arg(id));
-            connect(menu, &QMenu::aboutToShow, entry,
-                    [this, entry, id] { entry->setVisible(Modes::enabled(config, id)); });
-        }
         menu->addAction(UiText::tr("Translate clipboard"), this, [this] { translateClipboard(); })
             ->setObjectName("trayClipboard");
         menu->addAction(UiText::tr("Open image…"), this, [this] { openImage(); });
@@ -5740,6 +5835,8 @@ class Window : public GlassWindow {
                 settingsError->setText(UiText::tr("Saved. You can keep changing settings."));
             }
             registerShortcuts();
+            syncActionTips();
+            fitActionBar();
             updateLanguageHint();
             updateTargetChips();
             updateSourceChrome();

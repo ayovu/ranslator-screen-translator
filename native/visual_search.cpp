@@ -217,6 +217,7 @@ class Overlay final : public QWidget {
             bar->hide();
             return;
         }
+        Design::fitSegments(modes, bar, width() - 16);
         bar->adjustSize();
         bar->resize(bar->sizeHint());
         if (!userMovedBar) {
@@ -440,11 +441,8 @@ class Overlay final : public QWidget {
         bar->grip->setToolTip(UiText::tr("Drag to move · Double-click to reset"));
         auto *row = bar->row;
         // The capture modes, to switch without taking a new screenshot where possible.
-        modes = Design::overlaySegments(
-            {{"snapshot", "snapshot", UiText::tr("Snapshot")},
-             {"screen_translate", "screen", Modes::title("screen_translate")},
-             {"visual_search", "search-area", Modes::title("visual_search")}},
-            "visual_search", [this](const QString &id) { switchMode(id); });
+        modes = Design::overlaySegments(Modes::captureSegments(), "visual_search",
+                                        [this](const QString &id) { switchMode(id); });
         modes->setObjectName("visualSearchModes");
         modes->setAccessibleName(UiText::tr("Capture mode"));
         row->addWidget(modes);
