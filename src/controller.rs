@@ -1,6 +1,6 @@
 use ranslator::{
     config::Config,
-    history, ocr, packs,
+    dictionary, history, ocr, packs,
     process::Cancellation,
     provider, snapshot,
     state::{ListenMode, SelectionState, TapCounter, canonical_modifier},
@@ -30,6 +30,7 @@ pub enum Event {
     RegionCompleted(snapshot::Key, Value),
     Models(u64, Result<Vec<String>, String>),
     Packs(u64, Result<(), String>),
+    Dictionary(u64, Value),
 }
 #[derive(Clone)]
 enum Work {
@@ -80,10 +81,12 @@ impl Jobs {
                 Work::Translation { request_id, .. } => Some(request_id.clone()),
                 Work::Ocr(_) => None,
             };
+            let mut lookup = None;
             let result = match work {
                 Work::Translation { text, source, target, request_id } => provider::translate(&config, &text, Some(&source), Some(&target), &cancel)
                     // A request replaced by a newer one (typing, a new selection) is not history.
                     .inspect(|r| if !cancel.load(Ordering::Relaxed) { history::record(&config, history::origin(&request_id), &text, (&source, &target), r) })
+                    .inspect(|r| lookup = dictionary::Request::new(&config, &text, r, &request_id))
                     .map(|r| json!({"type":"translation", "text":r.text, "source":r.source, "target":r.target, "provider":r.provider})),
                 Work::Ocr(path) => ocr::recognize(&config, std::path::Path::new(&path), &cancel).map(|words| json!({"type":"ocr", "path":path, "words":words})),
             };
@@ -97,6 +100,11 @@ impl Jobs {
             } else {
                 Event::Completed(id, value)
             });
+            // After the translation is shown, so the card never arrives before its text. The
+            // controller is free to start the next job meanwhile; that job cancels this lookup.
+            if let Some(entry) = lookup.and_then(|lookup| lookup.run(&cancel)) {
+                let _ = tx.send(Event::Dictionary(id, entry));
+            }
         });
     }
 }
@@ -672,6 +680,11 @@ pub fn run(config: Config, tx: Sender<Event>, rx: Receiver<Event>) {
                 Event::Packs(id, result) => {
                     app.packs_busy = false;
                     crate::emit(json!({"type":"packs_done", "id":id, "error":result.err()}));
+                }
+                Event::Dictionary(id, value) => {
+                    if id == app.jobs.generation {
+                        crate::emit(value);
+                    }
                 }
             }
         }
