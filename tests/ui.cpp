@@ -2029,6 +2029,144 @@ class UiTests : public QObject {
         QSKIP("This fixture writes a private XDG profile; macOS requires its native test machine.");
 #endif
     }
+    void wait_for_image_accepts_only_a_complete_file_that_arrives_late() {
+        QTemporaryDir directory;
+        const auto path = directory.filePath("late.png");
+        QImage image(64, 32, QImage::Format_RGB32);
+        image.fill(Qt::red);
+        QTimer::singleShot(150, [&] { image.save(path); });
+        int result = -1;
+        Capture::waitForImage(this, path, 3000, [&](bool ready) { result = ready; });
+        QTRY_COMPARE_WITH_TIMEOUT(result, 1, 3000);
+        result = -1;
+        Capture::waitForImage(this, directory.filePath("missing.png"), 250,
+                              [&](bool ready) { result = ready; });
+        QTRY_COMPARE_WITH_TIMEOUT(result, 0, 2000);
+        QFile broken(directory.filePath("broken.png"));
+        QVERIFY(broken.open(QIODevice::WriteOnly));
+        broken.write("not an image");
+        broken.close();
+        result = -1;
+        Capture::waitForImage(this, broken.fileName(), 300, [&](bool ready) { result = ready; });
+        QTRY_COMPARE_WITH_TIMEOUT(result, 0, 2000);
+    }
+    void spectacle_hand_off_failures_and_repeats_end_visibly_and_reset_the_purpose() {
+#ifdef Q_OS_LINUX
+        // A fake Spectacle reproduces a hand-off to a resident instance: it exits with code 0
+        // before the screenshot exists. Region mode never falls back to the real portal.
+        QTemporaryDir temporary;
+        const auto imagePath = temporary.filePath("screen.png");
+        QImage screen(640, 400, QImage::Format_RGB32);
+        screen.fill(Qt::white);
+        QVERIFY(screen.save(imagePath));
+        const auto log = temporary.filePath("calls.log");
+        QFile script(temporary.filePath("spectacle"));
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write("#!/bin/sh\necho \"$@\" >> \"$RANSLATOR_TEST_SPECTACLE_LOG\"\n"
+                     "if [ \"$RANSLATOR_TEST_SPECTACLE\" = fail ]; then echo 'KWin refused the "
+                     "screenshot' >&2; exit 1; fi\n"
+                     "out=; while [ \"$#\" -gt 0 ]; do [ \"$1\" = --output ] && out=$2; shift; "
+                     "done\n(sleep 0.2; cp -- \"$RANSLATOR_TEST_IMAGE\" \"$out\") &\nexit 0\n");
+        script.close();
+        QVERIFY(script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        const auto oldPath = qgetenv("PATH"), oldDesktop = qgetenv("XDG_CURRENT_DESKTOP");
+        qputenv("PATH", temporary.path().toUtf8() + ":" + oldPath);
+        qputenv("XDG_CURRENT_DESKTOP", "KDE");
+        qputenv("RANSLATOR_TEST_IMAGE", imagePath.toUtf8());
+        qputenv("RANSLATOR_TEST_SPECTACLE_LOG", log.toUtf8());
+        qputenv("RANSLATOR_TEST_SPECTACLE", "late");
+        const auto restore = qScopeGuard([=] {
+            qputenv("PATH", oldPath);
+            qputenv("XDG_CURRENT_DESKTOP", oldDesktop);
+            qunsetenv("RANSLATOR_TEST_IMAGE");
+            qunsetenv("RANSLATOR_TEST_SPECTACLE_LOG");
+            qunsetenv("RANSLATOR_TEST_SPECTACLE");
+        });
+        auto visibleViews = [] {
+            int count = 0;
+            for (auto *widget : QApplication::topLevelWidgets())
+                if (auto *view = dynamic_cast<SnapshotView *>(widget); view && view->isVisible())
+                    ++count;
+            return count;
+        };
+        auto config = defaults();
+        config["capture_mode"] = "region";
+        config["popup_mode"] = true;
+        Window window(config, true);
+        messages.clear();
+        window.receive({{"type", "capture"}});
+        // A second press while the first capture runs must not kill it.
+        window.receive({{"type", "capture"}});
+        QTRY_COMPARE_WITH_TIMEOUT(visibleViews(), 1, 5000);
+        QFile calls(log);
+        QVERIFY(calls.open(QIODevice::ReadOnly));
+        const auto invocations = QString::fromUtf8(calls.readAll()).trimmed().split('\n');
+        calls.close();
+        QCOMPARE(invocations.size(), 1);
+        QVERIFY(invocations.first().contains("--new-instance"));
+        QVERIFY(std::any_of(messages.begin(), messages.end(),
+                            [](auto v) { return v["type"] == "ocr"; }));
+        // A failure reaches a visible surface with Spectacle's reason, and the next opened image
+        // is a Snapshot again even though an optional mode requested the failed capture.
+        window.receive({{"type", "cancelled"}});
+        for (auto *widget : QApplication::topLevelWidgets())
+            if (auto *view = dynamic_cast<SnapshotView *>(widget))
+                view->close();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        qputenv("RANSLATOR_TEST_SPECTACLE", "fail");
+        Modes::action("screen_translate");
+        auto *quickText = window.findChild<QPlainTextEdit *>("quickTranslation");
+        QVERIFY(quickText);
+        QTRY_VERIFY_WITH_TIMEOUT(quickText->toPlainText().contains("code 1"), 5000);
+        QVERIFY(quickText->toPlainText().contains("KWin refused the screenshot"));
+        QVERIFY(quickText->window()->isVisible());
+        window.launch({{"_image", imagePath}});
+        QTRY_COMPARE_WITH_TIMEOUT(visibleViews(), 1, 3000);
+        for (auto *widget : QApplication::topLevelWidgets())
+            if (auto *view = dynamic_cast<SnapshotView *>(widget))
+                view->close();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+#else
+        QSKIP("Spectacle is a Linux capture backend.");
+#endif
+    }
+    void launcher_activation_token_is_forwarded_and_brings_settings_to_the_front() {
+        const auto oldToken = qgetenv("XDG_ACTIVATION_TOKEN");
+        const auto restore = qScopeGuard([=] {
+            if (oldToken.isEmpty())
+                qunsetenv("XDG_ACTIVATION_TOKEN");
+            else
+                qputenv("XDG_ACTIVATION_TOKEN", oldToken);
+        });
+        qputenv("XDG_ACTIVATION_TOKEN", "launcher-token");
+        QCOMPARE(Activation::launchContext()["_activation_token"].toString(), "launcher-token");
+        qunsetenv("XDG_ACTIVATION_TOKEN");
+        Window window(defaults(), true);
+        window.launch({{"_settings", true}, {"_activation_token", "second-instance-token"}});
+        auto *dialog = window.findChild<QDialog *>();
+        QVERIFY(dialog && dialog->isVisible());
+        // The forwarded token is used once, by the window the launcher asked for.
+        QVERIFY(Activation::pendingToken().isEmpty());
+        // An existing dialog behind other windows or minimized comes back and is activated.
+        QWidget other;
+        other.show();
+        other.activateWindow();
+        QTRY_VERIFY(other.isActiveWindow());
+        dialog->showMinimized();
+        window.launch({{"_settings", true}, {"_activation_token", "another-token"}});
+        QCOMPARE(window.findChild<QDialog *>(), dialog);
+        QVERIFY(!(dialog->windowState() & Qt::WindowMinimized));
+        QTRY_VERIFY(dialog->isActiveWindow());
+        QVERIFY(Activation::pendingToken().isEmpty());
+        // Tokens a tray activation stores in the environment are consumed the same way.
+        qputenv("XDG_ACTIVATION_TOKEN", "tray-token");
+        other.activateWindow();
+        QTRY_VERIFY(other.isActiveWindow());
+        window.launch({{"_window", true}});
+        QTRY_VERIFY(window.isActiveWindow());
+        QVERIFY(qEnvironmentVariable("XDG_ACTIVATION_TOKEN").isEmpty());
+        dialog->close();
+    }
 };
 QTEST_MAIN(UiTests)
 #include "ui.moc"

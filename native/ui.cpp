@@ -1,5 +1,6 @@
 #include "accessibility.hpp"
 #include "actions.hpp"
+#include "activation.hpp"
 #include "autostart.hpp"
 #include "capture.hpp"
 #include "design.hpp"
@@ -1306,9 +1307,7 @@ class QuickPopup : public GlassWindow {
             move(qBound(area.left(), cursor.x() + 18, area.right() - width()),
                  qBound(area.top(), cursor.y() + 20, area.bottom() - height()));
         }
-        show();
-        raise();
-        activateWindow();
+        Activation::bringToFront(this);
         QTimer::singleShot(120, this, [this] { opening = false; });
     }
     void busy() {
@@ -1467,9 +1466,7 @@ class Window : public GlassWindow {
         quickSession = false;
         if (quick)
             quick->hide();
-        show();
-        raise();
-        activateWindow();
+        Activation::bringToFront(this, {}, true);
         sourceText->setFocus(Qt::OtherFocusReason);
         QTimer::singleShot(0, this, [this] {
             if (isVisible() && QApplication::activeWindow() == this)
@@ -2309,8 +2306,9 @@ class Window : public GlassWindow {
     void openSettings() {
         autostart->refresh();
         if (settings) {
-            settings->show();
-            settings->raise();
+            // An existing dialog may be behind other windows; show() and raise() cannot bring it
+            // forward on Wayland.
+            Activation::bringToFront(settings, {}, true);
             return;
         }
         auto *dialog = new GlassDialog(this);
@@ -3058,7 +3056,7 @@ class Window : public GlassWindow {
             }
             send({{"type", "save_config"}, {"config", candidate}});
         });
-        dialog->show();
+        Activation::bringToFront(dialog);
     }
 
   protected:
@@ -3410,6 +3408,8 @@ class Window : public GlassWindow {
         registerShortcuts();
     }
     void launch(const QJsonObject &command) {
+        // The launcher's activation token lets the requested window take focus on Wayland.
+        Activation::adopt(command);
         const auto image = command["_image"].toString();
         if (!image.isEmpty())
             loadImage(image);
@@ -3731,6 +3731,8 @@ extern "C" int ranslator_ui_run(const char *settings, Callback cb, bool backgrou
     static int argc = 1;
     static char name[] = "ranslator";
     static char *argv[] = {name, nullptr};
+    // Read before QApplication: the xcb plugin clears DESKTOP_STARTUP_ID while starting.
+    const auto launchContext = Activation::launchContext();
 #ifdef Q_OS_MACOS
     QCoreApplication::setAttribute(Qt::AA_MacDontSwapCtrlAndMeta);
 #endif
@@ -3748,20 +3750,32 @@ extern "C" int ranslator_ui_run(const char *settings, Callback cb, bool backgrou
     QLocalServer server;
     if (!smoke) {
         if (!lock.tryLock(0)) {
-            QLocalSocket socket;
-            socket.connectToServer("io.github.ranslator.Ranslator");
-            if (socket.waitForConnected(1000)) {
-                const auto startup = QJsonDocument::fromJson(settings).object();
-                socket.write(QJsonDocument(QJsonObject{{"_image", startup["_image"]},
-                                                       {"_action", startup["_action"]},
-                                                       {"_quit", startup["_quit"]},
-                                                       {"_settings", startup["_settings"]},
-                                                       {"_window", startup["_window"]}})
-                                 .toJson(QJsonDocument::Compact) +
-                             "\n");
-                socket.waitForBytesWritten(500);
+            const auto startup = QJsonDocument::fromJson(settings).object();
+            QJsonObject request{{"_image", startup["_image"]},
+                                {"_action", startup["_action"]},
+                                {"_quit", startup["_quit"]},
+                                {"_settings", startup["_settings"]},
+                                {"_window", startup["_window"]}};
+            // Forward this launch's activation token so the running instance may take focus.
+            for (auto it = launchContext.begin(); it != launchContext.end(); ++it)
+                request.insert(it.key(), it.value());
+            const auto line = QJsonDocument(request).toJson(QJsonDocument::Compact) + "\n";
+            // The running instance may be busy for a moment (for example while starting).
+            for (int attempt = 0; attempt < 3; ++attempt) {
+                QLocalSocket socket;
+                socket.connectToServer("io.github.ranslator.Ranslator");
+                if (socket.waitForConnected(1000)) {
+                    socket.write(line);
+                    if (socket.bytesToWrite() == 0 || socket.waitForBytesWritten(1000)) {
+                        socket.waitForDisconnected(2000);
+                        return 0;
+                    }
+                }
+                QThread::msleep(250);
             }
-            return 0;
+            fprintf(stderr, "Ranslator is already running but did not answer. Quit it from the "
+                            "tray (or end the process) and start it again.\n");
+            return 1;
         }
         QLocalServer::removeServer("io.github.ranslator.Ranslator");
         server.setSocketOptions(QLocalServer::UserAccessOption);
@@ -3813,7 +3827,9 @@ extern "C" int ranslator_ui_run(const char *settings, Callback cb, bool backgrou
             }
         });
     } else {
-        const auto startup = QJsonDocument::fromJson(settings).object();
+        auto startup = QJsonDocument::fromJson(settings).object();
+        for (auto it = launchContext.begin(); it != launchContext.end(); ++it)
+            startup.insert(it.key(), it.value());
         QTimer::singleShot(0, window, [startup] {
             send({{"type", "ready"}});
             if (startup.contains("_image") || startup.contains("_quit") ||

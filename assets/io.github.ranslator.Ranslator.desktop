@@ -8,8 +8,29 @@ Icon=io.github.ranslator.Ranslator
 Terminal=false
 Categories=Utility;Translation;
 Keywords=translate;translation;OCR;Ollama;screen;
+StartupNotify=true
 StartupWMClass=ranslator
-Actions=Background;
+Actions=Window;Settings;Snapshot;ScreenTranslate;VisualSearch;Background;
+
+[Desktop Action Window]
+Name=Open translator
+Exec=ranslator --window
+
+[Desktop Action Settings]
+Name=Settings
+Exec=ranslator --settings
+
+[Desktop Action Snapshot]
+Name=Snapshot
+Exec=ranslator --snapshot
+
+[Desktop Action ScreenTranslate]
+Name=Translate screen
+Exec=ranslator --screen-translate
+
+[Desktop Action VisualSearch]
+Name=Search screen area
+Exec=ranslator --visual-search
 
 [Desktop Action Background]
 Name=Start in tray

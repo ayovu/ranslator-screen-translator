@@ -282,9 +282,15 @@ void Portal::bindShortcuts(const QJsonObject &config, std::function<void(QString
         });
 }
 void Portal::activated(const QDBusObjectPath &path, const QString &id, qulonglong,
-                       const QVariantMap &) {
-    if (path.path() == session && trigger)
-        trigger(id);
+                       const QVariantMap &options) {
+    if (path.path() != session || !trigger)
+        return;
+    // GlobalShortcuts v2 passes an xdg-activation token; the window the shortcut opens consumes
+    // it (Qt's xdg-shell requestActivate and Activation::bringToFront read this variable).
+    const auto token = options.value("activation_token").toString();
+    if (!token.isEmpty())
+        qputenv("XDG_ACTIVATION_TOKEN", token.toUtf8());
+    trigger(id);
 }
 #else
 Portal::Portal(QObject *parent) : QObject(parent) {}
