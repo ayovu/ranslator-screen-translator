@@ -248,6 +248,57 @@ class DictationTests : public QObject {
         QVERIFY(!Dictation::isBusy());
     }
 
+    void escape_in_any_ranslator_window_cancels_dictation() {
+        setOptions({{"stop_on_silence", false}});
+        const auto raw = writeRaw("esc.raw", synthetic(100, 0));
+        const QStringList recorder{"/bin/sh", "-c", "while :; do cat \"$1\"; sleep 0.1; done",
+                                   "fake", raw};
+        // The translator window has its own Esc shortcut, as the quick popup does.
+        int windowEscapes = 0;
+        auto *shortcut = new QShortcut(QKeySequence(Qt::Key_Escape), &window);
+        connect(shortcut, &QShortcut::activated, [&windowEscapes] { ++windowEscapes; });
+        const auto guard = qScopeGuard([shortcut] { delete shortcut; });
+        window.show();
+        window.activateWindow();
+        // Not qWaitForWindowActive: a focused Tool window of `window` (the pill) satisfies it.
+        QTRY_COMPARE(QApplication::activeWindow(), &window);
+        source->setFocus();
+        QTest::keyClick(source, Qt::Key_Escape);
+        QCOMPARE(windowEscapes, 1); // Without dictation Esc is left alone.
+
+        Dictation::setRecorderCommand(recorder);
+        Dictation::start();
+        QVERIFY(Dictation::isRecording());
+        auto *hint = Dictation::pill()->findChild<QLabel *>("muted");
+        QVERIFY(hint && hint->text().contains("Esc"));
+        // The pill is never activated; Esc pressed in the translator cancels the recording.
+        QVERIFY(!Dictation::pill()->isActiveWindow());
+        QTest::keyClick(source, Qt::Key_Escape);
+        QVERIFY(!Dictation::isBusy());
+        QCOMPARE(windowEscapes, 1);
+        QVERIFY(!Dictation::pill()->isVisible());
+
+        // While transcribing, Esc cancels the transcription as well.
+        Dictation::start();
+        QTest::qWait(400);
+        Dictation::start();
+        QTRY_VERIFY(!lastOfType("dictate_transcribe").isEmpty());
+        QTest::keyClick(source, Qt::Key_Escape);
+        QCOMPARE(lastOfType("dictate_cancel")["type"].toString(), QString("dictate_cancel"));
+        QVERIFY(!Dictation::isBusy());
+        QCOMPARE(windowEscapes, 1);
+
+        // Started from a global shortcut in another app, Esc goes to that app: no Esc hint.
+        window.hide();
+        QTRY_VERIFY(!QApplication::activeWindow());
+        Dictation::start();
+        QVERIFY(!hint->text().contains("Esc"));
+        for (auto *button : Dictation::pill()->findChildren<QPushButton *>())
+            if (button->accessibleName() == "Cancel dictation")
+                button->click();
+        QVERIFY(!Dictation::isBusy());
+    }
+
     void recorder_failures_are_explained_with_the_raw_message_as_detail() {
         // Common failures of pw-record, parecord and arecord.
         QVERIFY(Dictation::recorderFailure("error: pw_context_connect() failed: Host is down", 1)

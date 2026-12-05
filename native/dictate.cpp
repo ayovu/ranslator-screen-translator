@@ -356,14 +356,20 @@ class Pill : public GlassWindow {
                 cancel();
         });
     }
-    void listening(bool stopOnSilence) {
+    // `escape`: Esc reaches Ranslator, because one of its windows is active. Started from a
+    // global shortcut in another app, Esc belongs to that app and only × cancels.
+    void listening(bool stopOnSilence, bool escape) {
         title->setText(UiText::tr("Listening…"));
         hint->setWordWrap(false);
         hint->setFixedWidth(QWIDGETSIZE_MAX);
         hint->setMinimumWidth(0);
         hint->setToolTip({});
-        hint->setText(stopOnSilence ? UiText::tr("Pause to finish · Esc to cancel")
-                                    : UiText::tr("Press Stop when done · Esc to cancel"));
+        if (escape)
+            hint->setText(stopOnSilence ? UiText::tr("Pause to finish · Esc to cancel")
+                                        : UiText::tr("Press Stop when done · Esc to cancel"));
+        else
+            hint->setText(stopOnSilence ? UiText::tr("Pause to finish")
+                                        : UiText::tr("Press Stop when done"));
         dot->color = recordingColor;
         meter->active = true;
         meter->show();
@@ -429,6 +435,27 @@ struct Session : QObject {
     Session() {
         tick.setInterval(50);
         connect(&tick, &QTimer::timeout, this, [this] { animate(); });
+        // The pill never takes focus (it would steal it from the text being dictated about), so
+        // Esc is caught application-wide: in the translator, the quick popup or the pill.
+        qApp->installEventFilter(this);
+    }
+    bool eventFilter(QObject *watched, QEvent *event) override {
+        const auto type = event->type();
+        if ((type != QEvent::ShortcutOverride && type != QEvent::KeyPress) ||
+            (state != State::Recording && state != State::Transcribing))
+            return QObject::eventFilter(watched, event);
+        const auto *key = static_cast<QKeyEvent *>(event);
+        // Menus, combo box lists and dialogs keep their own Esc.
+        if (key->key() != Qt::Key_Escape || key->modifiers() != Qt::NoModifier ||
+            QApplication::activePopupWidget() || QApplication::activeModalWidget())
+            return QObject::eventFilter(watched, event);
+        if (type == QEvent::ShortcutOverride) {
+            // Deliver Esc as a key press instead of triggering a window's Esc shortcut.
+            event->accept();
+            return true;
+        }
+        cancel();
+        return true;
     }
 
     Pill *ensurePill() {
@@ -466,7 +493,7 @@ struct Session : QObject {
                 fail(message, detail);
         };
         state = State::Recording;
-        ensurePill()->listening(stopOnSilence);
+        ensurePill()->listening(stopOnSilence, QApplication::activeWindow() != nullptr);
         pill->elapsed->setText("0:00");
         pill->place();
         pill->show();

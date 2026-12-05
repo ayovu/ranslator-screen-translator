@@ -14,7 +14,10 @@ uploaded; no model is downloaded by Ranslator.
   popup header. The `dictate` action (tray menu, global shortcut) does the same.
 - Pressing it starts recording and shows a small floating, draggable "listening" pill near the
   bottom of the screen: pulsing dot, live level meter, elapsed time, **Stop** and **Cancel**.
-  Esc cancels.
+  The pill never takes focus, so Esc is caught application-wide while recording or
+  transcribing: it cancels whenever a Ranslator window is active (menus and dialogs keep their
+  own Esc). Started from a global shortcut in another app, Esc belongs to that app; the hint
+  then leaves Esc out and only Cancel stops.
 - Pressing the button / shortcut again, pressing Stop, or about 1.5 s of silence after speech
   ("Stop on silence", on by default) ends the recording. Recording also stops after 2 minutes.
 - The pill switches to "Transcribing…". The text is inserted at the cursor of the source field
