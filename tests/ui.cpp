@@ -3836,6 +3836,24 @@ class UiTests : public QObject {
         QCOMPARE(target->currentText(), "German");
         QVERIFY(target->toolTip().contains("German"));
         view->close();
+        // A target remembered from the translator is where quick selections go, so the bar
+        // names it; it does not turn selections into cards as a choice made here does.
+        config["last_target"] = "fr";
+        auto *remembered = new SnapshotView(image, false, {});
+        QTest::qWait(20);
+        QCOMPARE(remembered->findChild<QComboBox *>("snapshotSessionTarget")->currentText(),
+                 "French");
+        remembered->setWords({QJsonObject{{"x", 100},
+                                          {"y", 300},
+                                          {"width", 120},
+                                          {"height", 30},
+                                          {"line", "1"},
+                                          {"text", "Hallo"}}});
+        QTest::keyClick(remembered, Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(remembered, Qt::Key_Return);
+        QCOMPARE(sent["type"].toString(), "ocr_selected");
+        QVERIFY(!remembered->findChild<QWidget *>("snapshotCard1"));
+        remembered->close();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     }
     // Cards are opaque, so a stacked card never shows the controls of the card beneath, and

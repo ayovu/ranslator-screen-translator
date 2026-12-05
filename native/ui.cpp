@@ -221,6 +221,13 @@ static QString snapshotPreferredLanguage() {
     const auto &host = Modes::host();
     return host.config ? host.config().value("preferred_language").toString() : QString();
 }
+// The target chosen by hand in the translator or popup; quick Snapshot selections use it too.
+static QString snapshotRememberedTarget() {
+    const auto &host = Modes::host();
+    const auto target =
+        host.config ? host.config().value("last_target").toString("auto") : QString("auto");
+    return target.isEmpty() ? QString("auto") : target;
+}
 static QString automaticTargetLabel(const QString &resolved) {
     return resolved.isEmpty() || resolved == "auto"
                ? UiText::tr("Automatic target")
@@ -497,8 +504,10 @@ struct SnapshotSession {
     QString id = QUuid::createUuid().toString(QUuid::Id128);
     int nextCard = 0, nextRequest = 0;
     bool multiple = false, keepOpen = false;
-    // Target language for new selections, chosen in the toolbar.
-    QString target = "auto";
+    // Target language for new selections: the remembered target until one is chosen in the
+    // toolbar, which then turns selections into cards.
+    QString target = snapshotRememberedTarget();
+    bool targetChosen = false;
     QList<QPointer<SnapshotView>> views;
 };
 
@@ -947,8 +956,7 @@ class SnapshotView : public QWidget {
     }
     // Selections become cards in this snapshot instead of one quick translation.
     bool cardsMode() const {
-        return sharedSession->multiple || sharedSession->keepOpen ||
-               sharedSession->target != "auto";
+        return sharedSession->multiple || sharedSession->keepOpen || sharedSession->targetChosen;
     }
     QString selectedText(bool fallbackToAll) const {
         QString text, line;
@@ -1010,7 +1018,7 @@ class SnapshotView : public QWidget {
         sessionTarget->ensurePolished();
         const int text = sessionTarget->fontMetrics().horizontalAdvance(
             sessionTarget->lineEdit()->hasFocus() ? name : sessionTarget->currentText());
-        sessionTarget->setFixedWidth(qBound(80, text + 30, 200));
+        sessionTarget->setFixedWidth(qBound(80, text + 38, 210));
         if (toolbar->isVisible())
             placeToolbar();
     }
@@ -1861,6 +1869,8 @@ class SnapshotView : public QWidget {
             const auto value = languageValue(sessionTarget);
             if (value.isEmpty())
                 return;
+            sharedSession->targetChosen =
+                sharedSession->targetChosen || value != sharedSession->target;
             sharedSession->target = value;
             // Back to the screenshot, so its shortcuts work again.
             setFocus();
