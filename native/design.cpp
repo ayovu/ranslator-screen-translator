@@ -121,8 +121,14 @@ class PaletteObserver final : public QObject {
             const auto palette = qApp->palette();
             systemDark = palette.color(QPalette::Window).lightness() < 128;
             systemAccent = paletteAccent(palette);
-            if (configured)
+            if (configured) {
                 configure(lastConfig);
+                // A new desktop palette can leave opaque Base/Window fills on existing
+                // viewports even when our derived theme is unchanged; re-apply the sheet.
+                applyingStyle = true;
+                qApp->setStyleSheet(qApp->styleSheet());
+                applyingStyle = false;
+            }
         }
         return false;
     }
@@ -239,9 +245,11 @@ void configure(const QJsonObject &config) {
       QLabel#error { color: #d65c75; font-size: 12px; }
       QLabel#fieldLabel { font-size: 13px; font-weight: 500; }
       QLabel#provider { color: %2; font-size: 11px; }
+      QLabel#characterCount { color: %2; font-size: 11px; }
       QPlainTextEdit { background: transparent; border: none; font-size: 14px; padding: 0; selection-background-color: #487ff2; }
       QPlainTextEdit#quickTranslation { font-size: 18px; }
       QPlainTextEdit#translation { font-size: 23px; }
+      QPlainTextEdit[stale="true"] { color: %2; }
       QComboBox, QLineEdit, QSpinBox { background: %3; border: 1px solid %4; border-radius: 10px; padding: 9px 11px; selection-background-color: #487ff2; }
       QSpinBox QLineEdit { background: transparent; border: none; padding: 0 0 0 10px; }
       QSpinBox { min-height: 22px; padding: 8px 40px 8px 12px; }
@@ -445,7 +453,10 @@ static void paintGlassWindow(QWidget *widget, QPainter &p) {
     p.setClipPath(path);
     if (preview && glass)
         paintPreviewMaterial(p, body);
-    QColor tint = current.dark ? QColor(22, 22, 26) : QColor(248, 248, 250);
+    // Without blur the body is a little darker than the white text panes, so they stay distinct.
+    QColor tint = current.dark ? QColor(22, 22, 26)
+                  : glass      ? QColor(248, 248, 250)
+                               : QColor(238, 238, 242);
     if (glass)
         tint.setAlpha(current.dark ? 182 : (macStyle ? 150 : 196));
     p.fillPath(path, tint);
@@ -519,6 +530,9 @@ static QString symbolName(const QString &glyph) {
                                                {"keyboard", "keyboard"},
                                                {"appearance", "circle.lefthalf.filled"},
                                                {"pin", "pin"},
+                                               {"speak", "speaker.wave.2"},
+                                               {"stop", "stop.fill"},
+                                               {"check", "checkmark"},
                                                {"power", "power"}};
     return names.value(glyph);
 }
@@ -568,6 +582,9 @@ static bool drawDesktopSymbol(QPainter &p, const QString &glyph, QRectF rect, QC
         {"spark", {"accessories-dictionary-symbolic", "accessories-dictionary"}},
         {"keyboard", {"input-keyboard-symbolic", "input-keyboard"}},
         {"pin", {"view-pin-symbolic", "window-pin"}},
+        {"speak", {"audio-volume-high-symbolic", "audio-volume-high"}},
+        {"stop", {"media-playback-stop-symbolic", "media-playback-stop"}},
+        {"check", {"object-select-symbolic", "dialog-ok"}},
         {"power", {"system-shutdown-symbolic", "system-shutdown"}}};
     // Keep our language and appearance outlines: KDE can resolve even a "-symbolic"
     // request to a colored tile whose alpha mask loses its detail when tinted.
@@ -720,13 +737,31 @@ void drawGlyph(QPainter &p, const QString &name, QRectF rect, QColor color, bool
         a.closeSubpath();
         p.drawPath(a);
         p.drawLine(QPointF(12, 14), QPointF(12, 21));
+    } else if (name == "speak") {
+        QPainterPath a;
+        a.moveTo(4, 9.5);
+        a.lineTo(7.5, 9.5);
+        a.lineTo(12, 5.5);
+        a.lineTo(12, 18.5);
+        a.lineTo(7.5, 14.5);
+        a.lineTo(4, 14.5);
+        a.closeSubpath();
+        p.drawPath(a);
+        p.drawArc(QRectF(10, 8, 6, 8), -50 * 16, 100 * 16);
+        p.drawArc(QRectF(10, 4.5, 10, 15), -50 * 16, 100 * 16);
+    } else if (name == "stop") {
+        p.drawRoundedRect(QRectF(7, 7, 10, 10), 2.2, 2.2);
+    } else if (name == "check") {
+        p.drawLine(QPointF(5, 12.5), QPointF(10, 17.5));
+        p.drawLine(QPointF(10, 17.5), QPointF(19, 7));
     }
     p.restore();
 }
 QImage glyphSheet() {
     const QStringList names{"select",   "loop",     "scan",       "arrow",    "swap",
                             "copy",     "close",    "expand",     "settings", "spark",
-                            "language", "keyboard", "appearance", "power",    "pin"};
+                            "language", "keyboard", "appearance", "power",    "pin",
+                            "speak",    "stop",     "check"};
     const QList<int> sizes{16, 20, 24, 48};
     const int cell = 60, label = 96, scale = 2;
     const int columns = sizes.size() * 2;
@@ -1024,15 +1059,34 @@ void GlassSurface::paintEvent(QPaintEvent *) {
     QRectF r = QRectF(rect()).adjusted(.7, .7, -.7, -.7);
     // Bars with a large radius are capsules; cards share one concentric-looking radius.
     const double requested = property("radius").isValid() ? property("radius").toDouble() : 0;
-    const double radius = requested >= 23 ? r.height() / 2 : 14;
+    const double radius = requested >= 23 ? r.height() / 2 : property("pane").isValid() ? 16 : 14;
     QColor fill, edge = dark ? QColor(255, 255, 255, 20) : QColor(0, 0, 0, 16);
+    const QString pane = property("pane").toString();
     if (property("overlayToolbar").toBool())
         fill = dark ? QColor(38, 38, 42, 246) : QColor(250, 250, 252, 246);
+    else if (pane == "input")
+        // An editable text pane reads as a field: a clearly lighter panel with a defined edge.
+        fill = dark ? QColor(255, 255, 255, 22) : QColor(255, 255, 255, 190);
+    else if (pane == "output")
+        fill = dark ? QColor(255, 255, 255, 8) : QColor(255, 255, 255, 112);
     else
         fill = dark ? QColor(255, 255, 255, 12) : QColor(255, 255, 255, 48);
+    if (!pane.isEmpty())
+        edge = dark ? QColor(255, 255, 255, 24) : QColor(0, 0, 0, 22);
     p.setBrush(fill);
     p.setPen(QPen(edge, 1));
     p.drawRoundedRect(r, radius, radius);
+    if (pane == "input") {
+        // Keyboard focus anywhere in the pane draws the accent ring, as a native field does.
+        auto *focus = QApplication::focusWidget();
+        if (focus && (focus == this || isAncestorOf(focus)) && window()->isActiveWindow()) {
+            QColor ring = Design::theme().accent;
+            ring.setAlpha(dark ? 200 : 170);
+            p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(ring, 1.6));
+            p.drawRoundedRect(r.adjusted(.6, .6, -.6, -.6), radius - .6, radius - .6);
+        }
+    }
     // At rest the thumb follows the checked segment's current geometry; only a running
     // animation uses the interpolated rectangle.
     // Design previews render the settled state; they do not advance animations.
