@@ -788,7 +788,11 @@ class ScreenTranslateView : public QWidget {
                                                               : block.original);
         bubbleText->setFont(Design::textFont(font(), block.source));
         bubble->setFixedWidth(int(std::clamp(block.box.width() + 40, 260.0, 520.0)));
-        bubble->adjustSize();
+        // As tall as the wrapped text at this width, with no spare room between the lines.
+        bubble->layout()->activate();
+        bubble->resize(bubble->width(), bubble->layout()->hasHeightForWidth()
+                                            ? bubble->layout()->totalHeightForWidth(bubble->width())
+                                            : bubble->sizeHint().height());
         const QRectF anchor = block.laidOut ? block.box : map(block.rect);
         QPoint position(int(anchor.left()), int(anchor.bottom() + 10));
         if (position.y() + bubble->height() > height() - 8)
