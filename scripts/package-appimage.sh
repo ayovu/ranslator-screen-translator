@@ -8,6 +8,9 @@ dist="${RANSLATOR_DIST_DIR:-$repo/dist/native-linux-$arch}"
 appdir="${RANSLATOR_APPDIR:-$repo/build/AppDir}"
 target="${CARGO_TARGET_DIR:-$repo/target}"
 mkdir -p build/tools "$dist"
+# Bundles leave Qt WebEngine (about 280 MB) out: Search area opens results in the browser.
+# The Flatpak wraps this AppDir, so it is built the same way.
+export RANSLATOR_WEBENGINE=0
 cargo build --release --locked
 file="$repo/build/tools/linuxdeploy-$arch.AppImage"
 python3 - "$file" <<'FETCH_TOOL'

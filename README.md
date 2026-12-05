@@ -47,6 +47,8 @@ cargo run --release --locked -- --window
 
 On Linux, `scripts/install.sh` installs to `~/.local`.
 
+Optional: with Qt WebEngine installed (Arch `qt6-webengine`, Debian/Ubuntu `qt6-webengine-dev`, Fedora `qt6-qtwebengine-devel`), Search screen area shows image search results in a Ranslator window instead of the browser. `RANSLATOR_WEBENGINE=0 cargo build --release --locked` builds without it; release bundles leave it out.
+
 ## Contribute
 
 Bug reports, focused pull requests and platform testing are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md); platform ports and coding agents should also follow the [shared architecture guide](docs/AGENT_GUIDE.md).

@@ -28,6 +28,11 @@ cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked --all-targets
 options=(-DRANSLATOR_UI_TESTS=ON -DRANSLATOR_FONT_TESTS=ON)
+# RANSLATOR_WEBENGINE=0 checks the build without the Search area results window, as Cargo does.
+case "${RANSLATOR_WEBENGINE:-1}" in
+    0 | [Oo][Ff][Ff] | [Nn][Oo] | [Ff][Aa][Ll][Ss][Ee]) options+=(-DRANSLATOR_WEBENGINE=OFF) ;;
+    *) options+=(-DRANSLATOR_WEBENGINE=ON) ;;
+esac
 if [[ -n "$i18n_lrelease" ]]; then
     options+=(-DRANSLATOR_I18N_TESTS=ON "-DRANSLATOR_LRELEASE=$i18n_lrelease")
 else

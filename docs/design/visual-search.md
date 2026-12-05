@@ -3,7 +3,10 @@
 Circle to Search for the Linux desktop: press the `visual_search` shortcut
 (default Ctrl+Alt+F), use the tray entry or run `ranslator --visual-search`, then
 drag or circle part of the frozen screen. The selected area can be searched as an
-image or as recognized text, translated, copied or saved.
+image or as recognized text, translated, copied or saved. Builds with Qt WebEngine
+show image search results in a Ranslator window (see
+[Results in a Ranslator window](#results-in-a-ranslator-window)); the browser flows
+below are what every other build, and that window's **Open in browser**, use.
 
 ## How an image reaches each engine
 
@@ -40,6 +43,68 @@ on the engine's own domain (`*.bing.com`, `*.yandex.com`). Consent pages are
 reported as errors. The app never uploads to Google Lens or TinEye
 (`PASTE_ENGINES` in `src/modes/visual_search.rs`).
 
+## Results in a Ranslator window
+
+A web view inside Ranslator is the client that uploads, so Google Lens and TinEye
+results no longer need the paste step: their session belongs to the window. Search
+image then closes the overlay and opens an ordinary, opaque window ("Results from
+<engine>") beside the selection, where the platform lets applications place windows
+(on Wayland the compositor places it). Its header shows the searched area, an engine
+switcher that searches the same image again, **Back** (`Alt+Left`), **Reload**,
+**Open in browser** and **Close** (`Esc`). The window remembers its size
+(560 × 820 by default).
+
+| Engine | In the window | Checked 2026-12-05 (nested KWin, German IP, synthetic Japanese flag) |
+| --- | --- | --- |
+| Google Lens | The page itself posts `encoded_image` to `https://lens.google.com/upload?ep=ccm&s=&st=<ms>`, as Lens's own form does. A profile that has never seen Google opens `https://www.google.com/` first, so its cookie dialog comes up before anything is sent. | Fresh profile: google.com showed the cookie dialog; the window waited and said so. After "Reject all" (clicked by hand in the throwaway profile) the window posted the image and Google showed the results ("Übersicht mit KI": the flag of Japan, Wikimedia and Wikipedia matches). Later searches posted at once. |
+| Bing | Rust upload as before; the window loads the results URL. | "Flag Of Japan", 13,200 results. Bing's cookie banner was left alone. |
+| Yandex | Rust upload as before; the window loads the results URL. | "Флаг Японии" with ru.wikipedia.org. Yandex's cookie banner was left alone. |
+| TinEye | The window opens `https://tineye.com/`; once its upload box (`input[type=file]`) is there, the image goes into it through `DataTransfer` and a `change` event, as if chosen in a file dialog. | Cloudflare's "Verify you are human" check came up; it was left alone, as the window's header asked the user to complete it. The fill step is covered by the automated tests only. |
+
+Rules for the page:
+
+- **Consent and robot checks are the user's.** A probe script reads the page (Google's
+  cookie dialog buttons `#W0wltc`/`#L2AGLb`, consent forms and frames, `consent.*` hosts,
+  Google `/sorry`, Yandex `showcaptcha`, Cloudflare and reCAPTCHA markers) and the header
+  names what is waiting. Nothing is clicked, solved or bypassed. The window looks again
+  until it is gone, then continues: Google's upload is sent then, and sent again once if a
+  consent page or check came between the upload and the results.
+- **Links.** Main-frame navigations stay only on the engine's own site: `google.<tld>`,
+  `www.google.<tld>`, `lens.google.com`, `consent.google.<tld>` (not `accounts.google.com`);
+  `*.bing.com`; `yandex.<tld>` and its subdomains, `ya.ru`; `tineye.com`. Everything else,
+  `target=_blank`, `window.open()`, Google's `/url?q=` (its target) and `/goto`, Bing's
+  `/ck/` and Yandex's `/clck/` click trackers open in the default browser while the
+  window keeps its page. Frames inside the page stay. `data:`, `file:`, `javascript:` and
+  other schemes are refused. Downloads are cancelled and their `http(s)` URL goes to the
+  browser. `SearchPanel::navigation()` and `newWindow()` are pure functions with unit
+  tests.
+- **History** starts again with each search, so **Back** never reaches another engine's
+  page.
+- **Open in browser**: Bing and Yandex results URLs open as they are. Google Lens and
+  TinEye results cannot move to another client, so the button copies the image and opens
+  the engine's paste page, as the browser flow does (its tooltip says so).
+
+The profile is persistent and the window's own: cookies (a consent choice), cache and
+history live in `$XDG_DATA_HOME/ranslator/web` and `$XDG_CACHE_HOME/ranslator/web`,
+apart from any browser. Its user agent is Qt WebEngine's own without the
+`QtWebEngine/…` token, so it reads as Chrome; its Accept-Language follows the interface
+language, and pages get
+no camera, location, notifications, plugins, PDF viewer or full screen. Settings → Modes
+→ **Clear search data** deletes cookies, cache and visited links (or the two folders
+when the window has not been used since Ranslator started).
+
+Nothing of WebEngine runs before the first search: the profile and view are created
+then, and the window, page and renderer go when it closes (the profile stays until
+quit). Startup only sets `Qt::AA_ShareOpenGLContexts`, which WebEngine needs before the
+application object exists (`Placement::prepareApplication()`). On quit the window and
+then the profile are deleted while the engine still runs, so cookies reach the disk and
+its threads stop before the process exits.
+
+Builds: CMake option `RANSLATOR_WEBENGINE` (default on for source builds, used when
+`Qt6::WebEngineWidgets` is found); `RANSLATOR_WEBENGINE=0` turns it off for `cargo build`.
+Release bundles (AppImage, portable, Flatpak, macOS) set it off: WebEngine is about
+280 MB. Without it Settings shows no window options and nothing changes.
+
 ## Fallbacks
 
 - **Paste.** For Google Lens and TinEye, or when a Bing or Yandex upload fails,
@@ -63,7 +128,9 @@ reported as errors. The app never uploads to Google Lens or TinEye
 
 Nothing leaves the computer until the user has selected an area and chosen a
 search. The one exception is the opt-in setting "After selecting → Search the
-image". With it, the first selection is searched immediately.
+image". With it, the first selection is searched immediately. In the results window
+the engine's page also loads its own scripts and sets its cookies in the window's
+profile, as in a browser; the selected area is the only image sent.
 
 The selection is scaled down to at most 2048 px on its longer side and written
 as a PNG to Ranslator's temporary directory. The Rust worker deletes it as
@@ -106,7 +173,7 @@ sends only the recognized text to the chosen text search engine.
 
 | Direction | Message | Fields |
 | --- | --- | --- |
-| native → Rust | `visual_search_upload` | `id`, `path`, `engine` |
+| native → Rust | `visual_search_upload` | `id`, `path`, `engine` (the results window's ids are strings, `results-<n>`; the overlay's are numbers) |
 | native → Rust | `visual_search_ocr` | `id`, `path`, `purpose` (`search` or `translate`) |
 | native → Rust | `visual_search_cancel` | `id` |
 | native → Rust | `ui_state` | `modes`: `{"visual_search": {"engine": …}}`, the engine chosen on the bar (saved as the Image search setting) |
@@ -127,15 +194,20 @@ or stale replies are dropped on both sides.
 | `text_engine` | `google`, `bing`, `duckduckgo`, `yandex`, `custom` | `google` |
 | `custom_text_url` | `http(s)` URL with `{query}`; required for `custom` | empty |
 | `action_after_select` | `ask`, `search`, `translate` | `ask` |
+| `results_in_app` | bool: "Show results in Ranslator" (builds with WebEngine) | `true` |
+| `results_size` | `[width, height]` of the results window, saved through `ui_state` when it closes (320–8192 each) | `[560, 820]` |
 
 ## Limitations
 
 - These upload endpoints are undocumented, and the engines can change them. A
   change shows up as "did not return a results page", which offers the paste
   fallback.
-- Google Lens and TinEye always need the paste step (Ctrl+V on the opened
-  page). Uploading from a generated local page was tried for Google and fails in
-  the EU; see the table above.
+- Without the results window, Google Lens and TinEye always need the paste step
+  (Ctrl+V on the opened page). Uploading from a generated local page was tried for
+  Google and fails in the EU; see the table above.
+- In the window, Google answered in German for a German IP even with an English
+  Accept-Language (it offers "Change to English"); TinEye's Cloudflare check must be
+  passed by hand before its upload box appears.
 - Translate reads the text and hands it to the translator window. It does not
   translate the image in place; that is what Translate screen does.
 - Search covers only the monitor where the shortcut was used, as Snapshot does.
