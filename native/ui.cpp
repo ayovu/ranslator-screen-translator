@@ -2475,7 +2475,9 @@ class Window : public GlassWindow {
                 b->setText({});
             }
             b->setMaximumWidth(compact ? 36 : QWIDGETSIZE_MAX);
-            b->setMinimumWidth(36);
+            // A named button never gets less than its name needs (the layout shares space
+            // evenly otherwise and clips long names such as «Выделить один раз»).
+            b->setMinimumWidth(compact ? 36 : b->sizeHint().width());
         }
     }
     // Each action's tooltip says what it does and its current shortcut.
@@ -3097,6 +3099,9 @@ class Window : public GlassWindow {
     }
     QString bindingDescription(const char *id) const {
         auto b = config[id].toObject();
+        // A turned-off shortcut has no description, whatever its press count.
+        if (b["sequence"].toString().trimmed().isEmpty())
+            return {};
         return shortcutLabel(b["sequence"].toString()) +
                (b["taps"].toInt() > 1 ? QString(" ×%1").arg(b["taps"].toInt()) : "");
     }
@@ -4991,7 +4996,8 @@ class Window : public GlassWindow {
         const int side = std::max(24 + rim, (width() - maxContent) / 2);
         layout()->setContentsMargins(side, 22 + rim, side, 20 + rim);
         if (auto *bar = findChild<QWidget *>("actionBar")) {
-            bar->setMaximumWidth(wide ? std::max(bar->minimumSizeHint().width(), 720)
+            // Room for every action with its name, also in longer languages, but no wider.
+            bar->setMaximumWidth(wide ? std::max(bar->minimumSizeHint().width(), 1040)
                                       : QWIDGETSIZE_MAX);
             layout()->setAlignment(bar, wide ? Qt::AlignHCenter : Qt::Alignment());
         }
