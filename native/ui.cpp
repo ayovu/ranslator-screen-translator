@@ -326,6 +326,7 @@ class SnapshotCard : public GlassSurface {
     QRect compactGeometry;
     QPoint dragOrigin, originalPosition;
     QString requestedSource = "auto", requestedTarget = "auto";
+    QObject *readerKeys = nullptr;
     void request(bool force = false) {
         const auto nextSource = languageValue(source), nextTarget = languageValue(target);
         if (!force && nextSource == requestedSource && nextTarget == requestedTarget)
@@ -499,7 +500,16 @@ class SnapshotCard : public GlassSurface {
         installEventFilter(this);
         for (auto *child : findChildren<QWidget *>())
             child->installEventFilter(this);
-        new ReaderKeyFilter(this, [this] { return reading; }, [this] { setReading(false); });
+        readerKeys =
+            new ReaderKeyFilter(this, [this] { return reading; }, [this] { setReading(false); });
+    }
+    // Destroying the card deletes its children and moves focus out of them; nothing may call
+    // back into the card while its base classes are destroyed.
+    ~SnapshotCard() override {
+        delete readerKeys;
+        for (auto *language : {source, target})
+            if (language->lineEdit())
+                disconnect(language->lineEdit(), nullptr, this, nullptr);
     }
     bool isReading() const { return reading; }
     void focusReadingText() { result->setFocus(); }
@@ -2029,6 +2039,7 @@ class SnapshotView : public QWidget {
 };
 
 class QuickPopup : public GlassWindow {
+    QObject *readerKeys = nullptr;
     QPlainTextEdit *result;
     QLabel *caption, *readerHint;
     QPushButton *copy, *reader;
@@ -2200,9 +2211,17 @@ class QuickPopup : public GlassWindow {
             changeProvider();
             opening = false;
         });
-        new ReaderKeyFilter(this, [this] { return reading; }, [this] { setReading(false); });
+        readerKeys =
+            new ReaderKeyFilter(this, [this] { return reading; }, [this] { setReading(false); });
         // Plasma Wayland: a layer-shell overlay can be placed at the pointer; see placement.hpp.
         Placement::useLayerShell(this);
+    }
+    // Nothing may call back into the popup while its base classes are destroyed.
+    ~QuickPopup() override {
+        delete readerKeys;
+        for (auto *language : {source, target})
+            if (language->lineEdit())
+                disconnect(language->lineEdit(), nullptr, this, nullptr);
     }
     // Retry sends the failed request again; Change provider… opens Settings → Translation.
     std::function<void()> retryRequested, changeProvider;
@@ -5284,6 +5303,13 @@ class Window : public GlassWindow {
         // Modes must never call back into a destroyed window (tests create several windows).
         if (Modes::host().window == this)
             Modes::setHost({});
+        // Neither may the application or a language field that loses focus as the window
+        // hides while its base classes are destroyed.
+        qApp->removeEventFilter(this);
+        disconnect(qApp, nullptr, this, nullptr);
+        for (auto *language : {sourceLanguage, targetLanguage})
+            if (language && language->lineEdit())
+                disconnect(language->lineEdit(), nullptr, this, nullptr);
     }
     void launch(const QJsonObject &command) {
         // The launcher's activation token lets the requested window take focus on Wayland.
