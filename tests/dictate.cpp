@@ -1,7 +1,7 @@
 // Dictation regression tests. The microphone is replaced by a recorder command that plays
 // synthetic PCM; no real audio device is opened.
-#include "design.hpp"
 #include "dictate.hpp"
+#include "design.hpp"
 #include "language_picker.hpp"
 #include "modes.hpp"
 
@@ -257,7 +257,9 @@ class DictationTests : public QObject {
         QVERIFY(Dictation::isRecording());
         QTRY_VERIFY_WITH_TIMEOUT(!lastOfType("dictate_transcribe").isEmpty(), 5000);
         const auto id = lastOfType("dictate_transcribe")["id"];
-        Modes::receive({{"type", "dictate_error"}, {"id", id}, {"text", "Voxtype could not transcribe the recording: exit status 1"}});
+        Modes::receive({{"type", "dictate_error"},
+                        {"id", id},
+                        {"text", "Voxtype could not transcribe the recording: exit status 1"}});
         QVERIFY2(statuses.last().startsWith("The speech-to-text engine could not transcribe"),
                  qPrintable(statuses.last()));
         QVERIFY(translated.isEmpty());
@@ -346,7 +348,8 @@ class DictationTests : public QObject {
                     .contains("model file"));
         QVERIFY(Dictation::engineFailure("No speech was recognized. Speak closer")
                     .startsWith("No speech was recognized"));
-        QVERIFY(Dictation::engineFailure("thread panicked").startsWith("Dictation could not finish"));
+        QVERIFY(
+            Dictation::engineFailure("thread panicked").startsWith("Dictation could not finish"));
 
         Dictation::setRecorderCommand(
             {"/bin/sh", "-c", "echo 'error: pw_context_connect() failed: Host is down' >&2; exit 1"});
@@ -394,7 +397,8 @@ class DictationTests : public QObject {
     void failed_dictation_offers_try_again_and_settings_in_the_window() {
         window.show();
         Dictation::setRecorderCommand(
-            {"/bin/sh", "-c", "echo 'error: pw_context_connect() failed: Host is down' >&2; exit 1"});
+            {"/bin/sh", "-c",
+             "echo 'error: pw_context_connect() failed: Host is down' >&2; exit 1"});
         Dictation::start();
         QTRY_VERIFY(!statuses.isEmpty());
         auto *pill = Dictation::pill();
@@ -437,7 +441,8 @@ class DictationTests : public QObject {
                         {"id", lastOfType("dictate_transcribe")["id"]},
                         {"text", "No speech-to-text engine was found. Install voxtype."}});
         QVERIFY(message->text().startsWith("Speech to text is not set up"));
-        QCOMPARE(message->toolTip(), QString("No speech-to-text engine was found. Install voxtype."));
+        QCOMPARE(message->toolTip(),
+                 QString("No speech-to-text engine was found. Install voxtype."));
         // Open settings opens Settings and dismisses the failure.
         const int opened = settingsOpened;
         settings->click();

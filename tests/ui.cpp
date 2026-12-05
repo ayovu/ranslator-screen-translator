@@ -3851,8 +3851,8 @@ class UiTests : public QObject {
             QVERIFY(dynamic_cast<GlassSwitch *>(toggle));
             QVERIFY(toggle->text().isEmpty());
             QCOMPARE(toggle->accessibleName(), Modes::title(id));
-            QVERIFY(page.findChild<QWidget *>(QString("modeHeading_%1").arg(id))
-                        ->isAncestorOf(toggle));
+            QVERIFY(
+                page.findChild<QWidget *>(QString("modeHeading_%1").arg(id))->isAncestorOf(toggle));
         }
         for (auto *box : page.findChildren<QCheckBox *>())
             QVERIFY2(!box->text().startsWith("Enable"), qPrintable(box->text()));
@@ -3958,7 +3958,8 @@ class UiTests : public QObject {
             microphone->click();
             QVERIFY(Dictation::isRecording());
             QCOMPARE(pill->parentWidget(), &popup);
-            QVERIFY(popup.rect().adjusted(20, 20, -20, -20)
+            QVERIFY(popup.rect()
+                        .adjusted(20, 20, -20, -20)
                         .contains(pill->geometry().adjusted(20, 20, -20, -20)));
             if (!directory.isEmpty())
                 Design::preview(&popup).save(directory + "/dictation-quick-" + theme + ".png");

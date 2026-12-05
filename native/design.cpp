@@ -1419,16 +1419,14 @@ void GlassSwitch::paintEvent(QPaintEvent *) {
     if (!isEnabled())
         p.setOpacity(.35);
     const QSizeF size(40, 24);
-    const QRectF track(QPointF((width() - size.width()) / 2, (height() - size.height()) / 2),
-                       size);
+    const QRectF track(QPointF((width() - size.width()) / 2, (height() - size.height()) / 2), size);
     QColor off = t.dark ? QColor(255, 255, 255, 46) : QColor(0, 0, 0, 38);
     if (t.highContrast)
         off = t.secondary();
     const auto mix = [](QColor a, QColor b, qreal k) {
-        return QColor::fromRgbF(a.redF() + (b.redF() - a.redF()) * k,
-                                a.greenF() + (b.greenF() - a.greenF()) * k,
-                                a.blueF() + (b.blueF() - a.blueF()) * k,
-                                a.alphaF() + (b.alphaF() - a.alphaF()) * k);
+        return QColor::fromRgbF(
+            a.redF() + (b.redF() - a.redF()) * k, a.greenF() + (b.greenF() - a.greenF()) * k,
+            a.blueF() + (b.blueF() - a.blueF()) * k, a.alphaF() + (b.alphaF() - a.alphaF()) * k);
     };
     QColor fill = mix(off, t.accent, position);
     if (underMouse())
@@ -1437,8 +1435,8 @@ void GlassSwitch::paintEvent(QPaintEvent *) {
     p.setBrush(fill);
     p.drawRoundedRect(track, track.height() / 2, track.height() / 2);
     const qreal diameter = track.height() - 4;
-    const QRectF dot(track.left() + 2 + (track.width() - diameter - 4) * position,
-                     track.top() + 2, diameter, diameter);
+    const QRectF dot(track.left() + 2 + (track.width() - diameter - 4) * position, track.top() + 2,
+                     diameter, diameter);
     p.setBrush(QColor(0, 0, 0, 40));
     p.drawEllipse(dot.translated(0, .8));
     p.setBrush(Qt::white);

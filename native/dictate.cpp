@@ -585,8 +585,7 @@ struct Session : QObject {
                         showPill(false);
                 });
         }
-        if ((type != QEvent::ShortcutOverride && type != QEvent::KeyPress) ||
-            state == State::Idle)
+        if ((type != QEvent::ShortcutOverride && type != QEvent::KeyPress) || state == State::Idle)
             return QObject::eventFilter(watched, event);
         // A failure only takes Esc in the window that shows it.
         auto *widget = qobject_cast<QWidget *>(watched);
@@ -857,8 +856,7 @@ struct Session : QObject {
             return;
         const int failedRequest = request;
         QTimer::singleShot(12000, this, [this, failedRequest] {
-            if (state == State::Failed && request == failedRequest && pill &&
-                !pill->underMouse())
+            if (state == State::Failed && request == failedRequest && pill && !pill->underMouse())
                 reset();
         });
     }
@@ -1179,7 +1177,8 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &options) {
     auto *language = new LanguagePicker(true);
     language->setObjectName("dictateLanguage");
     language->setAccessibleName(UiText::tr("Spoken language"));
-    language->setToolTip(UiText::tr("Type to search by name or ISO code, or choose from the list."));
+    language->setToolTip(
+        UiText::tr("Type to search by name or ISO code, or choose from the list."));
     language->setValue(options["language"].toString("auto"));
     page.addField(UiText::tr("Spoken language"), language);
 
