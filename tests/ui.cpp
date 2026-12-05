@@ -2,6 +2,7 @@
 #include "../native/dictate.hpp"
 #include "../native/visual_search.hpp"
 #include <QAccessible>
+#include <QFileInfo>
 #include <QScopeGuard>
 #include <QTranslator>
 #include <QtTest>
@@ -4277,6 +4278,71 @@ class UiTests : public QObject {
     }
     // The bar is one short pill on small and large monitors in both themes; with
     // RANSLATOR_TEST_RENDER_DIR set, each state is saved for review.
+    // The capture modes are named in the main window and the Snapshot toolbar, which fits a
+    // 1366 px screen. RANSLATOR_TEST_TRANSLATION (a .qm file) renders another language.
+    void capture_modes_are_visible_in_any_language() {
+        QTranslator translator;
+        const auto catalog = qEnvironmentVariable("RANSLATOR_TEST_TRANSLATION");
+        if (!catalog.isEmpty())
+            QVERIFY(translator.load(catalog));
+        if (!catalog.isEmpty())
+            QCoreApplication::installTranslator(&translator);
+        const auto restore = qScopeGuard([&translator] {
+            QCoreApplication::removeTranslator(&translator);
+            Modes::setHost({});
+            toolbarFraction = {.5, -1};
+        });
+        const auto directory = qEnvironmentVariable("RANSLATOR_TEST_RENDER_DIR");
+        const QString suffix = catalog.isEmpty() ? "en" : QFileInfo(catalog).baseName();
+        auto config = defaults();
+        config["screen_translate"] = QJsonObject{{"sequence", "Ctrl+Alt+E"}, {"taps", 1}};
+        config["visual_search"] = QJsonObject{{"sequence", "Ctrl+Alt+F"}, {"taps", 1}};
+        config["popup_mode"] = false;
+        {
+            Window window(config, true);
+            window.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&window));
+            for (const int width : {564, 760}) {
+                window.resize(width, 720);
+                QCoreApplication::processEvents();
+                auto *screen = window.findChild<QPushButton *>("actionScreenTranslate");
+                QVERIFY(screen && screen->isVisible());
+                // Translate screen keeps its name the longest.
+                QVERIFY(!screen->text().isEmpty());
+                if (!directory.isEmpty())
+                    Design::preview(&window).save(
+                        QString("%1/main-window-%2-%3.png").arg(directory, suffix).arg(width));
+            }
+        }
+        // The window installed its own host; the overlays read this one.
+        Modes::Host host;
+        host.config = [&config] { return config; };
+        Modes::setHost(host);
+        for (const QSize size : {QSize(1366, 768), QSize(1024, 640)}) {
+            QJsonArray words;
+            const auto image = syntheticPage(size, false, words);
+            toolbarFraction = {.5, -1};
+            auto *view = new SnapshotView(image, false, {});
+            view->setWindowState(Qt::WindowNoState);
+            view->setGeometry(QRect(QPoint(), size));
+            QTest::qWait(20);
+            view->setWords(words);
+            QCoreApplication::processEvents();
+            auto *bar = view->findChild<QWidget *>("snapshotBar");
+            QVERIFY(view->rect().contains(bar->geometry()));
+            QVERIFY(bar->sizeHint().width() <= size.width() - 16);
+            // The instructions point at Translate screen by its shortcut.
+            QVERIFY2(bar->toolTip().contains("Ctrl+Alt+E"), qPrintable(bar->toolTip()));
+            if (size.width() == 1366)
+                QVERIFY(
+                    !view->findChild<QPushButton *>("snapshotScreenTranslate")->text().isEmpty());
+            if (!directory.isEmpty())
+                view->grab().save(
+                    QString("%1/snapshot-%2-%3.png").arg(directory, suffix).arg(size.width()));
+            view->close();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        }
+    }
     void snapshot_toolbar_is_one_compact_row_on_every_screen_width() {
         Modes::setHost({});
         const auto restore = qScopeGuard([] {
