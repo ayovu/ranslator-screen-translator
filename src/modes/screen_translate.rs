@@ -311,6 +311,17 @@ pub fn detect(text: &str) -> Option<String> {
         .then(|| language::normalize(info.lang().code()))
 }
 
+/// Whether a block needs a provider call. Short text without a reliable language is still
+/// skipped when the best guess is the target: most such blocks are interface labels already in
+/// the reader's language, and asking a provider to "translate" them only costs time and quota.
+pub fn needs_translation(text: &str, source: Option<&str>, target: &str) -> bool {
+    match source {
+        Some(source) => source != target,
+        None => whatlang::detect(text)
+            .is_none_or(|info| language::normalize(info.lang().code()) != target),
+    }
+}
+
 /// The language the whole screen is translated into.
 pub fn screen_target(
     option: &str,
@@ -546,7 +557,7 @@ fn translate_screen(
     let mut work = vec![];
     let mut described = vec![];
     for (id, block) in blocks.iter().enumerate() {
-        let translate = sources[id].as_deref() != Some(target.as_str());
+        let translate = needs_translation(&texts[id], sources[id].as_deref(), &target);
         if translate {
             work.push((id, texts[id].clone(), sources[id].clone()));
         }
@@ -789,6 +800,15 @@ mod tests {
             Some("ru")
         );
         assert_eq!(detect("OK"), None);
+    }
+
+    #[test]
+    fn blocks_in_the_target_language_are_not_sent() {
+        assert!(!needs_translation("whatever", Some("en"), "en"));
+        assert!(needs_translation("whatever", Some("de"), "en"));
+        // Short labels: the unreliable best guess decides.
+        assert!(!needs_translation("Weather and markets", None, "en"));
+        assert!(needs_translation("Wetter und Märkte", None, "en"));
     }
 
     #[test]

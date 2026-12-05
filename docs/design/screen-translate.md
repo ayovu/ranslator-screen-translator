@@ -30,8 +30,9 @@ Done well within one sitting:
 2. **Per-block language routing** with whatlang. With the target "auto": the screen target is
    the preferred language, blocks already in it are shown unchanged. When *every* reliably
    detected block is already in the preferred language, the existing app rule applies and the
-   whole screen goes to the fallback language. Blocks too short for reliable detection are sent
-   with `source = auto`; a translation identical to the original counts as unchanged.
+   whole screen goes to the fallback language. Blocks too short for reliable detection are skipped
+   when the best guess is the target language (interface labels), otherwise sent with `source =
+   auto`; a translation identical to the original counts as unchanged.
 3. **Batched translation**: blocks with the same (source, target) are packed into batches
    (≤ 12 blocks, ≤ 1800 characters) using numbered `[n]` markers, translated by at most four
    concurrent workers. If a provider damages the markers, that batch falls back to one call per
@@ -73,3 +74,17 @@ Rust → native
 | `enabled` | `true` | Offer the mode. |
 | `target` | `"auto"` | `"auto"` = preferred language (fallback when the whole screen is already in it). |
 | `show_original_on_hover` | `false` | Show the original text bubble while hovering a block (otherwise on click). |
+
+## Validation
+
+- `cargo test --lib screen_translate` covers grouping, typography estimates, language routing,
+  batching and marker recovery with synthetic word boxes.
+- The native test `screen_translate_overlay_paints_translations_over_blocks` drives the overlay
+  offscreen; set `RANSLATOR_SCREEN_TRANSLATE_PROBE=<dir>` to save its renders.
+- End to end without capturing a real screen: record a session over the probe's synthetic
+  `screen-translate-input.png` (upscaled 2×, as the overlay does on 1× screens) with
+  `RANSLATOR_SCREEN_TRANSLATE_IMAGE=… RANSLATOR_SCREEN_TRANSLATE_RECORD=session.json
+  RANSLATOR_TEST_PROVIDER=mymemory cargo test --lib records_a_session -- --ignored`, then replay
+  it with `RANSLATOR_SCREEN_TRANSLATE_REPLAY=session.json
+  RANSLATOR_SCREEN_TRANSLATE_REPLAY_IMAGE=screen-translate-input.png
+  RANSLATOR_SCREEN_TRANSLATE_PROBE=<dir> ui_tests screen_translate_replays_a_recorded_session`.
