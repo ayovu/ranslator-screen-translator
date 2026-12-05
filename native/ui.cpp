@@ -206,6 +206,13 @@ class TranslationError : public QWidget {
         setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
         hide();
     }
+    // Called when the row is shown or hidden, so the result area can make room for it.
+    std::function<void(bool)> visibilityChanged;
+    void setVisible(bool visible) override {
+        QWidget::setVisible(visible);
+        if (visibilityChanged)
+            visibilityChanged(visible);
+    }
     void showMessage(const QString &message) {
         text->setText(firstSentence(message));
         text->setToolTip(message);
@@ -4956,6 +4963,13 @@ class Window : public GlassWindow {
         translated->setPlaceholderText(UiText::tr("Your words,\nin another language."));
         translated->setAccessibleName(UiText::tr("Translated text"));
         translated->setMinimumHeight(96);
+        // A failure leaves the result empty; its row takes the room, so its buttons are not
+        // cut off in a short window.
+        translationError->visibilityChanged = [this](bool visible) {
+            translated->setMinimumHeight(visible ? 0 : 96);
+            translated->setSizePolicy(QSizePolicy::Expanding,
+                                      visible ? QSizePolicy::Ignored : QSizePolicy::Expanding);
+        };
         translated->setFrameShape(QFrame::NoFrame);
         translated->viewport()->setAutoFillBackground(false);
         resultLayout->addWidget(translated, 1);
@@ -5585,11 +5599,17 @@ class Window : public GlassWindow {
                 copyButton->setEnabled(false);
                 lastRequestKey.clear();
             }
+            // Requests typed in the translator have no "selection-" origin; their failures
+            // stay in it rather than in a quick popup over it.
+            const bool fromWindow =
+                translationFailed && !value["request_id"].toString().startsWith("selection-");
             if (overlay && overlay->isVisible())
                 overlay->showError(value["text"].toString());
             else if (quickSession && (quick->isVisible() || quickPending))
                 quick->error(value["text"].toString(), translationFailed);
-            else if (config["popup_mode"].toBool(true)) {
+            else if (isVisible() && !isMinimized()) {
+                // Shown in the error row or the status line of the open translator.
+            } else if (config["popup_mode"].toBool(true) && !fromWindow) {
                 quickSession = true;
                 quick->begin(config);
                 quick->error(value["text"].toString(), translationFailed);

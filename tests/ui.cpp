@@ -2291,6 +2291,39 @@ class UiTests : public QObject {
             QVERIFY(row->isHidden());
         }
     }
+    // A failure of a request typed in the open translator stays in the translator: no quick
+    // popup covers it. The error row shows its buttons whole.
+    void translator_errors_stay_in_the_translator() {
+        auto config = defaults();
+        config["popup_mode"] = true;
+        Window window(config, true);
+        window.launch({{"_window", true}});
+        auto *source = window.findChild<QPlainTextEdit *>("sourceText");
+        auto *surface = window.findChild<QWidget *>("translationSurface");
+        auto *row = surface->findChild<QWidget *>("translationErrorRow");
+        auto *quick = window.findChild<QPlainTextEdit *>("quickTranslation")->window();
+        source->setPlainText("repository");
+        named(&window, "Translate")->click();
+        window.receive({{"type", "error"},
+                        {"text", "Process exited with exit status: 1. Check the executable, "
+                                 "model, and OCR language data."},
+                        {"request_id", sent["request_id"]}});
+        QVERIFY(!quick->isVisible());
+        QVERIFY(window.isVisible());
+        QVERIFY(!row->isHidden());
+        QCoreApplication::sendPostedEvents();
+        window.layout()->activate();
+        for (auto *button : {named(row, "Retry translation"), named(row, "Change provider…")}) {
+            QVERIFY(button);
+            const QRect inSurface(button->mapTo(surface, QPoint()), button->size());
+            QVERIFY2(surface->rect().contains(inSurface) &&
+                         button->visibleRegion().boundingRect() == button->rect(),
+                     qPrintable(QString("%1: %2 visible of %3")
+                                    .arg(button->text())
+                                    .arg(button->visibleRegion().boundingRect().height())
+                                    .arg(button->height())));
+        }
+    }
     // Retry after editing translates the text now in the editor, and the pending as-you-type
     // request does not repeat it; unchanged text is sent again once.
     void retry_translates_the_current_text_once() {
