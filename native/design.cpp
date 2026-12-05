@@ -538,6 +538,7 @@ static void drawCycleArrow(QPainter &p, QColor color, qreal start, qreal end) {
 static QString symbolName(const QString &glyph) {
     static const QHash<QString, QString> names{{"close", "xmark"},
                                                {"expand", "arrow.up.left.and.arrow.down.right"},
+                                               {"collapse", "arrow.down.right.and.arrow.up.left"},
                                                {"maximize", "plus.rectangle"},
                                                {"restore", "rectangle.on.rectangle"},
                                                {"copy", "doc.on.doc"},
@@ -557,7 +558,7 @@ static QString symbolName(const QString &glyph) {
                                                {"check", "checkmark"},
                                                {"power", "power"},
                                                {"select-all", "selection.pin.in.out"},
-                                               {"open", "arrow.up.forward.app"},
+                                               {"window", "macwindow"},
                                                {"search", "magnifyingglass"},
                                                {"zoom-in", "plus.magnifyingglass"},
                                                {"zoom-out", "minus.magnifyingglass"},
@@ -605,6 +606,7 @@ static bool drawDesktopSymbol(QPainter &p, const QString &glyph, QRectF rect, QC
     static const QHash<QString, QStringList> names{
         {"close", {"window-close-symbolic", "window-close"}},
         {"expand", {"view-fullscreen-symbolic", "view-fullscreen"}},
+        {"collapse", {"view-restore-symbolic", "view-restore"}},
         {"maximize", {"window-maximize-symbolic", "window-maximize"}},
         {"restore", {"window-restore-symbolic", "window-restore"}},
         {"copy", {"edit-copy-symbolic", "edit-copy"}},
@@ -621,7 +623,7 @@ static bool drawDesktopSymbol(QPainter &p, const QString &glyph, QRectF rect, QC
         {"check", {"object-select-symbolic", "dialog-ok"}},
         {"power", {"system-shutdown-symbolic", "system-shutdown"}},
         {"select-all", {"edit-select-all-symbolic", "edit-select-all"}},
-        {"open", {"external-link-symbolic"}},
+        {"window", {"window-symbolic", "window"}},
         {"search", {"edit-find-symbolic", "edit-find"}},
         {"zoom-in", {"zoom-in-symbolic", "zoom-in"}},
         {"zoom-out", {"zoom-out-symbolic", "zoom-out"}},
@@ -676,11 +678,20 @@ void drawGlyph(QPainter &p, const QString &name, QRectF rect, QColor color, bool
         p.drawLine(QPointF(7, 7), QPointF(17, 17));
         p.drawLine(QPointF(17, 7), QPointF(7, 17));
     } else if (name == "expand") {
+        // Full screen: one arrow out to opposite corners.
         p.drawLine(QPointF(5, 19), QPointF(19, 5));
         p.drawLine(QPointF(11, 5), QPointF(19, 5));
         p.drawLine(QPointF(19, 5), QPointF(19, 13));
         p.drawLine(QPointF(5, 11), QPointF(5, 19));
         p.drawLine(QPointF(5, 19), QPointF(13, 19));
+    } else if (name == "collapse") {
+        // Back from full screen: two arrows in from the corners.
+        p.drawLine(QPointF(19.5, 4.5), QPointF(13.5, 10.5));
+        p.drawLine(QPointF(13.5, 5.5), QPointF(13.5, 10.5));
+        p.drawLine(QPointF(13.5, 10.5), QPointF(18.5, 10.5));
+        p.drawLine(QPointF(4.5, 19.5), QPointF(10.5, 13.5));
+        p.drawLine(QPointF(5.5, 13.5), QPointF(10.5, 13.5));
+        p.drawLine(QPointF(10.5, 13.5), QPointF(10.5, 18.5));
     } else if (name == "maximize") {
         // One window filling the frame: maximize.
         p.drawRoundedRect(QRectF(5, 5, 14, 14), 2.5, 2.5);
@@ -821,21 +832,14 @@ void drawGlyph(QPainter &p, const QString &name, QRectF rect, QColor color, bool
         p.setPen(Qt::NoPen);
         p.setBrush(color);
         p.drawRoundedRect(QRectF(8, 8, 8, 8), 1.6, 1.6);
-    } else if (name == "open") {
-        // A window open at its top-right corner, with an arrow leaving through it.
-        QPainterPath frame;
-        frame.moveTo(11, 4.5);
-        frame.lineTo(7.5, 4.5);
-        frame.quadTo(4.5, 4.5, 4.5, 7.5);
-        frame.lineTo(4.5, 16.5);
-        frame.quadTo(4.5, 19.5, 7.5, 19.5);
-        frame.lineTo(16.5, 19.5);
-        frame.quadTo(19.5, 19.5, 19.5, 16.5);
-        frame.lineTo(19.5, 13);
-        p.drawPath(frame);
-        p.drawLine(QPointF(11.5, 12.5), QPointF(19.5, 4.5));
-        p.drawLine(QPointF(14, 4.5), QPointF(19.5, 4.5));
-        p.drawLine(QPointF(19.5, 4.5), QPointF(19.5, 10));
+    } else if (name == "window") {
+        // Open in the translator: an application window with its title bar.
+        p.drawRoundedRect(QRectF(3.5, 4.5, 17, 15), 2.5, 2.5);
+        p.drawLine(QPointF(3.5, 9), QPointF(20.5, 9));
+        p.setPen(Qt::NoPen);
+        p.setBrush(color);
+        for (const qreal x : {6.4, 9.2})
+            p.drawEllipse(QPointF(x, 6.75), .9, .9);
     } else if (name == "search" || name == "zoom-in" || name == "zoom-out") {
         p.drawEllipse(QPointF(10.5, 10.5), 6.2, 6.2);
         p.drawLine(QPointF(15.2, 15.2), QPointF(20, 20));
@@ -892,18 +896,6 @@ void drawGlyph(QPainter &p, const QString &name, QRectF rect, QColor color, bool
         p.drawLine(QPointF(13, 6.8), QPointF(21.5, 6.8));
         p.drawLine(QPointF(14.6, 8.6), QPointF(21, 16.5));
         p.drawLine(QPointF(19.9, 8.6), QPointF(13.5, 16.5));
-    } else if (name == "reader") {
-        // An open book: read the translation at full size.
-        QPainterPath book;
-        book.moveTo(12, 7.2);
-        book.cubicTo(9.6, 5.4, 6.6, 5, 3.5, 5.6);
-        book.lineTo(3.5, 18);
-        book.cubicTo(6.6, 17.4, 9.6, 17.8, 12, 19.4);
-        book.cubicTo(14.4, 17.8, 17.4, 17.4, 20.5, 18);
-        book.lineTo(20.5, 5.6);
-        book.cubicTo(17.4, 5, 14.4, 5.4, 12, 7.2);
-        p.drawPath(book);
-        p.drawLine(QPointF(12, 7.2), QPointF(12, 19.4));
     } else if (name == "more" || name == "grip") {
         p.setPen(Qt::NoPen);
         p.setBrush(color);
@@ -982,12 +974,12 @@ void drawGlyph(QPainter &p, const QString &name, QRectF rect, QColor color, bool
 }
 QImage glyphSheet() {
     const QStringList names{
-        "select",     "loop",    "snapshot", "screen",   "search-area", "mic",      "modes",
-        "scan",       "arrow",   "swap",     "copy",     "close",       "expand",   "maximize",
-        "restore",    "reader",  "settings", "spark",    "translate",   "language", "keyboard",
-        "appearance", "power",   "pin",      "speak",    "stop",        "check",    "select-all",
-        "open",       "search",  "zoom-in",  "zoom-out", "more",        "grip",     "history",
-        "star",       "starred", "trash"};
+        "select",     "loop",     "snapshot", "screen",   "search-area", "mic",      "modes",
+        "scan",       "arrow",    "swap",     "copy",     "close",       "expand",   "maximize",
+        "restore",    "collapse", "settings", "spark",    "translate",   "language", "keyboard",
+        "appearance", "power",    "pin",      "speak",    "stop",        "check",    "select-all",
+        "window",     "search",   "zoom-in",  "zoom-out", "more",        "grip",     "history",
+        "star",       "starred",  "trash"};
     const QList<int> sizes{16, 20, 24, 48};
     const int cell = 60, label = 96, scale = 2;
     const int columns = sizes.size() * 2;

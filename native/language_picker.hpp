@@ -22,6 +22,10 @@ QString resolve(const QString &text);
 QList<QPair<int, const LanguageEntry *>> search(const QString &query);
 // Case- and accent-insensitive search key.
 QString fold(const QString &text);
+// The one name of the automatic target ("auto") in every picker: the language it resolves to,
+// named in the interface language, "Auto · English". Before that language is known (an empty
+// code or "auto") it is the generic "Auto · preferred language".
+QString automaticTarget(const QString &resolved);
 // Shared most-recently-used list (newest first), seeded from the configuration.
 QStringList recent();
 void remember(const QString &code);

@@ -126,6 +126,14 @@ static void compactLanguage(QComboBox *box, const QString &name) {
     box->setMinimumContentsLength(8);
     box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
 }
+// Two compact pickers share their row by what they show, so a short "Auto · ZH" leaves room for
+// a long target such as "Auto · Chinese (Simplified)". 36 px is the field's frame, padding and
+// arrow.
+static void shareRoute(QBoxLayout *row, QComboBox *source, QComboBox *target) {
+    for (auto *box : {source, target})
+        row->setStretchFactor(
+            box, box->lineEdit()->fontMetrics().horizontalAdvance(box->currentText()) + 36);
+}
 static QString translatedRoute(QComboBox *source, const QJsonObject &value) {
     const QString detected = value["source"].toString();
     const bool automatic = languageValue(source) == "auto";
@@ -150,10 +158,6 @@ static QString languageName(const QString &code) {
 }
 static QString routeText(const QString &source, const QString &target) {
     return UiText::tr("%1 → %2").arg(languageName(source), languageName(target));
-}
-// The automatic target shows the language it resolves to, not an abstract "Auto".
-static QString automaticTarget(const QString &code) {
-    return UiText::tr("%1 (auto)").arg(languageName(code));
 }
 // Whether a reply went into another language than the one requested ("de", answered in "en");
 // a regional variant of the requested language ("zh", answered in "zh-CN") does not count.
@@ -292,7 +296,7 @@ class SettingsForm : public QFormLayout {
 
 // Child cards share the frozen screenshot's surface and stacking order on every compositor.
 // Snapshot surfaces name languages in the interface language. An automatic target is shown
-// as the language it resolves to, the preferred language from Settings: "English (auto)".
+// as the language it resolves to, the preferred language from Settings: "Auto · English".
 static QString snapshotLanguageName(const QString &code) {
     const auto *entry = Languages::find(code);
     return entry ? entry->localized : code.toUpper();
@@ -308,17 +312,13 @@ static QString snapshotRememberedTarget() {
         host.config ? host.config().value("last_target").toString("auto") : QString("auto");
     return target.isEmpty() ? QString("auto") : target;
 }
-static QString automaticTargetLabel(const QString &resolved) {
-    return resolved.isEmpty() || resolved == "auto"
-               ? UiText::tr("Automatic target")
-               : UiText::tr("%1 (auto)").arg(snapshotLanguageName(resolved));
-}
 
 class SnapshotCard : public GlassSurface {
     QLabel *caption = nullptr, *excerpt = nullptr;
     QWidget *header;
     QPlainTextEdit *result;
     QComboBox *source, *target;
+    QHBoxLayout *route;
     QPushButton *copy, *retry, *reader;
     QLabel *readerHint;
     TranslationResizeHandle *resizeHandle;
@@ -329,6 +329,7 @@ class SnapshotCard : public GlassSurface {
     QString requestedSource = "auto", requestedTarget = "auto";
     QObject *readerKeys = nullptr;
     void request(bool force = false) {
+        shareRoute(route, source, target);
         const auto nextSource = languageValue(source), nextTarget = languageValue(target);
         if (!force && nextSource == requestedSource && nextTarget == requestedTarget)
             return;
@@ -437,7 +438,7 @@ class SnapshotCard : public GlassSurface {
         row->addWidget(badge);
         caption = label(UiText::tr("TRANSLATION"), "eyebrow");
         row->addWidget(caption, 1);
-        reader = iconButton("reader", UiText::tr("Read this translation full screen"));
+        reader = iconButton("expand", UiText::tr("Read this translation full screen"));
         row->addWidget(reader);
         auto *close = iconButton("close", UiText::tr("Close this translation"));
         row->addWidget(close);
@@ -457,27 +458,28 @@ class SnapshotCard : public GlassSurface {
         result->setStyleSheet("font-size:17px;");
         result->setPlaceholderText(UiText::tr("Waiting to translate…"));
         layout->addWidget(result, 1);
-        auto *footer = new QHBoxLayout;
-        footer->setSpacing(6);
+        route = new QHBoxLayout;
+        route->setSpacing(6);
         source = languages(true);
         compactLanguage(source, "snapshotSourceLanguage");
         source->setItemText(0, UiText::tr("Auto"));
-        footer->addWidget(source, 1);
-        footer->addWidget(label("→", "muted"));
+        route->addWidget(source, 1);
+        route->addWidget(label("→", "muted"));
         target = languages(false);
         compactLanguage(target, "snapshotTargetLanguage");
-        // The footer states the same route as the header: "Auto · EN → Russian (auto)".
-        target->setItemText(0, automaticTargetLabel(snapshotPreferredLanguage()));
-        footer->addWidget(target, 1);
+        // The footer states the same route as the header: "Auto · EN → Auto · Russian".
+        target->setItemText(0, Languages::automaticTarget(snapshotPreferredLanguage()));
+        route->addWidget(target, 1);
+        shareRoute(route, source, target);
         retry = button(UiText::tr("Retry"));
         retry->hide();
-        footer->addWidget(retry);
+        route->addWidget(retry);
         copy = iconButton("copy", UiText::tr("Copy this translation"));
         copy->setEnabled(false);
-        footer->addWidget(copy);
+        route->addWidget(copy);
         resizeHandle = new TranslationResizeHandle(this);
-        footer->addWidget(resizeHandle, 0, Qt::AlignBottom);
-        layout->addLayout(footer);
+        route->addWidget(resizeHandle, 0, Qt::AlignBottom);
+        layout->addLayout(route);
         connect(copy, &QPushButton::clicked, this, [this] {
             QApplication::clipboard()->setText(result->toPlainText());
             // Brief confirmation in place of the icon.
@@ -533,6 +535,8 @@ class SnapshotCard : public GlassSurface {
         reader->setAccessibleName(reading ? UiText::tr("Return to translation card")
                                           : UiText::tr("Read this translation full screen"));
         reader->setToolTip(reader->accessibleName());
+        reader->setProperty("glyph", reading ? "collapse" : "expand");
+        reader->update();
         result->setStyleSheet(reading ? "font-size:22px;" : "font-size:17px;");
         if (reading)
             fitReader();
@@ -555,6 +559,7 @@ class SnapshotCard : public GlassSurface {
     void setTarget(const QString &value) {
         setLanguage(target, value);
         requestedTarget = value;
+        shareRoute(route, source, target);
     }
     void busy() {
         result->clear();
@@ -576,8 +581,9 @@ class SnapshotCard : public GlassSurface {
             const auto from = value["source"].toString(), to = value["target"].toString();
             if (languageValue(target) == "auto" && !to.isEmpty()) {
                 const QSignalBlocker blocker(target);
-                target->setItemText(0, automaticTargetLabel(to));
+                target->setItemText(0, Languages::automaticTarget(to));
             }
+            shareRoute(route, source, target);
             caption->setText(UiText::tr("%1 → %2").arg(
                 from.isEmpty() || from == "auto" ? UiText::tr("Auto") : from.toUpper(),
                 to.toUpper()));
@@ -1096,11 +1102,11 @@ class SnapshotView : public QWidget {
         primaryAction->setToolTip(selection ? UiText::tr("Translate the selected words (Enter)")
                                             : UiText::tr("Translate all recognized text"));
     }
-    // The target always names a language: "English (auto)" or "German".
+    // The target always names a language: "Auto · English" or "German".
     void syncTargetChip() {
         const auto value = sharedSession->target;
         const bool automatic = value.isEmpty() || value == "auto";
-        const auto automaticName = automaticTargetLabel(snapshotPreferredLanguage());
+        const auto automaticName = Languages::automaticTarget(snapshotPreferredLanguage());
         // Never rewrite the field while someone is typing a language into it.
         if (!sessionTarget->lineEdit()->hasFocus()) {
             const QSignalBlocker blocker(sessionTarget);
@@ -1867,7 +1873,7 @@ class SnapshotView : public QWidget {
         keepOpenAction->setCheckable(true);
         keepOpenAction->setProperty("toggle", true);
         keepOpenAction->setChecked(sharedSession->keepOpen || sharedSession->multiple);
-        openAction = tool("open", UiText::tr("Open in translator"),
+        openAction = tool("window", UiText::tr("Open in translator"),
                           UiText::tr("Edit and translate the selected or recognized text in the "
                                      "full translator"));
         for (auto *action : {selectAllAction, copyAction, keepOpenAction, openAction})
@@ -2069,6 +2075,7 @@ class QuickPopup : public GlassWindow {
     TranslationError *failure;
     TranslationResizeHandle *resizeHandle;
     QComboBox *source, *target;
+    QHBoxLayout *route;
     QString requestedSource = "auto", requestedTarget = "auto";
     bool opening = false, reading = false, userSized = false, programmaticSize = false,
          layerShellPrepared = false;
@@ -2078,6 +2085,7 @@ class QuickPopup : public GlassWindow {
     QPoint placedAt, placedPointer;
     bool pointerAnchored = false;
     std::function<void()> dismissed;
+    void fitRoute() { shareRoute(route, source, target); }
 
     // Resizes the popup for its content and keeps it beside the pointer: the edge nearest the
     // pointer stays put, so a popup opened above the selection grows upward, and the popup
@@ -2139,23 +2147,26 @@ class QuickPopup : public GlassWindow {
         : GlassWindow(owner), dismissed(std::move(dismiss)) {
         setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
         setWindowTitle(UiText::tr("Quick translation"));
-        resize(450, 240);
+        // Wide enough for "Auto · ZH → Auto · Chinese (Simplified)" in Russian as well.
+        resize(470, 240);
         setMinimumSize(400, 220);
         auto *layout = new QVBoxLayout(this);
         layout->setContentsMargins(38, 32, 38, 34);
         layout->setSpacing(12);
         auto *header = new QHBoxLayout;
         header->setSpacing(8);
+        // The header states what the popup is doing; the language route is in the footer only.
         caption = label(UiText::tr("TRANSLATION"), "eyebrow");
-        // The route takes the header's free width; a long one falls back to codes.
         caption->setMinimumWidth(1);
         header->addWidget(caption, 1);
         Dictation::attachButton(header);
-        // A book for reading at full size; the window-with-arrow opens the whole translator,
-        // as the Open in translator button does on Snapshot cards.
-        reader = iconButton("reader", UiText::tr("Read translation full screen"));
+        // Arrows out to the corners read the translation full screen; an application window
+        // opens the whole translator, as Open in translator does in Snapshot.
+        reader = iconButton("expand", UiText::tr("Read translation full screen"));
+        reader->setObjectName("quickReader");
         header->addWidget(reader);
-        auto *expandButton = iconButton("open", UiText::tr("Open full translator"));
+        auto *expandButton = iconButton("window", UiText::tr("Open full translator"));
+        expandButton->setObjectName("quickOpenTranslator");
         auto *close = iconButton("close", UiText::tr("Dismiss translation"));
         header->addWidget(expandButton);
         header->addWidget(close);
@@ -2179,22 +2190,23 @@ class QuickPopup : public GlassWindow {
                 return;
             fitHeight(qMax(minimumHeight(), height() + extra));
         });
-        auto *footer = new QHBoxLayout;
-        footer->setSpacing(6);
+        route = new QHBoxLayout;
+        route->setSpacing(6);
         source = languages(true);
         compactLanguage(source, "quickSourceLanguage");
         source->setItemText(0, UiText::tr("Auto"));
-        // The target names its language in full ("English (auto)"); the source shows a code.
-        footer->addWidget(source, 2);
-        footer->addWidget(label("→", "muted"));
+        // The only route in the popup: the detected source as a code ("Auto · ZH") and the
+        // target named in full ("Auto · English").
+        route->addWidget(source, 2);
+        route->addWidget(label("→", "muted"));
         target = languages(false);
         compactLanguage(target, "quickTargetLanguage");
-        footer->addWidget(target, 3);
+        route->addWidget(target, 3);
         copy = iconButton("copy", UiText::tr("Copy quick translation"));
-        footer->addWidget(copy);
+        route->addWidget(copy);
         resizeHandle = new TranslationResizeHandle(this);
-        footer->addWidget(resizeHandle, 0, Qt::AlignBottom);
-        layout->addLayout(footer);
+        route->addWidget(resizeHandle, 0, Qt::AlignBottom);
+        layout->addLayout(route);
         connect(copy, &QPushButton::clicked, this,
                 [this] { QApplication::clipboard()->setText(result->toPlainText()); });
         connect(close, &QPushButton::clicked, this, [this] {
@@ -2210,6 +2222,7 @@ class QuickPopup : public GlassWindow {
         });
         connect(reader, &QPushButton::clicked, this, [this] { setReading(!reading); });
         auto changed = [this, changeLanguages] {
+            fitRoute();
             const auto nextSource = languageValue(source), nextTarget = languageValue(target);
             if (nextSource == requestedSource && nextTarget == requestedTarget)
                 return;
@@ -2272,6 +2285,8 @@ class QuickPopup : public GlassWindow {
         reader->setAccessibleName(reading ? UiText::tr("Return to translation widget")
                                           : UiText::tr("Read translation full screen"));
         reader->setToolTip(reader->accessibleName());
+        reader->setProperty("glyph", reading ? "collapse" : "expand");
+        reader->update();
         if (reading) {
             if (!Placement::fill(this, placedOn ? placedOn.data() : screen()))
                 Capture::showOnScreen(this, screen(), true);
@@ -2309,12 +2324,13 @@ class QuickPopup : public GlassWindow {
         source->setItemText(0, UiText::tr("Auto"));
         source->setToolTip(UiText::tr("Detect the source language, or choose it yourself."));
         setLanguage(source, "auto");
-        target->setItemText(0, automaticTarget(config["preferred_language"].toString()));
+        target->setItemText(0, Languages::automaticTarget(config["preferred_language"].toString()));
         target->setToolTip(UiText::tr("Translate into %1; use %2 when the source already "
                                       "matches. Choose a language to override.")
                                .arg(languageName(config["preferred_language"].toString()),
                                     languageName(config["fallback_language"].toString())));
         setLanguage(target, requestedTarget);
+        fitRoute();
         // Wayland reports the pointer only over this app's own windows, such as Snapshot.
         const bool pointerKnown =
             targetScreen || !QGuiApplication::platformName().startsWith("wayland");
@@ -2351,6 +2367,7 @@ class QuickPopup : public GlassWindow {
     void useAutomaticTarget() {
         requestedTarget = "auto";
         setLanguage(target, "auto");
+        fitRoute();
     }
     void busy() {
         result->clear();
@@ -2363,21 +2380,14 @@ class QuickPopup : public GlassWindow {
     void display(const QJsonObject &value) {
         result->setFont(Design::textFont(result->font(), value["target"].toString()));
         result->setPlainText(value["text"].toString());
-        // Codes in the compact pickers ("Auto · ZH"), full names in the route above.
+        // The pickers below state the route: "Auto · ZH → Auto · English".
         translatedRoute(source, value);
-        const auto from = value["source"].toString(), to = value["target"].toString();
-        const auto names = routeText(from, to).toUpper();
-        if (auto *box = layout())
-            box->activate();
-        caption->setText(QFontMetrics(caption->font()).horizontalAdvance(names) + 12 <=
-                                 caption->width()
-                             ? names
-                             : UiText::tr("%1 → %2").arg(from.toUpper(), to.toUpper()));
-        caption->setToolTip(routeText(from, to));
+        caption->setText(UiText::tr("TRANSLATION"));
         if (languageValue(target) == "auto") {
             const QSignalBlocker blocker(target);
-            target->setItemText(0, automaticTarget(value["target"].toString()));
+            target->setItemText(0, Languages::automaticTarget(value["target"].toString()));
         }
+        fitRoute();
         copy->setEnabled(true);
         failure->hide();
         result->show();
@@ -2604,7 +2614,8 @@ class Window : public GlassWindow {
                               QStringList{config["preferred_language"].toString(),
                                           config["fallback_language"].toString()});
         const QSignalBlocker blocker(targetLanguage);
-        targetLanguage->setItemText(0, automaticTarget(config["preferred_language"].toString()));
+        targetLanguage->setItemText(
+            0, Languages::automaticTarget(config["preferred_language"].toString()));
         targetLanguage->setToolTip(UiText::tr("Translate into %1; use %2 when the source already "
                                               "matches. Choose a language to override.")
                                        .arg(languageName(config["preferred_language"].toString()),
@@ -6025,7 +6036,7 @@ class Window : public GlassWindow {
             if (languageValue(targetLanguage) == "auto") {
                 // The automatic target names the language it chose this time.
                 const QSignalBlocker blocker(targetLanguage);
-                targetLanguage->setItemText(0, automaticTarget(translatedTarget));
+                targetLanguage->setItemText(0, Languages::automaticTarget(translatedTarget));
             }
             // Automatic mode may answer with a fallback; name the provider that produced it.
             const auto answered = value["provider"].toString();

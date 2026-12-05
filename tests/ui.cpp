@@ -37,6 +37,13 @@ static QPushButton *named(QWidget *root, const QString &name) {
             return button;
     return nullptr;
 }
+// Whether a language field shows its whole text; QLineEdit keeps 2 px free on each side.
+static bool showsWholeText(QComboBox *box) {
+    auto *edit = box->lineEdit();
+    const auto margins = edit->textMargins();
+    return edit->fontMetrics().horizontalAdvance(edit->text()) + 4 <=
+           edit->width() - margins.left() - margins.right();
+}
 static QJsonObject defaults() {
     QFile file(QString(RANSLATOR_SOURCE_DIR) + "/config.example.json");
     file.open(QIODevice::ReadOnly);
@@ -1732,6 +1739,130 @@ class UiTests : public QObject {
         QVERIFY(dismissed);
         QVERIFY(!popup.isVisible());
     }
+    // The automatic target has one name in every picker: "Auto ·" and the language it resolves
+    // to, in the interface language. The saved value stays "auto".
+    void automatic_target_has_one_name_in_every_picker() {
+        QCOMPARE(Languages::automaticTarget("en"), QString("Auto · English"));
+        QCOMPARE(Languages::automaticTarget("ru"), QString("Auto · Russian"));
+        // A tag the list does not name keeps its code; before the language is known, the
+        // generic entry stands in.
+        QCOMPARE(Languages::automaticTarget("pt-BR"), QString("Auto · PT-BR"));
+        QCOMPARE(Languages::automaticTarget("auto"), QString("Auto · preferred language"));
+        QCOMPARE(Languages::automaticTarget({}), QString("Auto · preferred language"));
+        LanguagePicker picker(false);
+        QCOMPARE(picker.itemText(0), Languages::automaticTarget({}));
+        QCOMPARE(picker.itemData(0).toString(), QString("auto"));
+        QCOMPARE(picker.value(), QString("auto"));
+        // The translator names the preferred language from the start.
+        auto config = defaults();
+        config["preferred_language"] = "de";
+        Window window(config, true);
+        auto *target = window.findChildren<QComboBox *>("language").value(1);
+        QVERIFY(target);
+        QCOMPARE(target->itemText(0), QString("Auto · German"));
+        QCOMPARE(languageValue(target), QString("auto"));
+#ifdef RANSLATOR_BUNDLED_TRANSLATIONS
+        QTranslator russian;
+        QVERIFY(russian.load(":/i18n/ranslator_ru.qm"));
+        QCoreApplication::installTranslator(&russian);
+        const auto restore =
+            qScopeGuard([&russian] { QCoreApplication::removeTranslator(&russian); });
+        QCOMPARE(Languages::automaticTarget("en"), QString("Авто · Английский"));
+        QCOMPARE(Languages::automaticTarget({}), QString("Авто · основной язык"));
+#endif
+    }
+    // The popup states the route once, in its footer, with both languages whole, and its header
+    // buttons look like what they do: arrows out to the corners read the translation full
+    // screen, an application window opens the translator. RANSLATOR_TEST_QM runs it in another
+    // interface language.
+    void quick_popup_states_the_route_once_with_clear_buttons() {
+        QTranslator catalog;
+        const auto qm = qEnvironmentVariable("RANSLATOR_TEST_QM");
+        if (!qm.isEmpty() && catalog.load(qm))
+            QCoreApplication::installTranslator(&catalog);
+        const auto restore =
+            qScopeGuard([&catalog] { QCoreApplication::removeTranslator(&catalog); });
+        auto config = defaults();
+        config["preferred_language"] = "en";
+        config["fallback_language"] = "zh";
+        bool expanded = false;
+        QuickPopup popup(nullptr, [&] { expanded = true; }, [](QString, QString) {}, [] {});
+        popup.begin(config);
+        QVERIFY(QTest::qWaitForWindowExposed(&popup));
+        auto *caption = popup.findChild<QLabel *>("eyebrow");
+        auto *source = popup.findChild<QComboBox *>("quickSourceLanguage");
+        auto *target = popup.findChild<QComboBox *>("quickTargetLanguage");
+        QVERIFY(caption && source && target);
+        QCOMPARE(target->currentText(), Languages::automaticTarget("en"));
+        // Into the preferred language, then text already in it into the fallback, whose name
+        // is the longest here.
+        const QList<QPair<QString, QString>> routes{{"zh", "en"}, {"en", "zh"}};
+        for (const auto &[from, to] : routes) {
+            popup.display({{"text", "Hello"}, {"source", from}, {"target", to}});
+            QCoreApplication::processEvents();
+            QCOMPARE(caption->text(), UiText::tr("TRANSLATION"));
+            QVERIFY(caption->toolTip().isEmpty());
+            QCOMPARE(source->currentText(), UiText::tr("Auto · %1").arg(from.toUpper()));
+            QCOMPARE(target->currentText(), Languages::automaticTarget(to));
+            QCOMPARE(languageValue(target), QString("auto"));
+            for (auto *box : {source, target})
+                QVERIFY2(showsWholeText(box), qPrintable(box->currentText()));
+        }
+        auto *reader = popup.findChild<QPushButton *>("quickReader");
+        auto *open = popup.findChild<QPushButton *>("quickOpenTranslator");
+        QVERIFY(reader && open);
+        QCOMPARE(reader->property("glyph").toString(), QString("expand"));
+        QCOMPARE(reader->accessibleName(), UiText::tr("Read translation full screen"));
+        QCOMPARE(reader->toolTip(), reader->accessibleName());
+        QCOMPARE(open->property("glyph").toString(), QString("window"));
+        QCOMPARE(open->accessibleName(), UiText::tr("Open full translator"));
+        QCOMPARE(open->toolTip(), open->accessibleName());
+        reader->click();
+        QVERIFY(popup.isReading());
+        QCOMPARE(reader->property("glyph").toString(), QString("collapse"));
+        QCOMPARE(reader->accessibleName(), UiText::tr("Return to translation widget"));
+        QCOMPARE(reader->toolTip(), reader->accessibleName());
+        reader->click();
+        QVERIFY(!popup.isReading());
+        QCOMPARE(reader->property("glyph").toString(), QString("expand"));
+        open->click();
+        QVERIFY(expanded);
+        QVERIFY(!popup.isVisible());
+    }
+    // A Snapshot card's pickers show whole names as well: "Auto · DE → Auto · English".
+    // RANSLATOR_TEST_QM runs it in another interface language.
+    void snapshot_card_route_shows_whole_names() {
+        QTranslator catalog;
+        const auto qm = qEnvironmentVariable("RANSLATOR_TEST_QM");
+        if (!qm.isEmpty() && catalog.load(qm))
+            QCoreApplication::installTranslator(&catalog);
+        auto config = defaults();
+        config["preferred_language"] = "en";
+        Modes::Host host;
+        host.config = [&config] { return config; };
+        Modes::setHost(host);
+        const auto restore = qScopeGuard([&catalog] {
+            QCoreApplication::removeTranslator(&catalog);
+            Modes::setHost({});
+        });
+        QWidget surface;
+        surface.resize(700, 500);
+        SnapshotCard card(&surface, 1, QColor("#477edb"));
+        surface.show();
+        card.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&surface));
+        auto *source = card.findChild<QComboBox *>("snapshotSourceLanguage");
+        auto *target = card.findChild<QComboBox *>("snapshotTargetLanguage");
+        QVERIFY(source && target);
+        QCOMPARE(target->currentText(), Languages::automaticTarget("en"));
+        card.display(
+            {{"phase", "translation"}, {"text", "Hello"}, {"source", "de"}, {"target", "en"}});
+        QCoreApplication::processEvents();
+        QCOMPARE(source->currentText(), UiText::tr("Auto · %1").arg("DE"));
+        QCOMPARE(target->currentText(), Languages::automaticTarget("en"));
+        for (auto *box : {source, target})
+            QVERIFY2(showsWholeText(box), qPrintable(box->currentText()));
+    }
     void quick_popup_opens_beside_the_pointer_and_inside_the_screen() {
         const QRect area(0, 0, 1920, 1080);
         const QSize size(490, 280);
@@ -2463,6 +2594,61 @@ class UiTests : public QObject {
             }
         }
     }
+    // Renders the quick popup into RANSLATOR_TEST_RENDER_DIR: a translation into the automatic
+    // target, text already in the preferred language (which goes to the fallback), an error
+    // and reading full screen. RANSLATOR_TEST_QM loads a compiled catalog (such as Russian).
+    void quick_popup_renders_for_review() {
+        const auto directory = qEnvironmentVariable("RANSLATOR_TEST_RENDER_DIR");
+        if (directory.isEmpty())
+            QSKIP("Set RANSLATOR_TEST_RENDER_DIR to render the quick popup for review.");
+        QTranslator catalog;
+        const auto qm = qEnvironmentVariable("RANSLATOR_TEST_QM");
+        if (!qm.isEmpty() && catalog.load(qm))
+            QCoreApplication::installTranslator(&catalog);
+        const auto restore = qScopeGuard([&catalog] {
+            QCoreApplication::removeTranslator(&catalog);
+            Design::configure(defaults());
+        });
+        const QString language = qm.isEmpty() ? "en" : QFileInfo(qm).completeBaseName();
+        for (const bool dark : {false, true}) {
+            auto config = defaults();
+            config["appearance"] = dark ? "dark" : "light";
+            config["reduce_motion"] = true;
+            config["preferred_language"] = "en";
+            config["fallback_language"] = "zh";
+            Design::configure(config);
+            const QString prefix =
+                QString("%1/quick-popup-%2-%3-").arg(directory, language, dark ? "dark" : "light");
+            QuickPopup popup(nullptr, [] {}, [](QString, QString) {}, [] {});
+            popup.begin(config);
+            QVERIFY(QTest::qWaitForWindowExposed(&popup));
+            popup.display({{"text", "Before there was time, before there was anything, there "
+                                    "was nothing."},
+                           {"source", "zh"},
+                           {"target", "en"}});
+            QCoreApplication::processEvents();
+            Design::preview(&popup).save(prefix + "translated.png");
+            popup.display(
+                {{"text", "在时间存在之前，什么都没有。"}, {"source", "en"}, {"target", "zh"}});
+            QCoreApplication::processEvents();
+            Design::preview(&popup).save(prefix + "fallback.png");
+            popup.error(BackendMessages::translate(
+                QStringLiteral("Google Translate returned no translation. Retry, or choose "
+                               "another provider in Settings → Translation.")));
+            QCoreApplication::processEvents();
+            Design::preview(&popup).save(prefix + "error.png");
+            // Reading full screen: the button turns into arrows back in.
+            popup.display({{"text", "Before there was time, before there was anything, there "
+                                    "was nothing."},
+                           {"source", "zh"},
+                           {"target", "en"}});
+            popup.setReading(true);
+            QCoreApplication::processEvents();
+            Design::preview(&popup).save(prefix + "reading.png");
+            popup.setReading(false);
+            popup.hide();
+        }
+    }
     void rerouted_selection_shows_the_automatic_target() {
         auto config = defaults();
         config["preferred_language"] = "en";
@@ -2484,9 +2670,9 @@ class UiTests : public QObject {
                         {"target", "en"},
                         {"request_id", "selection-3"}});
         QCOMPARE(languageValue(target), QString("auto"));
-        QCOMPARE(target->itemText(0), QString("English (auto)"));
+        QCOMPARE(target->itemText(0), QString("Auto · English"));
         QCOMPARE(languageValue(quickTarget), QString("auto"));
-        QCOMPARE(quickTarget->itemText(0), QString("English (auto)"));
+        QCOMPARE(quickTarget->itemText(0), QString("Auto · English"));
         // Another source in the popup asks for the automatic target and remembers nothing.
         messages.clear();
         quickSource->setCurrentIndex(quickSource->findData("fr"));
@@ -3165,8 +3351,13 @@ class UiTests : public QObject {
         auto *result = first->findChild<QPlainTextEdit *>();
         const QRect compact = first->geometry(), other = second->geometry();
         const auto before = messages.size();
-        named(first, "Read this translation full screen")->click();
+        auto *reader = named(first, "Read this translation full screen");
+        // Arrows out to the corners, then back in: full screen, as in the quick popup.
+        QCOMPARE(reader->property("glyph").toString(), QString("expand"));
+        reader->click();
         QVERIFY(first->isReading());
+        QCOMPARE(reader->property("glyph").toString(), QString("collapse"));
+        QCOMPARE(reader->accessibleName(), QString("Return to translation card"));
         QCOMPARE(first->geometry(), view->rect().adjusted(16, 16, -16, -16));
         QVERIFY(second->isVisible());
         QVERIFY(!second->isEnabled());
@@ -4010,6 +4201,9 @@ class UiTests : public QObject {
                 QVERIFY(!bar->geometry().intersects(line.toAlignedRect()));
         // Another target asks again with a new session; closing cancels it.
         auto *target = overlay->findChild<QComboBox *>("screenTranslateTarget");
+        // The automatic entry has the name it has in every other picker.
+        QCOMPARE(target->itemText(0), QString("Auto · English"));
+        QCOMPARE(target->itemData(0).toString(), QString("auto"));
         target->setCurrentIndex(target->findData("de"));
         emit target->activated(target->currentIndex());
         QCOMPARE(messages.last()["type"].toString(), "screen_translate_request");
@@ -4311,11 +4505,18 @@ class UiTests : public QObject {
         rows.help = [](const QString &text) { return new QLabel(text); };
         rows.collectors = &collectors;
         QJsonObject config{
+            {"preferred_language", "de"},
             {"modes", QJsonObject{{"screen_translate", QJsonObject{{"target", "ru"}}}}}};
+        Modes::Host host;
+        host.config = [&config] { return config; };
+        Modes::setHost(host);
+        const auto restore = qScopeGuard([] { Modes::setHost({}); });
         Modes::addSettings(rows, config);
         auto *target = page.findChild<QComboBox *>("screenTranslateTargetSetting");
         QVERIFY(target);
         QCOMPARE(target->currentData().toString(), "ru");
+        // "auto" is named after the preferred language it translates into.
+        QCOMPARE(target->itemText(0), QString("Auto · German"));
         target->setCurrentIndex(0);
         page.findChild<QCheckBox *>("screenTranslateHover")->setChecked(true);
         QJsonObject candidate;
@@ -4792,8 +4993,13 @@ class UiTests : public QObject {
         }
     }
     void snapshot_toolbar_is_one_compact_row_on_every_screen_width() {
-        Modes::setHost({});
+        // As in the app, the settings name a preferred language, which the target chip shows.
+        const auto settings = defaults();
+        Modes::Host host;
+        host.config = [&settings] { return settings; };
+        Modes::setHost(host);
         const auto restore = qScopeGuard([] {
+            Modes::setHost({});
             Design::configure(defaults());
             toolbarFraction = {.5, -1};
         });
@@ -4824,6 +5030,8 @@ class UiTests : public QObject {
                 auto *bar = view->findChild<QWidget *>("snapshotBar");
                 QVERIFY(bar && bar->isVisible());
                 QVERIFY(view->rect().contains(bar->geometry()));
+                QCOMPARE(view->findChild<QComboBox *>("snapshotSessionTarget")->currentText(),
+                         Languages::automaticTarget(settings["preferred_language"].toString()));
                 // Where the page leaves room, the bar covers none of its recognized words: at
                 // 1280 the navigation reaches the top centre, so the bar waits at the bottom.
                 if (width >= 1280)
@@ -4997,9 +5205,9 @@ class UiTests : public QObject {
         auto *target =
             qobject_cast<LanguagePicker *>(view->findChild<QComboBox *>("snapshotSessionTarget"));
         QVERIFY(target);
-        QCOMPARE(target->currentText(), "English (auto)");
+        QCOMPARE(target->currentText(), "Auto · English");
         QCOMPARE(languageValue(target), "auto");
-        QVERIFY(target->toolTip().contains("English (auto)"));
+        QVERIFY(target->toolTip().contains("Auto · English"));
         QCOMPARE(target->accessibleName(), "Target language for new selections");
         view->setWords({QJsonObject{{"x", 100},
                                     {"y", 300},
@@ -5017,7 +5225,7 @@ class UiTests : public QObject {
         QVERIFY(card);
         auto *cardSource = card->findChild<QComboBox *>("snapshotSourceLanguage");
         auto *cardTarget = card->findChild<QComboBox *>("snapshotTargetLanguage");
-        QCOMPARE(cardTarget->currentText(), "English (auto)");
+        QCOMPARE(cardTarget->currentText(), "Auto · English");
         auto result = sent;
         result["phase"] = "translation";
         result["text"] = "Hello";
@@ -5026,13 +5234,13 @@ class UiTests : public QObject {
         view->receiveRegion(result);
         QCOMPARE(card->findChild<QLabel *>("eyebrow")->text(), "DE → EN");
         QCOMPARE(cardSource->currentText(), "Auto · DE");
-        QCOMPARE(cardTarget->currentText(), "English (auto)");
+        QCOMPARE(cardTarget->currentText(), "Auto · English");
         // Text already in the preferred language goes to the fallback; the card says so.
         result["source"] = "en";
         result["target"] = "ru";
         view->receiveRegion(result);
         QCOMPARE(card->findChild<QLabel *>("eyebrow")->text(), "EN → RU");
-        QCOMPARE(cardTarget->currentText(), "Russian (auto)");
+        QCOMPARE(cardTarget->currentText(), "Auto · Russian");
         // A chosen session target is named in full.
         target->setCurrentIndex(target->findData("de"));
         QMetaObject::invokeMethod(target, "activated", Q_ARG(int, target->currentIndex()));
@@ -5082,7 +5290,7 @@ class UiTests : public QObject {
         kept->receiveRegion(rerouted);
         auto *keptTarget = keptCard->findChild<QComboBox *>("snapshotTargetLanguage");
         QCOMPARE(languageValue(keptTarget), "auto");
-        QCOMPARE(keptTarget->currentText(), "English (auto)");
+        QCOMPARE(keptTarget->currentText(), "Auto · English");
         kept->close();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     }
@@ -5120,18 +5328,25 @@ class UiTests : public QObject {
         Design::configure(defaults());
     }
     // With RANSLATOR_TEST_RENDER_DIR set, renders a page with quiet word marks, the pointer
-    // near a paragraph, and two overlapping cards, in both themes.
+    // near a paragraph, and two overlapping cards, in both themes. RANSLATOR_TEST_QM loads a
+    // compiled catalog (such as Russian) first.
     void snapshot_cards_render_for_review() {
         const auto directory = qEnvironmentVariable("RANSLATOR_TEST_RENDER_DIR");
         if (directory.isEmpty())
             QSKIP("Set RANSLATOR_TEST_RENDER_DIR to render snapshot cards for review");
+        QTranslator catalog;
+        const auto qm = qEnvironmentVariable("RANSLATOR_TEST_QM");
+        if (!qm.isEmpty() && catalog.load(qm))
+            QCoreApplication::installTranslator(&catalog);
+        const QString language = qm.isEmpty() ? "" : "-" + QFileInfo(qm).completeBaseName();
         auto config = defaults();
         config["preferred_language"] = "ru";
         config["fallback_language"] = "en";
         Modes::Host host;
         host.config = [&] { return config; };
         Modes::setHost(host);
-        const auto restore = qScopeGuard([] {
+        const auto restore = qScopeGuard([&catalog] {
+            QCoreApplication::removeTranslator(&catalog);
             Modes::setHost({});
             Design::configure(defaults());
             toolbarFraction = {.5, -1};
@@ -5150,7 +5365,7 @@ class UiTests : public QObject {
             view->setGeometry(QRect(QPoint(), size));
             QTest::qWait(20);
             view->setWords(words);
-            const QString theme = dark ? "dark" : "light";
+            const QString theme = (dark ? "dark" : "light") + language;
             const auto wordAt = [&](const QString &text) {
                 for (const auto &value : words)
                     if (value.toObject()["text"].toString() == text)
