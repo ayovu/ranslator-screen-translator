@@ -2720,12 +2720,13 @@ class Window : public GlassWindow {
     // Shows the lowest window still waiting, then the next one once the compositor has mapped
     // it: shown together, the compositor may stack or activate them out of order.
     void returnNextWindow() {
+        // Closed meanwhile, or already back, such as a result opened in the translator.
+        returning.windows.removeIf([](const auto &window) {
+            return !window.widget || (window.widget->isVisible() && !window.widget->isMinimized());
+        });
         while (returning.pending()) {
             const auto next = returning.windows.takeFirst();
             auto *widget = next.widget.data();
-            // Closed meanwhile, or already back, such as a result opened in the translator.
-            if (!widget || (widget->isVisible() && !widget->isMinimized()))
-                continue;
             const bool last = !returning.pending(), activate = last && returning.active;
             if (last)
                 returning = {};
@@ -5432,7 +5433,10 @@ class Window : public GlassWindow {
     void showEvent(QShowEvent *e) override {
         GlassWindow::showEvent(e);
         // Opened while a capture mode runs (from the tray, or with a result): it is back, and
-        // hiding it again before the mode ends is the user's choice.
+        // hiding it again before the mode ends is the user's choice. The windows that return
+        // after the mode leave it active.
+        if (modeReturn.pending() && modeReturn.windows.last().widget == this)
+            modeReturn.active = false;
         modeReturn.windows.removeIf([this](const auto &window) { return window.widget == this; });
         // Text that arrived while the window was hidden, such as a selection shown in the
         // popup, is fitted once it opens.

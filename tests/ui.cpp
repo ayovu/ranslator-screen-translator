@@ -4121,6 +4121,19 @@ class UiTests : public QObject {
             window.launch({{ "_window", true }});
             QTRY_VERIFY(window.isVisible());
         }
+        // The translator opened while a mode runs (as with a result) stays as it is; Settings
+        // returns without taking the activation from it.
+        activate({dialog, &window});
+        press("snapshot");
+        QTRY_VERIFY(view());
+        QVERIFY(!window.isVisible() && !dialog->isVisible());
+        window.launch({{ "_window", true }});
+        QTRY_VERIFY(window.isVisible());
+        watcher.shown.clear();
+        QTest::keyClick(view(), Qt::Key_Escape);
+        QTRY_VERIFY(dialog->isVisible());
+        QCOMPARE(watcher.shown, QStringList({"settings"}));
+        QVERIFY(window.isVisible());
         dialog->removeEventFilter(&watcher);
         window.removeEventFilter(&watcher);
 #else
