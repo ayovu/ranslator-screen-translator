@@ -1175,6 +1175,7 @@ class QuickPopup : public GlassWindow {
         header->setSpacing(8);
         caption = label(UiText::tr("TRANSLATION"), "eyebrow");
         header->addWidget(caption, 1);
+        Dictation::attachButton(header);
         reader = iconButton("expand", UiText::tr("Read translation full screen"));
         header->addWidget(reader);
         auto *expandButton = iconButton("arrow", UiText::tr("Open full translator"));
@@ -3061,6 +3062,7 @@ class Window : public GlassWindow {
         auto *sourceHeader = new QHBoxLayout;
         sourceHeader->addWidget(label(UiText::tr("ORIGINAL"), "eyebrow"));
         sourceHeader->addStretch();
+        Dictation::attachButton(sourceHeader);
         auto *clear = iconButton("close", UiText::tr("Clear text"));
         clear->setFixedSize(24, 24);
         sourceHeader->addWidget(clear);
