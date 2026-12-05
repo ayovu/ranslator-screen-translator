@@ -1275,12 +1275,36 @@
         <translation>Выделенная область слишком велика для загрузки. Выделите область поменьше.</translation>
     </message>
     <message>
+        <location line="+108"/>
+        <source>MyMemory translates at most 50000 characters per day. Select less text, or choose Google Translate or another provider in Settings → Translation.</source>
+        <extracomment>src/provider/mymemory.rs</extracomment>
+        <translation>MyMemory переводит не более 50000 символов в день. Выделите меньше текста или выберите Google Translate либо другой сервис в разделе «Настройки → Перевод».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>MyMemory translates only 5000 characters per day without an email address. Select less text, add an email address in Settings → Translation, or choose Google Translate.</source>
+        <extracomment>src/provider/mymemory.rs</extracomment>
+        <translation>Без адреса эл. почты MyMemory переводит только 5000 символов в день. Выделите меньше текста, добавьте адрес эл. почты в разделе «Настройки → Перевод» или выберите Google Translate.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>MyMemory&apos;s free daily quota is used up for this network. Add an email address in Settings → Translation to raise it, or choose Google Translate or another provider.</source>
+        <extracomment>src/provider/mymemory.rs</extracomment>
+        <translation>Бесплатная дневная квота MyMemory для этой сети исчерпана. Добавьте адрес эл. почты в разделе «Настройки → Перевод», чтобы её увеличить, или выберите Google Translate либо другой сервис.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>MyMemory&apos;s free daily quota is used up for this network. It resets in %1 h %2 min. Add an email address in Settings → Translation to raise it, or choose Google Translate or another provider.</source>
+        <extracomment>src/provider/mymemory.rs</extracomment>
+        <translation>Бесплатная дневная квота MyMemory для этой сети исчерпана. Она обновится через %1 ч %2 мин. Добавьте адрес эл. почты в разделе «Настройки → Перевод», чтобы её увеличить, или выберите Google Translate либо другой сервис.</translation>
+    </message>
+    <message>
         <source>TinEye does not accept uploads from apps; paste the image on its page.</source>
         <extracomment>src/modes/visual_search.rs</extracomment>
         <translation type="vanished">TinEye не принимает загрузки из приложений; вставьте изображение на его странице.</translation>
     </message>
     <message>
-        <location line="+2"/>
+        <location line="-112"/>
         <source>Apple Vision could not read this image. To use the bundled engine instead, choose Tesseract in Settings → Text recognition.</source>
         <extracomment>src/ocr.rs</extracomment>
         <translation>Apple Vision не смог прочитать это изображение. Чтобы использовать встроенный движок, выберите Tesseract в разделе «Настройки → Распознавание текста».</translation>
@@ -1466,13 +1490,31 @@
         <translation>Этот сервис не предоставляет список моделей.</translation>
     </message>
     <message>
-        <location line="+2"/>
-        <source>Translation service returned no text</source>
-        <extracomment>src/provider.rs</extracomment>
-        <translation>Сервис перевода не вернул текст</translation>
+        <location line="+22"/>
+        <source>LibreTranslate refused the request: %1. Check the server URL and languages in Settings → Translation, or choose another provider.</source>
+        <extracomment>src/provider/libretranslate.rs</extracomment>
+        <translation>LibreTranslate отклонил запрос: %1. Проверьте адрес сервера и языки в разделе «Настройки → Перевод» или выберите другой сервис.</translation>
     </message>
     <message>
         <location line="+2"/>
+        <source>This LibreTranslate server rejected the API key (%1). Check the key in Settings → Translation, or choose another provider.</source>
+        <extracomment>src/provider/libretranslate.rs</extracomment>
+        <translation>Этот сервер LibreTranslate отклонил ключ API (%1). Проверьте ключ в разделе «Настройки → Перевод» или выберите другой сервис.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>This LibreTranslate server requires an API key (%1). Enter the key in Settings → Translation, or choose Google Translate or another provider.</source>
+        <extracomment>src/provider/libretranslate.rs</extracomment>
+        <translation>Этому серверу LibreTranslate нужен ключ API (%1). Введите ключ в разделе «Настройки → Перевод» или выберите Google Translate либо другой сервис.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Translation service returned no text</source>
+        <extracomment>src/provider/libretranslate.rs</extracomment>
+        <translation>Сервис перевода не вернул текст</translation>
+    </message>
+    <message>
+        <location line="-26"/>
         <source>Unsupported provider</source>
         <extracomment>src/provider.rs</extracomment>
         <translation>Неподдерживаемый сервис</translation>
@@ -1532,10 +1574,22 @@
         <translation>%1 вернул неожиданный или слишком большой ответ. Возможно, сервис недоступен или блокирует автоматические запросы. %2</translation>
     </message>
     <message>
-        <location line="+2"/>
+        <location line="+10"/>
         <source>The Lingva instance returned no translation. It may be overloaded; try another instance URL. %1</source>
         <extracomment>src/provider/lingva.rs</extracomment>
         <translation>Сервер Lingva не вернул перевод. Возможно, он перегружен; попробуйте другой адрес сервера. %1</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The Lingva server %1 is not responding. Choose another Lingva server in Settings → Translation, or use Google Translate, which Lingva uses behind the scenes.</source>
+        <extracomment>src/provider/lingva.rs</extracomment>
+        <translation>Сервер Lingva %1 не отвечает. Выберите другой сервер Lingva в разделе «Настройки → Перевод» или используйте Google Translate: Lingva всё равно переводит через него.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The Lingva server %1 refused the request, possibly with a bot check. Choose another Lingva server in Settings → Translation, or use Google Translate, which Lingva uses behind the scenes.</source>
+        <extracomment>src/provider/lingva.rs</extracomment>
+        <translation>Сервер Lingva %1 отклонил запрос, возможно из-за проверки на бота. Выберите другой сервер Lingva в разделе «Настройки → Перевод» или используйте Google Translate: Lingva всё равно переводит через него.</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -1568,19 +1622,17 @@
         <translation>MyMemory не вернул перевод. %1</translation>
     </message>
     <message>
-        <location line="+2"/>
         <source>MyMemory&apos;s free daily quota is used up for this network.%1 Add an email address in Settings → Translation to raise it, or choose Google Translate or another provider.</source>
         <extracomment>src/provider/mymemory.rs</extracomment>
-        <translation>Бесплатная дневная квота MyMemory для этой сети исчерпана.%1 Добавьте адрес эл. почты в разделе «Настройки → Перевод», чтобы её увеличить, или выберите Google Translate либо другой сервис.</translation>
+        <translation type="vanished">Бесплатная дневная квота MyMemory для этой сети исчерпана.%1 Добавьте адрес эл. почты в разделе «Настройки → Перевод», чтобы её увеличить, или выберите Google Translate либо другой сервис.</translation>
     </message>
     <message>
-        <location line="+2"/>
         <source>MyMemory&apos;s free service allows only a few thousand characters per day. Select less text, or choose Google Translate or another provider in Settings → Translation.</source>
         <extracomment>src/provider/mymemory.rs</extracomment>
-        <translation>Бесплатный MyMemory позволяет переводить лишь несколько тысяч символов в день. Выделите меньше текста или выберите Google Translate либо другой сервис в разделе «Настройки → Перевод».</translation>
+        <translation type="vanished">Бесплатный MyMemory позволяет переводить лишь несколько тысяч символов в день. Выделите меньше текста или выберите Google Translate либо другой сервис в разделе «Настройки → Перевод».</translation>
     </message>
     <message>
-        <location line="+2"/>
+        <location line="+10"/>
         <source>The source and target languages are the same. Choose another target language, or the correct source language on the translation card.</source>
         <extracomment>src/provider/mymemory.rs</extracomment>
         <translation>Исходный язык и язык перевода совпадают. Выберите другой язык перевода или правильный исходный язык на карточке перевода.</translation>
@@ -1775,7 +1827,7 @@
     </message>
     <message>
         <location line="+45"/>
-        <location filename="../native/ui.cpp" line="+5041"/>
+        <location filename="../native/ui.cpp" line="+5053"/>
         <source>Stop</source>
         <translation>Стоп</translation>
     </message>
@@ -2010,7 +2062,7 @@
     <message>
         <location line="-101"/>
         <location line="+101"/>
-        <location filename="../native/ui.cpp" line="-5161"/>
+        <location filename="../native/ui.cpp" line="-5173"/>
         <source>Automatic target</source>
         <translation>Автовыбор языка</translation>
     </message>
@@ -2124,7 +2176,7 @@
     </message>
     <message>
         <location line="-407"/>
-        <location filename="../native/ui.cpp" line="+4610"/>
+        <location filename="../native/ui.cpp" line="+4622"/>
         <source>ORIGINAL</source>
         <translation>ОРИГИНАЛ</translation>
     </message>
@@ -2146,8 +2198,8 @@
     <message>
         <location line="-533"/>
         <location line="+152"/>
-        <location filename="../native/ui.cpp" line="-3498"/>
-        <location line="+728"/>
+        <location filename="../native/ui.cpp" line="-3510"/>
+        <location line="+740"/>
         <location line="+124"/>
         <location line="+58"/>
         <location line="+719"/>
@@ -2293,7 +2345,7 @@
     </message>
     <message>
         <location filename="../native/dictate.cpp" line="+10"/>
-        <location filename="../native/ui.cpp" line="-2827"/>
+        <location filename="../native/ui.cpp" line="-2839"/>
         <source>Type to search by name or ISO code, or choose from the list.</source>
         <translation>Введите название или код ISO либо выберите язык из списка.</translation>
     </message>
@@ -2329,7 +2381,7 @@
         <location line="+7"/>
         <location line="+321"/>
         <location line="+118"/>
-        <location line="+1582"/>
+        <location line="+1594"/>
         <location line="+123"/>
         <source>Auto</source>
         <translation>Авто</translation>
@@ -2537,18 +2589,18 @@ They stay on this computer.</source>
         <translation>История очищена</translation>
     </message>
     <message>
-        <location filename="../native/ui.cpp" line="-2149"/>
+        <location filename="../native/ui.cpp" line="-2161"/>
         <source>Detected source: %1. Choose a language to correct this estimate.</source>
         <translation>Определён язык: %1. Выберите язык, если он определён неверно.</translation>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+2148"/>
+        <location line="+2160"/>
         <source>Detect the source language, or choose it yourself.</source>
         <translation>Определить исходный язык автоматически или выбрать вручную.</translation>
     </message>
     <message>
-        <location line="-2146"/>
+        <location line="-2158"/>
         <source>Detected %1 → %2</source>
         <translation>Определён %1 → %2</translation>
     </message>
@@ -2556,12 +2608,12 @@ They stay on this computer.</source>
         <location line="+0"/>
         <location line="+10"/>
         <location line="+429"/>
-        <location line="+1772"/>
+        <location line="+1784"/>
         <source>%1 → %2</source>
         <translation>%1 → %2</translation>
     </message>
     <message>
-        <location line="-1943"/>
+        <location line="-1955"/>
         <source>Snapshot translation %1</source>
         <translation>Перевод со снимка %1</translation>
     </message>
@@ -2573,7 +2625,7 @@ They stay on this computer.</source>
     <message>
         <location line="+12"/>
         <location line="+124"/>
-        <location line="+1565"/>
+        <location line="+1577"/>
         <location line="+154"/>
         <location line="+326"/>
         <location line="+2366"/>
@@ -2582,7 +2634,7 @@ They stay on this computer.</source>
         <translation>ПЕРЕВОД</translation>
     </message>
     <message>
-        <location line="-4579"/>
+        <location line="-4591"/>
         <location line="+94"/>
         <source>Read this translation full screen</source>
         <translation>Открыть этот перевод на весь экран</translation>
@@ -2594,12 +2646,12 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+3"/>
-        <location line="+1215"/>
+        <location line="+1227"/>
         <source>Reading selected area…</source>
         <translation>Чтение выделенной области…</translation>
     </message>
     <message>
-        <location line="-1212"/>
+        <location line="-1224"/>
         <source>Shift or Esc to return to the card</source>
         <translation>Shift или Esc — вернуться к карточке</translation>
     </message>
@@ -2638,14 +2690,14 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+38"/>
-        <location line="+1800"/>
+        <location line="+1812"/>
         <location line="+3012"/>
         <location line="+256"/>
         <source>COULD NOT TRANSLATE</source>
         <translation>НЕ УДАЛОСЬ ПЕРЕВЕСТИ</translation>
     </message>
     <message>
-        <location line="-4738"/>
+        <location line="-4750"/>
         <source>Move the snapshot toolbar</source>
         <translation>Переместить панель снимка</translation>
     </message>
@@ -2680,7 +2732,7 @@ They stay on this computer.</source>
     <message>
         <location filename="../native/screen_translate.cpp" line="+105"/>
         <location filename="../native/ui.cpp" line="+90"/>
-        <location line="+4328"/>
+        <location line="+4340"/>
         <location filename="../native/visual_search.cpp" line="+138"/>
         <source>%1 is turned off. Enable it in Settings → Modes.</source>
         <translation>Режим «%1» выключен. Включите его в разделе «Настройки → Режимы».</translation>
@@ -2739,21 +2791,21 @@ They stay on this computer.</source>
         <translation>Скопировать выделенный или весь распознанный текст без перевода (Ctrl+C)</translation>
     </message>
     <message>
-        <location line="-734"/>
-        <location line="+1789"/>
+        <location line="-746"/>
+        <location line="+1801"/>
         <location line="+1486"/>
         <source>Translate selection</source>
         <translation>Перевести выделенное</translation>
     </message>
     <message>
-        <location line="-3273"/>
+        <location line="-3285"/>
         <source>Translate the selected words (Enter)</source>
         <translation>Перевести выделенные слова (Enter)</translation>
     </message>
     <message>
         <location line="-3"/>
         <location line="+2"/>
-        <location line="+759"/>
+        <location line="+771"/>
         <location line="+8"/>
         <source>Translate all</source>
         <translation>Перевести всё</translation>
@@ -2920,8 +2972,8 @@ They stay on this computer.</source>
         <translation>Перевести снова</translation>
     </message>
     <message>
-        <location line="-1447"/>
-        <location line="+770"/>
+        <location line="-1459"/>
+        <location line="+782"/>
         <location line="+677"/>
         <location line="+2416"/>
         <location filename="../native/visual_search.cpp" line="-110"/>
@@ -2929,7 +2981,7 @@ They stay on this computer.</source>
         <translation>Перевести</translation>
     </message>
     <message>
-        <location line="-3859"/>
+        <location line="-3871"/>
         <source>Translate all recognized text</source>
         <translation>Перевести весь распознанный текст</translation>
     </message>
@@ -2952,7 +3004,7 @@ They stay on this computer.</source>
         <translation>Масштаб %1</translation>
     </message>
     <message>
-        <location line="+482"/>
+        <location line="+494"/>
         <location line="+11"/>
         <location filename="../native/visual_search.cpp" line="+7"/>
         <source>More options</source>
@@ -4121,7 +4173,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Автоперевод</translation>
     </message>
     <message>
-        <location line="-4998"/>
+        <location line="-5010"/>
         <source>Open Settings → Translation</source>
         <translation>Открыть раздел «Настройки → Перевод»</translation>
     </message>
@@ -4130,7 +4182,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="vanished">Экран</translation>
     </message>
     <message>
-        <location line="+4918"/>
+        <location line="+4930"/>
         <source>Select text once · %1</source>
         <translation>Выделить текст один раз · %1</translation>
     </message>
@@ -4156,12 +4208,12 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Открыть переводчик</translation>
     </message>
     <message>
-        <location line="-4995"/>
+        <location line="-5007"/>
         <source>Change provider…</source>
         <translation>Сменить сервис…</translation>
     </message>
     <message>
-        <location line="+4899"/>
+        <location line="+4911"/>
         <location line="+112"/>
         <source>Open image…</source>
         <translation>Открыть изображение…</translation>
