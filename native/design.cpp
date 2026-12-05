@@ -254,6 +254,7 @@ void configure(const QJsonObject &config) {
       QPlainTextEdit { background: transparent; border: none; font-size: 14px; padding: 0; selection-background-color: #487ff2; }
       QPlainTextEdit#quickTranslation { font-size: 18px; }
       QPlainTextEdit#translation { font-size: 23px; }
+      QPlainTextEdit#translation[long="true"] { font-size: 16px; }
       QPlainTextEdit[stale="true"] { color: %2; }
       QComboBox, QLineEdit, QSpinBox { background: %3; border: 1px solid %4; border-radius: 10px; padding: 9px 11px; selection-background-color: #487ff2; }
       QSpinBox QLineEdit { background: transparent; border: none; padding: 0 0 0 10px; }
@@ -312,6 +313,7 @@ void configure(const QJsonObject &config) {
       QPlainTextEdit { font-size: 14px; selection-background-color: %1; }
       QPlainTextEdit#quickTranslation { font-size: 17px; }
       QPlainTextEdit#translation { font-size: 21px; }
+      QPlainTextEdit#translation[long="true"] { font-size: 16px; }
       QComboBox, QLineEdit, QSpinBox { background: %2; border: 1px solid %3; border-radius: 8px; padding: 7px 10px; selection-background-color: %1; }
       QSpinBox { padding: 6px 40px 6px 10px; }
       QComboBox:focus, QLineEdit:focus, QSpinBox:focus { border: 1px solid %1; }
@@ -368,6 +370,18 @@ static QPainterPath rounded(QRectF rect, double radius) {
     return path;
 }
 
+// A maximized or full-screen window has no shadow canvas and no rounded corners: the glass
+// meets the screen edges.
+static bool edgeToEdge(const QWidget *widget) {
+    return widget->isMaximized() || widget->isFullScreen() ||
+           widget->property("edgeToEdge").toBool();
+}
+static QRectF glassBody(const QWidget *widget) {
+    const qreal inset = edgeToEdge(widget) ? 0 : windowInset;
+    return QRectF(widget->rect()).adjusted(inset, inset, -inset, -inset);
+}
+static qreal glassRadius(const QWidget *widget) { return edgeToEdge(widget) ? 0 : windowRadius; }
+
 void applyBackdrop(QWidget *widget) {
     if (!widget->windowHandle())
         return;
@@ -380,11 +394,7 @@ void applyBackdrop(QWidget *widget) {
     available = QGuiApplication::platformName() != "offscreen" &&
                 KWindowEffects::isEffectAvailable(KWindowEffects::BlurBehind);
     const QRegion region(
-        rounded(
-            QRectF(widget->rect()).adjusted(windowInset, windowInset, -windowInset, -windowInset),
-            windowRadius)
-            .toFillPolygon()
-            .toPolygon());
+        rounded(glassBody(widget), glassRadius(widget)).toFillPolygon().toPolygon());
     KWindowEffects::enableBlurBehind(widget->windowHandle(),
                                      available && !current.reducedTransparency, region);
     if (KWindowEffects::isEffectAvailable(KWindowEffects::BackgroundContrast))
@@ -438,8 +448,8 @@ static void paintPreviewMaterial(QPainter &p, QRectF body) {
 // AppKit or the Linux compositor supplies blur; the shared painter adds the tint,
 // thin edges and a shadow that follows the visible body. Without blur the tint is opaque.
 static void paintGlassWindow(QWidget *widget, QPainter &p) {
-    const QRectF body =
-        QRectF(widget->rect()).adjusted(windowInset, windowInset, -windowInset, -windowInset);
+    const QRectF body = glassBody(widget);
+    const qreal windowRadius = glassRadius(widget);
     const bool preview = widget->property("designPreview").toBool();
     // A soft shadow that follows the rounded body and stays inside the transparent canvas: its
     // widest ring reaches 14 px out plus a 4 px drop, under the 20 px inset on every side. It is
@@ -481,7 +491,7 @@ static void paintGlassWindow(QWidget *widget, QPainter &p) {
     light.setColorAt(.35, QColor(255, 255, 255, current.dark ? 14 : 70));
     light.setColorAt(1, QColor(255, 255, 255, current.dark ? 10 : 40));
     p.setPen(QPen(light, 1));
-    p.drawPath(rounded(body.adjusted(1, 1, -1, -1), windowRadius - 1));
+    p.drawPath(rounded(body.adjusted(1, 1, -1, -1), std::max<qreal>(0, windowRadius - 1)));
 }
 
 void paintWindow(QWidget *widget) {
@@ -528,6 +538,8 @@ static void drawCycleArrow(QPainter &p, QColor color, qreal start, qreal end) {
 static QString symbolName(const QString &glyph) {
     static const QHash<QString, QString> names{{"close", "xmark"},
                                                {"expand", "arrow.up.left.and.arrow.down.right"},
+                                               {"maximize", "plus.rectangle"},
+                                               {"restore", "rectangle.on.rectangle"},
                                                {"copy", "doc.on.doc"},
                                                {"arrow", "arrow.right"},
                                                {"swap", "arrow.left.arrow.right"},
@@ -593,6 +605,8 @@ static bool drawDesktopSymbol(QPainter &p, const QString &glyph, QRectF rect, QC
     static const QHash<QString, QStringList> names{
         {"close", {"window-close-symbolic", "window-close"}},
         {"expand", {"view-fullscreen-symbolic", "view-fullscreen"}},
+        {"maximize", {"window-maximize-symbolic", "window-maximize"}},
+        {"restore", {"window-restore-symbolic", "window-restore"}},
         {"copy", {"edit-copy-symbolic", "edit-copy"}},
         {"arrow", {"go-next-symbolic", "go-next"}},
         {"swap", {"document-swap-symbolic", "document-swap"}},
@@ -667,6 +681,20 @@ void drawGlyph(QPainter &p, const QString &name, QRectF rect, QColor color, bool
         p.drawLine(QPointF(19, 5), QPointF(19, 13));
         p.drawLine(QPointF(5, 11), QPointF(5, 19));
         p.drawLine(QPointF(5, 19), QPointF(13, 19));
+    } else if (name == "maximize") {
+        // One window filling the frame: maximize.
+        p.drawRoundedRect(QRectF(5, 5, 14, 14), 2.5, 2.5);
+    } else if (name == "restore") {
+        // Two overlapping windows: back to the previous size.
+        p.drawRoundedRect(QRectF(5, 9, 10, 10), 2.2, 2.2);
+        QPainterPath back;
+        back.moveTo(9, 6.5);
+        back.quadTo(9, 5, 10.5, 5);
+        back.lineTo(17.5, 5);
+        back.quadTo(19, 5, 19, 6.5);
+        back.lineTo(19, 13.5);
+        back.quadTo(19, 15, 17.5, 15);
+        p.drawPath(back);
     } else if (name == "copy") {
         p.drawRoundedRect(QRectF(8, 8, 12, 13), 3, 3);
         QPainterPath a;
@@ -954,12 +982,12 @@ void drawGlyph(QPainter &p, const QString &name, QRectF rect, QColor color, bool
 }
 QImage glyphSheet() {
     const QStringList names{
-        "select",   "loop",       "snapshot", "screen", "search-area", "mic",
-        "modes",    "scan",       "arrow",    "swap",   "copy",        "close",
-        "expand",   "reader",     "settings", "spark",  "translate",   "language",
-        "keyboard", "appearance", "power",    "pin",    "speak",       "stop",
-        "check",    "select-all", "open",     "search", "zoom-in",     "zoom-out",
-        "more",     "grip",       "history",  "star",   "starred",     "trash"};
+        "select",     "loop",    "snapshot", "screen",   "search-area", "mic",      "modes",
+        "scan",       "arrow",   "swap",     "copy",     "close",       "expand",   "maximize",
+        "restore",    "reader",  "settings", "spark",    "translate",   "language", "keyboard",
+        "appearance", "power",   "pin",      "speak",    "stop",        "check",    "select-all",
+        "open",       "search",  "zoom-in",  "zoom-out", "more",        "grip",     "history",
+        "star",       "starred", "trash"};
     const QList<int> sizes{16, 20, 24, 48};
     const int cell = 60, label = 96, scale = 2;
     const int columns = sizes.size() * 2;
@@ -1365,6 +1393,12 @@ static void moveMaterial(QWidget *w, QMouseEvent *e) {
         return;
     const auto pos = e->position();
     Qt::Edges edges;
+    // A maximized window has no resize rim; its whole top strip still moves it.
+    if (Design::edgeToEdge(w)) {
+        if (pos.y() < 90)
+            w->windowHandle()->startSystemMove();
+        return;
+    }
     if (pos.x() < 24)
         edges |= Qt::LeftEdge;
     if (pos.x() > w->width() - 24)

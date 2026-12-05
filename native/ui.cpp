@@ -2452,6 +2452,11 @@ class Window : public GlassWindow {
     std::function<void()> settingsSaved;
     // Text panes stack vertically and sit side by side in a wide window.
     QBoxLayout *panes = nullptr;
+    QPushButton *maximizeButton = nullptr;
+    QWidget *languageBar = nullptr, *tagline = nullptr;
+    // The height before a long text made the window taller; Clear returns to it.
+    int heightBeforeText = 0;
+    QTimer *fitTimer = nullptr;
     QTemporaryDir shots{Capture::temporaryDirectoryTemplate()};
     QList<QAction *> shortcuts;
     QString translatedSource, translatedTarget;
@@ -4797,6 +4802,9 @@ class Window : public GlassWindow {
 
   protected:
     bool eventFilter(QObject *watched, QEvent *event) override {
+        // A maximized pane's room decides the result's type size.
+        if (event->type() == QEvent::Resize && translated && watched == translated->viewport())
+            QTimer::singleShot(0, translated, [this] { fitResultFont(); });
         if (event->type() == QEvent::WindowDeactivate && watched == this)
             lastDeactivated.start();
         if (event->type() == QEvent::WindowDeactivate) {
@@ -4813,8 +4821,137 @@ class Window : public GlassWindow {
     }
     void resizeEvent(QResizeEvent *e) override {
         GlassWindow::resizeEvent(e);
-        if (panes)
-            panes->setDirection(width() >= 900 ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+        adaptLayout();
+    }
+    void changeEvent(QEvent *e) override {
+        GlassWindow::changeEvent(e);
+        if (e->type() == QEvent::WindowStateChange)
+            syncWindowState();
+    }
+    // Double-clicking the header maximizes or restores, as a title bar does.
+    void mouseDoubleClickEvent(QMouseEvent *e) override {
+        if (e->button() == Qt::LeftButton && languageBar &&
+            e->position().y() < languageBar->geometry().top()) {
+            toggleMaximized();
+            e->accept();
+            return;
+        }
+        GlassWindow::mouseDoubleClickEvent(e);
+    }
+    bool edgeToEdge() const {
+        return isMaximized() || isFullScreen() || property("edgeToEdge").toBool();
+    }
+    void toggleMaximized() {
+        if (isMaximized() || isFullScreen())
+            showNormal();
+        else
+            showMaximized();
+    }
+    void syncWindowState() {
+        if (!maximizeButton)
+            return;
+        const bool large = edgeToEdge();
+        maximizeButton->setProperty("glyph", large ? "restore" : "maximize");
+        const auto name = large ? UiText::tr("Restore window size") : UiText::tr("Maximize window");
+        maximizeButton->setAccessibleName(name);
+        maximizeButton->setToolTip(name);
+        maximizeButton->update();
+        adaptLayout();
+        Design::applyBackdrop(this);
+        update();
+    }
+    // Panes sit side by side in a wide window. Content keeps a readable width: beyond it the
+    // column is centred, and the action bar keeps its natural width instead of stretching.
+    void adaptLayout() {
+        if (!panes)
+            return;
+        const bool wide = width() >= 900;
+        panes->setDirection(wide ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+        // Edge-to-edge glass has no 20 px shadow canvas around it.
+        const int rim = edgeToEdge() ? 0 : int(Design::windowInset);
+        // A maximized window gives the tagline's row to the text.
+        if (tagline)
+            tagline->setVisible(!edgeToEdge());
+        const int maxContent = 1680;
+        const int side = std::max(24 + rim, (width() - maxContent) / 2);
+        layout()->setContentsMargins(side, 22 + rim, side, 20 + rim);
+        if (auto *bar = findChild<QWidget *>("actionBar")) {
+            bar->setMaximumWidth(wide ? std::max(bar->minimumSizeHint().width(), 720)
+                                      : QWIDGETSIZE_MAX);
+            layout()->setAlignment(bar, wide ? Qt::AlignHCenter : Qt::Alignment());
+        }
+    }
+    // How many pixels a text pane needs beyond what it shows.
+    static int overflow(QPlainTextEdit *edit) {
+        const auto text = edit->toPlainText();
+        if (text.isEmpty())
+            return 0;
+        const qreal margin = edit->document()->documentMargin();
+        const QFontMetricsF metrics(edit->font());
+        const qreal width = std::max<qreal>(40, edit->viewport()->width() - 2 * margin - 4);
+        const auto bounds = metrics.boundingRect(QRectF(0, 0, width, 1e7),
+                                                 Qt::TextWordWrap | Qt::TextExpandTabs, text);
+        return int(std::ceil(bounds.height() + 2 * margin)) - edit->viewport()->height();
+    }
+    // Long results read in a smaller face; a short phrase stays large. The two thresholds keep
+    // the size from flipping back and forth while a text is typed around one length.
+    // A long text makes the window taller, up to 85% of the screen's free height. It only
+    // grows, so translate-as-you-type never makes it bounce; Clear returns to the earlier size.
+    void fitToText() {
+        if (!isVisible() || edgeToEdge() || !screen() || !panes)
+            return;
+        const int source = overflow(sourceText), result = overflow(translated);
+        if (source <= 0 && result <= 0)
+            return;
+        // Stacked panes share added height equally. A little headroom means a growing text
+        // takes a few steps, not one per line.
+        const bool stacked = panes->direction() == QBoxLayout::TopToBottom;
+        const int need = (stacked ? 2 : 1) * std::max(source, result) + 48;
+        // Tests and previews may stand in a larger screen than the offscreen one.
+        const auto forced = property("availableArea").toRect();
+        const auto available = forced.isValid() ? forced : screen()->availableGeometry();
+        const int target = grownHeight(height(), height() + need, available.height());
+        if (target <= height())
+            return;
+        if (!heightBeforeText)
+            heightBeforeText = height();
+        if (QGuiApplication::platformName() == "wayland") {
+            resize(width(), target); // The compositor keeps it on screen.
+            return;
+        }
+        QRect frame = geometry();
+        frame.setHeight(target);
+        if (frame.bottom() > available.bottom())
+            frame.moveBottom(available.bottom());
+        if (frame.top() < available.top())
+            frame.moveTop(available.top());
+        setGeometry(frame);
+    }
+    void restoreTextHeight() {
+        if (heightBeforeText && !edgeToEdge() && height() > heightBeforeText)
+            resize(width(), heightBeforeText);
+        heightBeforeText = 0;
+    }
+    void fitResultFont() {
+        const auto text = translated->toPlainText();
+        const int lines = text.count('\n') + 1;
+        const bool wasLong = translated->property("long").toBool();
+        // A maximized window holds more at the large size: about the characters that fill the
+        // pane at 21 px (each roughly 11.5 px wide on a 30 px line). A normal window uses
+        // fixed limits, so growing for a long text does not switch the size back.
+        const auto area = edgeToEdge() ? translated->viewport()->size() : QSize();
+        const int room = int(qint64(area.width()) * area.height() / (11.5 * 30));
+        const int lineRoom = std::max(3, area.height() / 30 / 2);
+        const bool isLong = wasLong
+                                ? text.size() > std::max(110, room * 3 / 4) || lines > lineRoom - 1
+                                : text.size() > std::max(160, room) || lines > lineRoom;
+        if (isLong == wasLong)
+            return;
+        translated->setProperty("long", isLong);
+        translated->style()->unpolish(translated);
+        translated->style()->polish(translated);
+        translated->setFont(Design::textFont(translated->font(), translatedTarget));
+        translated->update();
     }
     void closeEvent(QCloseEvent *e) override {
         if (QSystemTrayIcon::isSystemTrayAvailable()) {
@@ -4827,6 +4964,11 @@ class Window : public GlassWindow {
     }
 
   public:
+    // The height a long text may take: never less than now, at most 85% of the free height.
+    static int grownHeight(int current, int wanted, int available) {
+        const int cap = std::max(current, available * 85 / 100);
+        return std::clamp(wanted, current, cap);
+    }
     Window(QJsonObject cfg, bool smoke, Autostart *startup = nullptr)
         : config(cfg), portal(this), autostart(startup ? startup : new Autostart(this, !smoke)),
           x11Shortcuts(this), accessibleSelection(this), gnomeDesktop(this, !smoke),
@@ -4844,15 +4986,20 @@ class Window : public GlassWindow {
         auto *title = new QVBoxLayout;
         title->setSpacing(4);
         title->addWidget(label("Ranslator", "brand"));
-        title->addWidget(label(UiText::tr("A little closer to understanding."), "muted"));
+        tagline = label(UiText::tr("A little closer to understanding."), "muted");
+        title->addWidget(tagline);
         top->addLayout(title);
         top->addStretch();
         auto *settingsButton = iconButton("settings", UiText::tr("Open settings"));
         auto *closeButton = iconButton("close", UiText::tr("Close translator"));
+        maximizeButton = iconButton("maximize", UiText::tr("Maximize window"));
+        maximizeButton->setObjectName("maximizeWindow");
         History::attachButton(top);
         top->addWidget(settingsButton);
+        top->addWidget(maximizeButton);
         top->addWidget(closeButton);
         connect(closeButton, &QPushButton::clicked, this, &QWidget::close);
+        connect(maximizeButton, &QPushButton::clicked, this, [this] { toggleMaximized(); });
         connect(settingsButton, &QPushButton::clicked, this, [this] { openSettings(); });
         layout->addLayout(top);
         layout->addSpacing(4);
@@ -4894,6 +5041,7 @@ class Window : public GlassWindow {
                 translate();
         });
         layout->addWidget(languageSurface);
+        languageBar = languageSurface;
         chipRow = new QHBoxLayout;
         chipRow->setContentsMargins(0, 0, 4, 0);
         chipRow->setSpacing(4);
@@ -5006,6 +5154,16 @@ class Window : public GlassWindow {
         translated->viewport()->setAutoFillBackground(false);
         resultLayout->addWidget(translated, 1);
         Dictionary::attach(resultLayout, translated);
+        translated->viewport()->installEventFilter(this);
+        fitTimer = new QTimer(this);
+        fitTimer->setSingleShot(true);
+        fitTimer->setInterval(150);
+        connect(fitTimer, &QTimer::timeout, this, [this] { fitToText(); });
+        connect(sourceText, &QPlainTextEdit::textChanged, fitTimer, qOverload<>(&QTimer::start));
+        connect(translated, &QPlainTextEdit::textChanged, this, [this] {
+            fitResultFont();
+            fitTimer->start();
+        });
         connect(clearButton, &QPushButton::clicked, this, [this] {
             send({{"type", "cancel"}});
             typingTimer->stop();
@@ -5016,6 +5174,7 @@ class Window : public GlassWindow {
             translationError->hide();
             copyButton->setEnabled(false);
             route->setText(UiText::tr("TRANSLATION"));
+            restoreTextHeight();
             sourceText->setFocus();
         });
         connect(copyButton, &QPushButton::clicked, this, [this] {
@@ -5129,6 +5288,7 @@ class Window : public GlassWindow {
         status->setAlignment(Qt::AlignCenter);
         status->setWordWrap(true);
         layout->addWidget(status);
+        syncWindowState();
         auto *shortcut = new QShortcut(translateKeys(), this);
         connect(shortcut, &QShortcut::activated, this, [this] { translate(); });
         auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), this);
