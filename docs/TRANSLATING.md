@@ -1,13 +1,17 @@
 # Translate the interface
 
-The interface currently ships in English. This is separate from the languages
-you translate **content** between. Changing an interface catalog never changes
-provider settings, preferred/fallback content languages, or saved shortcuts.
+The interface ships in English and Russian (`translations/ranslator_ru.ts`).
+This is separate from the languages you translate **content** between. Changing
+an interface catalog never changes provider settings, preferred/fallback content
+languages, or saved shortcuts.
 OCR language packs are separate too: they let Tesseract read screen text, and do
 not translate the application's controls.
 
-The shared Qt interface uses one `Ranslator` translation context. Contributors
-edit standard Qt Linguist `.ts` files; they do not need to edit Rust or C++.
+Catalogs have three translation contexts. `Ranslator` holds the interface
+labels, `Languages` the language names shown by the language picker (listed in
+`native/language_names.cpp`), and `Messages` the errors and status lines that the
+Rust core reports (see below). Contributors edit standard Qt Linguist `.ts` files;
+they do not need to edit Rust or C++.
 Missing and unfinished entries use the original English text. There is no
 automatic catalog download or language-pack marketplace.
 
@@ -17,8 +21,10 @@ Install Qt **6** Linguist tools (`lupdate`, `lrelease`, and optionally the
 `linguist` editor). On Arch these are in `qt6-tools`; Debian/Ubuntu provide
 `qt6-l10n-tools` and the Linguist editor in `linguist-qt6`. Homebrew's `qt` includes
 the tools. If they are outside `PATH`, set `LUPDATE` and `LRELEASE` to their
-absolute executable paths. No Linguist tool is needed to run the application or
-build the current English-only sources.
+absolute executable paths (on Arch, `/usr/bin/lrelease` may be the Qt 5 tool;
+Qt 6 installs `/usr/bin/lrelease6`). No Linguist tool is needed to run the
+application, but building from source needs Qt 6 `lrelease`, because the Russian
+catalog is compiled and embedded.
 
 From the repository root:
 
@@ -40,6 +46,44 @@ their order can change. Complete every plural form shown by Linguist. Preserve
 intentional line breaks, keyboard hints, and ampersand mnemonics. Do not introduce
 HTML into plain labels. Leave an uncertain entry marked **unfinished**: compiled
 catalogs omit it, so the app displays English rather than an incomplete label.
+
+To top up a catalog after new strings arrive, export what is missing to JSON,
+translate the values, and import them (plural entries are lists with one string
+per plural form, three for Russian):
+
+```sh
+python3 scripts/update-translations.py update
+python3 scripts/fill-translations.py export ru missing.json
+python3 scripts/fill-translations.py import ru missing.json
+python3 scripts/update-translations.py update
+python3 scripts/update-translations.py check --fresh
+```
+
+## Messages from the Rust core
+
+Errors and status lines from the Rust core (`bail!`, `anyhow!`, `.context(...)`,
+JSON `"text"`/`"error"` fields) are written in English. The native side looks each
+one up in the `Messages` context before showing it, through
+`native/backend_messages.cpp`, for `error`, `busy`, `config_error`, `capability`,
+`packs_progress` and mode error messages, plus any `error` field. Translations and
+selected text are never looked up.
+
+`native/rust_messages.cpp` lists these messages for lupdate. It is generated;
+after changing user-facing Rust text, regenerate it and update the catalogs:
+
+```sh
+python3 scripts/extract-rust-messages.py
+python3 scripts/update-translations.py update
+```
+
+Formatted Rust messages become Qt placeholders: `bail!("Could not reach {}. Retry.",
+engine)` is listed as `Could not reach %1. Retry.`. At runtime an exact match is
+tried first, then these patterns; the values are inserted unchanged, or translated
+when they are themselves listed messages (for example a chained error). Keep every
+`%1`/`%2` in the translation. Messages without at least two words of fixed text,
+or with a literal `%`, are skipped, and so is CLI-only text in `src/main.rs`.
+Constructs the script cannot see can be added to its `EXTRA` list. Text from the
+operating system, Qt, providers or external tools stays in its original language.
 
 ## Preview safely
 
@@ -109,6 +153,7 @@ before `.arg(...)`, rather than joining translated fragments. Add `//:` translat
 comments when a label needs context. The stable context survives widget refactors.
 
 Do not wrap protocol/configuration keys, provider/model identifiers, executable
-arguments, language codes, user text, or translated content. Backend/provider and
-OS diagnostics can still be English; their structured localization is separate
-work. Some toolkit/native dialog text comes from Qt or the operating system.
+arguments, language codes, user text, or translated content. Rust-core messages
+are translated as described above; diagnostics quoted from providers, tools or
+the OS stay in their own language. Some toolkit/native dialog text comes from Qt
+or the operating system.

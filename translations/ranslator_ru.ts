@@ -1,0 +1,3965 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="ru" sourcelanguage="en">
+<context>
+    <name>Languages</name>
+    <message>
+        <location filename="../native/language_names.cpp" line="+12"/>
+        <source>Abkhazian</source>
+        <translation>Абхазский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Afar</source>
+        <translation>Афарский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Afrikaans</source>
+        <translation>Африкаанс</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Akan</source>
+        <translation>Акан</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Albanian</source>
+        <translation>Албанский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Amharic</source>
+        <translation>Амхарский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Arabic</source>
+        <translation>Арабский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Aragonese</source>
+        <translation>Арагонский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Armenian</source>
+        <translation>Армянский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Assamese</source>
+        <translation>Ассамский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Azerbaijani</source>
+        <translation>Азербайджанский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Bambara</source>
+        <translation>Бамбара</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Bangla</source>
+        <translation>Бенгальский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Bashkir</source>
+        <translation>Башкирский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Basque</source>
+        <translation>Баскский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Belarusian</source>
+        <translation>Белорусский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Bosnian</source>
+        <translation>Боснийский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Breton</source>
+        <translation>Бретонский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Bulgarian</source>
+        <translation>Болгарский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Burmese</source>
+        <translation>Бирманский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Catalan</source>
+        <translation>Каталанский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Chechen</source>
+        <translation>Чеченский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Chinese (Simplified)</source>
+        <translation>Китайский (упрощ.)</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Chinese (Traditional)</source>
+        <translation>Китайский (трад.)</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Church Slavic</source>
+        <translation>Церковнославянский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Chuvash</source>
+        <translation>Чувашский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Cornish</source>
+        <translation>Корнский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Corsican</source>
+        <translation>Корсиканский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Croatian</source>
+        <translation>Хорватский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Czech</source>
+        <translation>Чешский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Danish</source>
+        <translation>Датский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Divehi</source>
+        <translation>Мальдивский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Dutch</source>
+        <translation>Нидерландский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Dzongkha</source>
+        <translation>Дзонг-кэ</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>English</source>
+        <translation>Английский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Esperanto</source>
+        <translation>Эсперанто</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Estonian</source>
+        <translation>Эстонский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Ewe</source>
+        <translation>Эве</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Faroese</source>
+        <translation>Фарерский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Finnish</source>
+        <translation>Финский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>French</source>
+        <translation>Французский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Fula</source>
+        <translation>Фулах</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Scottish Gaelic</source>
+        <translation>Гэльский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Galician</source>
+        <translation>Галисийский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Ganda</source>
+        <translation>Ганда</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Georgian</source>
+        <translation>Грузинский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>German</source>
+        <translation>Немецкий</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Greek</source>
+        <translation>Греческий</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Guarani</source>
+        <translation>Гуарани</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Gujarati</source>
+        <translation>Гуджарати</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Haitian Creole</source>
+        <translation>Гаитянский креольский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Hausa</source>
+        <translation>Хауса</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Hebrew</source>
+        <translation>Иврит</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Hindi</source>
+        <translation>Хинди</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Hungarian</source>
+        <translation>Венгерский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Icelandic</source>
+        <translation>Исландский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Ido</source>
+        <translation>Идо</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Igbo</source>
+        <translation>Игбо</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Indonesian</source>
+        <translation>Индонезийский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Interlingua</source>
+        <translation>Интерлингва</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Interlingue</source>
+        <translation>Интерлингве</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Inuktitut</source>
+        <translation>Инуктитут</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Irish</source>
+        <translation>Ирландский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Italian</source>
+        <translation>Итальянский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Japanese</source>
+        <translation>Японский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Javanese</source>
+        <translation>Яванский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Kalaallisut</source>
+        <translation>Гренландский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Kannada</source>
+        <translation>Каннада</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Kashmiri</source>
+        <translation>Кашмири</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Kazakh</source>
+        <translation>Казахский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Khmer</source>
+        <translation>Кхмерский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Kikuyu</source>
+        <translation>Кикуйю</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Kinyarwanda</source>
+        <translation>Киньяруанда</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Korean</source>
+        <translation>Корейский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Kurdish</source>
+        <translation>Курдский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Kyrgyz</source>
+        <translation>Киргизский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Lao</source>
+        <translation>Лаосский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Latin</source>
+        <translation>Латинский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Latvian</source>
+        <translation>Латышский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Lingala</source>
+        <translation>Лингала</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Lithuanian</source>
+        <translation>Литовский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Luba-Katanga</source>
+        <translation>Луба-катанга</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Luxembourgish</source>
+        <translation>Люксембургский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Macedonian</source>
+        <translation>Македонский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Malagasy</source>
+        <translation>Малагасийский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Malayalam</source>
+        <translation>Малаялам</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Malay</source>
+        <translation>Малайский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Maltese</source>
+        <translation>Мальтийский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Manx</source>
+        <translation>Мэнский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Māori</source>
+        <translation>Маори</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Marathi</source>
+        <translation>Маратхи</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Mongolian</source>
+        <translation>Монгольский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Navajo</source>
+        <translation>Навахо</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Nepali</source>
+        <translation>Непальский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Northern Sami</source>
+        <translation>Северносаамский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>North Ndebele</source>
+        <translation>Северный ндебеле</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Norwegian Bokmål</source>
+        <translation>Норвежский букмол</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Norwegian Nynorsk</source>
+        <translation>Норвежский нюнорск</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Nyanja</source>
+        <translation>Ньянджа</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Occitan</source>
+        <translation>Окситанский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Odia</source>
+        <translation>Ория</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Oromo</source>
+        <translation>Оромо</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Ossetic</source>
+        <translation>Осетинский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Pali</source>
+        <translation>Пали</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Pashto</source>
+        <translation>Пушту</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Persian</source>
+        <translation>Персидский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Polish</source>
+        <translation>Польский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Portuguese</source>
+        <translation>Португальский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Punjabi</source>
+        <translation>Панджаби</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Quechua</source>
+        <translation>Кечуа</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Romanian</source>
+        <translation>Румынский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Romansh</source>
+        <translation>Романшский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Rundi</source>
+        <translation>Рунди</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Russian</source>
+        <translation>Русский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Sango</source>
+        <translation>Санго</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Sanskrit</source>
+        <translation>Санскрит</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Sardinian</source>
+        <translation>Сардинский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Serbian</source>
+        <translation>Сербский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Shona</source>
+        <translation>Шона</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Sichuan Yi</source>
+        <translation>Носу</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Sindhi</source>
+        <translation>Синдхи</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Sinhala</source>
+        <translation>Сингальский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Slovak</source>
+        <translation>Словацкий</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Slovenian</source>
+        <translation>Словенский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Somali</source>
+        <translation>Сомали</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Southern Sotho</source>
+        <translation>Южный сото</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>South Ndebele</source>
+        <translation>Южный ндебеле</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Spanish</source>
+        <translation>Испанский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Sundanese</source>
+        <translation>Сунданский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Swahili</source>
+        <translation>Суахили</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Swati</source>
+        <translation>Свази</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Swedish</source>
+        <translation>Шведский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Tajik</source>
+        <translation>Таджикский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Tamil</source>
+        <translation>Тамильский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Tatar</source>
+        <translation>Татарский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Telugu</source>
+        <translation>Телугу</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Thai</source>
+        <translation>Тайский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Tibetan</source>
+        <translation>Тибетский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Tigrinya</source>
+        <translation>Тигринья</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Tongan</source>
+        <translation>Тонганский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Tsonga</source>
+        <translation>Тсонга</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Tswana</source>
+        <translation>Тсвана</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Turkish</source>
+        <translation>Турецкий</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Turkmen</source>
+        <translation>Туркменский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Ukrainian</source>
+        <translation>Украинский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Urdu</source>
+        <translation>Урду</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Uyghur</source>
+        <translation>Уйгурский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Uzbek</source>
+        <translation>Узбекский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Venda</source>
+        <translation>Венда</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Vietnamese</source>
+        <translation>Вьетнамский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Volapük</source>
+        <translation>Волапюк</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Walloon</source>
+        <translation>Валлонский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Welsh</source>
+        <translation>Валлийский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Western Frisian</source>
+        <translation>Западнофризский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Wolof</source>
+        <translation>Волоф</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Xhosa</source>
+        <translation>Коса</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Yiddish</source>
+        <translation>Идиш</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Yoruba</source>
+        <translation>Йоруба</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Zhuang</source>
+        <translation>Чжуанский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Zulu</source>
+        <translation>Зулу</translation>
+    </message>
+</context>
+<context>
+    <name>Messages</name>
+    <message>
+        <location filename="../native/rust_messages.cpp" line="+9"/>
+        <source>Waiting for previous request to stop…</source>
+        <extracomment>scripts/extract-rust-messages.py</extracomment>
+        <translation>Ожидание остановки предыдущего запроса…</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Working…</source>
+        <extracomment>scripts/extract-rust-messages.py</extracomment>
+        <translation>Выполняется…</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Choose Apple Vision or Tesseract for screen text recognition.</source>
+        <extracomment>src/config.rs</extracomment>
+        <translation>Выберите Apple Vision или Tesseract для распознавания текста на экране.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Choose System or an installed interface language.</source>
+        <extracomment>src/config.rs</extracomment>
+        <translation>Выберите «Как в системе» или установленный язык интерфейса.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Choose System, Light, or Dark appearance.</source>
+        <extracomment>src/config.rs</extracomment>
+        <translation>Выберите оформление: как в системе, светлое или тёмное.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Choose a supported CLI runtime or Custom command.</source>
+        <extracomment>src/config.rs</extracomment>
+        <translation>Выберите поддерживаемую CLI-среду или «Своя команда».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Choose a supported screenshot mode.</source>
+        <extracomment>src/config.rs</extracomment>
+        <translation>Выберите поддерживаемый режим снимка.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Choose default, more formal, or less formal wording.</source>
+        <extracomment>src/config.rs</extracomment>
+        <translation>Выберите тон: по умолчанию, более или менее официальный.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Choose one or more distinct OCR languages, such as eng or eng+deu.</source>
+        <extracomment>src/config.rs</extracomment>
+        <translation>Выберите один или несколько разных языков OCR, например eng или eng+deu.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Choose the CLI executable.</source>
+        <extracomment>src/config.rs</extracomment>
+        <translation>Выберите исполняемый файл CLI.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Each shortcut needs a key sequence and 1–3 presses.</source>
+        <extracomment>src/config.rs</extracomment>
+        <translation>Для каждого сочетания нужны клавиши и 1–3 нажатия.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Enter a language name or ISO language code (up to 64 bytes).</source>
+        <extracomment>src/config.rs</extracomment>
+        <translation>Введите название языка или его код ISO (до 64 байт).</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Enter a valid email address for MyMemory, or leave it empty.</source>
+        <extracomment>src/config.rs</extracomment>
+        <translation>Введите правильный адрес эл. почты для MyMemory или оставьте поле пустым.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Enter the model identifier.</source>
+        <extracomment>src/config.rs</extracomment>
+        <translation>Введите идентификатор модели.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Enter the provider endpoint URL.</source>
+        <extracomment>src/config.rs</extracomment>
+        <translation>Введите URL сервиса.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Invalid settings JSON; original file was preserved</source>
+        <extracomment>src/config.rs</extracomment>
+        <translation>Неверный JSON настроек; исходный файл сохранён</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Preferred and fallback languages must be different.</source>
+        <extracomment>src/config.rs</extracomment>
+        <translation>Основной и запасной языки должны различаться.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Settings path has no parent</source>
+        <extracomment>src/config.rs</extracomment>
+        <translation>У пути к настройкам нет родительской папки</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Tap interval must be 150–2000 ms; selection delay must be 100–3000 ms.</source>
+        <extracomment>src/config.rs</extracomment>
+        <translation>Интервал нажатий должен быть 150–2000 мс, задержка выделения — 100–3000 мс.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Timeout must be between 5 and 300 seconds.</source>
+        <extracomment>src/config.rs</extracomment>
+        <translation>Тайм-аут должен быть от 5 до 300 секунд.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Unknown translation provider.</source>
+        <extracomment>src/config.rs</extracomment>
+        <translation>Неизвестный сервис перевода.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Use a different key sequence for each action; repeated-tap prefixes are ambiguous.</source>
+        <extracomment>src/config.rs</extracomment>
+        <translation>Задайте для каждого действия своё сочетание; повторные нажатия с общим началом неоднозначны.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>A language download is still stopping. Try again in a moment.</source>
+        <extracomment>src/controller.rs</extracomment>
+        <translation>Загрузка языка ещё останавливается. Повторите через мгновение.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Model lookup settings are invalid.</source>
+        <extracomment>src/controller.rs</extracomment>
+        <translation>Неверные настройки поиска моделей.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not create a host runtime workspace</source>
+        <extracomment>src/host.rs</extracomment>
+        <translation>Не удалось создать рабочую папку среды на хосте</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not create a private host runtime workspace</source>
+        <extracomment>src/host.rs</extracomment>
+        <translation>Не удалось создать личную рабочую папку среды на хосте</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not create a runtime workspace</source>
+        <extracomment>src/host.rs</extracomment>
+        <translation>Не удалось создать рабочую папку среды</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Flatpak cache directory must be an absolute path</source>
+        <extracomment>src/host.rs</extracomment>
+        <translation>Папка кеша Flatpak должна быть задана абсолютным путём</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Flatpak did not provide its shared cache directory</source>
+        <extracomment>src/host.rs</extracomment>
+        <translation>Flatpak не предоставил общую папку кеша</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Flatpak host commands are only available on Linux</source>
+        <extracomment>src/host.rs</extracomment>
+        <translation>Команды хоста Flatpak доступны только в Linux</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Runtime path must be UTF-8</source>
+        <extracomment>src/host.rs</extracomment>
+        <translation>Путь к среде должен быть в UTF-8</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The host runtime supervisor did not report an exit status.</source>
+        <extracomment>src/host.rs</extracomment>
+        <translation>Контролёр среды на хосте не сообщил код завершения.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The runtime lookup returned an incomplete result</source>
+        <extracomment>src/host.rs</extracomment>
+        <translation>Поиск сред вернул неполный результат</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The runtime lookup returned an invalid result</source>
+        <extracomment>src/host.rs</extracomment>
+        <translation>Поиск сред вернул неверный результат</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>%1 could not transcribe the recording: %2</source>
+        <extracomment>src/modes/dictate.rs</extracomment>
+        <translation>%1 не смог распознать запись: %2</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>A custom dictation argument is too long.</source>
+        <extracomment>src/modes/dictate.rs</extracomment>
+        <translation>Аргумент своей команды диктовки слишком длинный.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not read the recording</source>
+        <extracomment>src/modes/dictate.rs</extracomment>
+        <translation>Не удалось прочитать запись</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Dictation language must be &quot;auto&quot; or a language code such as &quot;en&quot; or &quot;pt-BR&quot;.</source>
+        <extracomment>src/modes/dictate.rs</extracomment>
+        <translation>Язык диктовки должен быть «auto» или кодом языка, например «en» или «pt-BR».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Dictation model path must be an absolute path.</source>
+        <extracomment>src/modes/dictate.rs</extracomment>
+        <translation>Путь к модели диктовки должен быть абсолютным.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Dictation settings are too long.</source>
+        <extracomment>src/modes/dictate.rs</extracomment>
+        <translation>Настройки диктовки слишком длинные.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Dictation was cancelled.</source>
+        <extracomment>src/modes/dictate.rs</extracomment>
+        <translation>Диктовка отменена.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Enter a custom dictation command in Settings → Modes → Dictate.</source>
+        <extracomment>src/modes/dictate.rs</extracomment>
+        <translation>Введите свою команду диктовки в разделе «Настройки → Режимы → Диктовка».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Enter a custom dictation command, or choose another engine.</source>
+        <extracomment>src/modes/dictate.rs</extracomment>
+        <translation>Введите свою команду диктовки или выберите другой движок.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>No speech was recognized. Speak closer to the microphone and try again.</source>
+        <extracomment>src/modes/dictate.rs</extracomment>
+        <translation>Речь не распознана. Говорите ближе к микрофону и повторите.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>No speech-to-text engine was found. Install voxtype or whisper.cpp with a model, or set a custom command in Settings → Modes → Dictate.</source>
+        <extracomment>src/modes/dictate.rs</extracomment>
+        <translation>Движок распознавания речи не найден. Установите voxtype или whisper.cpp с моделью либо задайте свою команду в разделе «Настройки → Режимы → Диктовка».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>No whisper.cpp model was found. Choose a ggml model file in Settings → Modes → Dictate.</source>
+        <extracomment>src/modes/dictate.rs</extracomment>
+        <translation>Модель whisper.cpp не найдена. Выберите файл модели ggml в разделе «Настройки → Режимы → Диктовка».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The custom dictation command must start with a program.</source>
+        <extracomment>src/modes/dictate.rs</extracomment>
+        <translation>Своя команда диктовки должна начинаться с имени программы.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The custom dictation command needs a {wav} placeholder for the recording.</source>
+        <extracomment>src/modes/dictate.rs</extracomment>
+        <translation>В своей команде диктовки должен быть заполнитель {wav} для записи.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The recording is not a 16 kHz WAV and ffmpeg could not convert it. Install ffmpeg.</source>
+        <extracomment>src/modes/dictate.rs</extracomment>
+        <translation>Запись не в формате WAV 16 кГц, и ffmpeg не смог её преобразовать. Установите ffmpeg.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The recording path is invalid.</source>
+        <extracomment>src/modes/dictate.rs</extracomment>
+        <translation>Неверный путь к записи.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voxtype was not found. Install voxtype or choose another dictation engine in Settings → Modes.</source>
+        <extracomment>src/modes/dictate.rs</extracomment>
+        <translation>Voxtype не найден. Установите voxtype или выберите другой движок диктовки в разделе «Настройки → Режимы».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>WAV data precedes its format</source>
+        <extracomment>src/modes/dictate.rs</extracomment>
+        <translation>Данные WAV идут раньше описания формата</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>WAV file has no audio data</source>
+        <extracomment>src/modes/dictate.rs</extracomment>
+        <translation>В файле WAV нет звука</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>not a WAV file</source>
+        <extracomment>src/modes/dictate.rs</extracomment>
+        <translation>это не файл WAV</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>unsupported WAV encoding</source>
+        <extracomment>src/modes/dictate.rs</extracomment>
+        <translation>неподдерживаемая кодировка WAV</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>whisper-cli (whisper.cpp) was not found. Install whisper.cpp or choose another dictation engine.</source>
+        <extracomment>src/modes/dictate.rs</extracomment>
+        <translation>whisper-cli (whisper.cpp) не найден. Установите whisper.cpp или выберите другой движок диктовки.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Choose a target language for Translate screen.</source>
+        <extracomment>src/modes/screen_translate.rs</extracomment>
+        <translation>Выберите язык перевода для режима «Перевести экран».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>No readable text found. Try a closer screenshot or change the OCR language.</source>
+        <extracomment>src/modes/screen_translate.rs</extracomment>
+        <translation>Текст не найден. Сделайте снимок крупнее или смените язык OCR.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>%1 asks for cookie consent before it accepts uploads from this app.</source>
+        <extracomment>src/modes/visual_search.rs</extracomment>
+        <translation>%1 требует согласия на cookie, прежде чем принимать загрузки из этого приложения.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>%1 did not answer in time. Check the network and retry.</source>
+        <extracomment>src/modes/visual_search.rs</extracomment>
+        <translation>%1 не ответил вовремя. Проверьте сеть и повторите.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>%1 did not return a results page; its upload service may have changed.</source>
+        <extracomment>src/modes/visual_search.rs</extracomment>
+        <translation>%1 не вернул страницу результатов; возможно, сервис загрузки изменился.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>%1 is limiting requests from this network. Wait a moment and retry.</source>
+        <extracomment>src/modes/visual_search.rs</extracomment>
+        <translation>%1 ограничивает запросы из этой сети. Подождите немного и повторите.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>%1 is temporarily unavailable. Retry later or choose another engine.</source>
+        <extracomment>src/modes/visual_search.rs</extracomment>
+        <translation>%1 временно недоступен. Повторите позже или выберите другой поисковик.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>%1 rejected the image size. Select a smaller area.</source>
+        <extracomment>src/modes/visual_search.rs</extracomment>
+        <translation>%1 не принял изображение такого размера. Выделите область поменьше.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Choose Google Lens, Bing, Yandex or TinEye as the image search engine.</source>
+        <extracomment>src/modes/visual_search.rs</extracomment>
+        <translation>Выберите для поиска по картинкам Google Lens, Bing, Yandex или TinEye.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Choose Google, Bing, DuckDuckGo, Yandex or a custom URL for text search.</source>
+        <extracomment>src/modes/visual_search.rs</extracomment>
+        <translation>Выберите для поиска текста Google, Bing, DuckDuckGo, Yandex или свой URL.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Choose what happens after selecting an area: ask, search or translate.</source>
+        <extracomment>src/modes/visual_search.rs</extracomment>
+        <translation>Выберите действие после выделения области: спросить, найти или перевести.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not reach %1. Check the network connection and retry.</source>
+        <extracomment>src/modes/visual_search.rs</extracomment>
+        <translation>Не удалось связаться с %1. Проверьте подключение к сети и повторите.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Enter a custom search URL containing {query}, or choose another text search.</source>
+        <extracomment>src/modes/visual_search.rs</extracomment>
+        <translation>Введите свой URL поиска с {query} или выберите другой поиск текста.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>No readable text found. Select a larger area or change the OCR language.</source>
+        <extracomment>src/modes/visual_search.rs</extracomment>
+        <translation>Текст не найден. Выделите область побольше или смените язык OCR.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Put {query} in the custom search URL where the search text belongs.</source>
+        <extracomment>src/modes/visual_search.rs</extracomment>
+        <translation>Вставьте {query} в свой URL поиска туда, где должен быть искомый текст.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The custom search URL is not a valid URL.</source>
+        <extracomment>src/modes/visual_search.rs</extracomment>
+        <translation>Свой URL поиска указан неверно.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The custom search URL must start with https:// and name a website.</source>
+        <extracomment>src/modes/visual_search.rs</extracomment>
+        <translation>Свой URL поиска должен начинаться с https:// и указывать на сайт.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The selected area could not be read. Select it again.</source>
+        <extracomment>src/modes/visual_search.rs</extracomment>
+        <translation>Не удалось прочитать выделенную область. Выделите её ещё раз.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The selected area is too large to upload. Select a smaller area.</source>
+        <extracomment>src/modes/visual_search.rs</extracomment>
+        <translation>Выделенная область слишком велика для загрузки. Выделите область поменьше.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>TinEye does not accept uploads from apps; paste the image on its page.</source>
+        <extracomment>src/modes/visual_search.rs</extracomment>
+        <translation>TinEye не принимает загрузки из приложений; вставьте изображение на его странице.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Apple Vision could not read this image. To use the bundled engine instead, choose Tesseract in Settings → Screen text.</source>
+        <extracomment>src/ocr.rs</extracomment>
+        <translation>Apple Vision не смог прочитать это изображение. Чтобы использовать встроенный движок, выберите Tesseract в разделе «Настройки → Текст на экране».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>OCR returned invalid UTF-8</source>
+        <extracomment>src/ocr.rs</extracomment>
+        <translation>OCR вернул неверный UTF-8</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Choose one or more languages from the catalog.</source>
+        <extracomment>src/packs.rs</extracomment>
+        <translation>Выберите один или несколько языков из каталога.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not download the OCR language pack. Check your connection and try again.</source>
+        <extracomment>src/packs.rs</extracomment>
+        <translation>Не удалось скачать языковой пакет OCR. Проверьте подключение и повторите.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Download cancelled.</source>
+        <extracomment>src/packs.rs</extracomment>
+        <translation>Загрузка отменена.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>OCR download failed its checksum. Nothing was installed; try again.</source>
+        <extracomment>src/packs.rs</extracomment>
+        <translation>Загруженный пакет OCR не прошёл проверку контрольной суммы. Ничего не установлено; повторите.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>OCR download interrupted; try again.</source>
+        <extracomment>src/packs.rs</extracomment>
+        <translation>Загрузка OCR прервана; повторите.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Unknown OCR language: %1</source>
+        <extracomment>src/packs.rs</extracomment>
+        <translation>Неизвестный язык OCR: %1</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The selected text could not be read in time.</source>
+        <extracomment>src/platform/linux.rs</extracomment>
+        <translation>Не удалось вовремя прочитать выделенный текст.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not start executable; check its installation and path</source>
+        <extracomment>src/process.rs</extracomment>
+        <translation>Не удалось запустить программу; проверьте её установку и путь</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Host commands are unavailable. Allow Ranslator to access org.freedesktop.Flatpak in your Flatpak permissions, then retry.</source>
+        <extracomment>src/process.rs</extracomment>
+        <translation>Команды хоста недоступны. Разрешите Ranslator доступ к org.freedesktop.Flatpak в разрешениях Flatpak и повторите.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Operation cancelled or timed out.</source>
+        <extracomment>src/process.rs</extracomment>
+        <translation>Операция отменена или превышено время ожидания.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Output reader stopped</source>
+        <extracomment>src/process.rs</extracomment>
+        <translation>Чтение вывода остановлено</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Process exited with %1. Check the executable, model, and OCR language data.</source>
+        <extracomment>src/process.rs</extracomment>
+        <translation>Процесс завершился с кодом %1. Проверьте программу, модель и языковые данные OCR.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Process output exceeded the 4 MiB limit.</source>
+        <extracomment>src/process.rs</extracomment>
+        <translation>Вывод процесса превысил предел 4 МиБ.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The CLI runtime needs login. Open it in a terminal, sign in again, then retry translation.</source>
+        <extracomment>src/process.rs</extracomment>
+        <translation>CLI-среде нужен вход. Откройте её в терминале, войдите снова и повторите перевод.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Automatic mode could not translate this text. %1</source>
+        <extracomment>src/provider.rs</extracomment>
+        <translation>Автоматический режим не смог перевести этот текст. %1</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not list models. Check that the runtime is running and the URL and credentials are correct.</source>
+        <extracomment>src/provider.rs</extracomment>
+        <translation>Не удалось получить список моделей. Проверьте, что среда запущена, а URL и учётные данные верны.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Endpoint needs a hostname</source>
+        <extracomment>src/provider.rs</extracomment>
+        <translation>В адресе сервиса нет имени хоста</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Invalid endpoint URL</source>
+        <extracomment>src/provider.rs</extracomment>
+        <translation>Неверный URL сервиса</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Model server returned invalid JSON</source>
+        <extracomment>src/provider.rs</extracomment>
+        <translation>Сервер моделей вернул неверный JSON</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Model server returned no model list</source>
+        <extracomment>src/provider.rs</extracomment>
+        <translation>Сервер моделей не вернул список моделей</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Ollama has no installed model. Pull a model, then retry.</source>
+        <extracomment>src/provider.rs</extracomment>
+        <translation>В Ollama нет установленных моделей. Скачайте модель и повторите.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Provider returned an invalid or oversized response. Check the endpoint and retry, or choose another provider.</source>
+        <extracomment>src/provider.rs</extracomment>
+        <translation>Сервис вернул неверный или слишком большой ответ. Проверьте адрес и повторите или выберите другой сервис.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Put credentials in the API key field, not the URL.</source>
+        <extracomment>src/provider.rs</extracomment>
+        <translation>Укажите учётные данные в поле ключа API, а не в URL.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Select less than 64 KiB of text.</source>
+        <extracomment>src/provider.rs</extracomment>
+        <translation>Выделите меньше 64 КиБ текста.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Select or enter text first.</source>
+        <extracomment>src/provider.rs</extracomment>
+        <translation>Сначала выделите или введите текст.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>This provider does not expose a model list.</source>
+        <extracomment>src/provider.rs</extracomment>
+        <translation>Этот сервис не предоставляет список моделей.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Translation service returned no text</source>
+        <extracomment>src/provider.rs</extracomment>
+        <translation>Сервис перевода не вернул текст</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Unsupported provider</source>
+        <extracomment>src/provider.rs</extracomment>
+        <translation>Неподдерживаемый сервис</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Use HTTPS for remote APIs, or HTTP for localhost runtimes.</source>
+        <extracomment>src/provider.rs</extracomment>
+        <translation>Используйте HTTPS для удалённых API или HTTP для локальных сред.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Operation cancelled.</source>
+        <extracomment>src/provider/chunk.rs</extracomment>
+        <translation>Операция отменена.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>DeepL rejected the API key. Check the key in Settings → Translation; DeepL API Free keys end in :fx.</source>
+        <extracomment>src/provider/deepl.rs</extracomment>
+        <translation>DeepL отклонил ключ API. Проверьте ключ в разделе «Настройки → Перевод»; ключи DeepL API Free оканчиваются на :fx.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>DeepL rejected the request. It may not support this language pair or formality option. %1</source>
+        <extracomment>src/provider/deepl.rs</extracomment>
+        <translation>DeepL отклонил запрос. Возможно, он не поддерживает эту языковую пару или выбранный тон. %1</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>DeepL returned no translation. Retry, or choose another provider in Settings → Translation.</source>
+        <extracomment>src/provider/deepl.rs</extracomment>
+        <translation>DeepL не вернул перевод. Повторите или выберите другой сервис в разделе «Настройки → Перевод».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Enter your DeepL API key in Settings → Translation, or choose Google Translate for translation without an account.</source>
+        <extracomment>src/provider/deepl.rs</extracomment>
+        <translation>Введите ключ API DeepL в разделе «Настройки → Перевод» или выберите Google Translate для перевода без аккаунта.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Your DeepL character quota for this billing period is used up. Wait for it to reset, upgrade the plan, or choose another provider in Settings → Translation.</source>
+        <extracomment>src/provider/deepl.rs</extracomment>
+        <translation>Квота символов DeepL на этот расчётный период исчерпана. Дождитесь сброса, смените тариф или выберите другой сервис в разделе «Настройки → Перевод».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Google Translate returned no translation. Retry, or choose another provider in Settings → Translation.</source>
+        <extracomment>src/provider/google.rs</extracomment>
+        <translation>Google Translate не вернул перевод. Повторите или выберите другой сервис в разделе «Настройки → Перевод».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>%1 returned an unexpected or oversized response. The service may be down or blocking automated requests. %2</source>
+        <extracomment>src/provider/http.rs</extracomment>
+        <translation>%1 вернул неожиданный или слишком большой ответ. Возможно, сервис недоступен или блокирует автоматические запросы. %2</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The Lingva instance returned no translation. It may be overloaded; try another instance URL. %1</source>
+        <extracomment>src/provider/lingva.rs</extracomment>
+        <translation>Сервер Lingva не вернул перевод. Возможно, он перегружен; попробуйте другой адрес сервера. %1</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>MyMemory could not translate this text%1. Retry later, or choose Google Translate or another provider in Settings → Translation.</source>
+        <extracomment>src/provider/mymemory.rs</extracomment>
+        <translation>MyMemory не смог перевести этот текст%1. Повторите позже или выберите Google Translate либо другой сервис в разделе «Настройки → Перевод».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>MyMemory does not support this language pair. Choose the source language on the translation card, or choose Google Translate in Settings → Translation.</source>
+        <extracomment>src/provider/mymemory.rs</extracomment>
+        <translation>MyMemory не поддерживает эту языковую пару. Выберите исходный язык на карточке перевода или выберите Google Translate в разделе «Настройки → Перевод».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>MyMemory rejected the email address. Correct or remove it in Settings → Translation.</source>
+        <extracomment>src/provider/mymemory.rs</extracomment>
+        <translation>MyMemory отклонил адрес эл. почты. Исправьте или удалите его в разделе «Настройки → Перевод».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>MyMemory rejected the passage as too long (500 bytes per request). Select less text, or choose Google Translate in Settings → Translation.</source>
+        <extracomment>src/provider/mymemory.rs</extracomment>
+        <translation>MyMemory отклонил слишком длинный фрагмент (500 байт на запрос). Выделите меньше текста или выберите Google Translate в разделе «Настройки → Перевод».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>MyMemory returned no translation. %1</source>
+        <extracomment>src/provider/mymemory.rs</extracomment>
+        <translation>MyMemory не вернул перевод. %1</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>MyMemory&apos;s free daily quota is used up for this network.%1 Add an email address in Settings → Translation to raise it, or choose Google Translate or another provider.</source>
+        <extracomment>src/provider/mymemory.rs</extracomment>
+        <translation>Бесплатная дневная квота MyMemory для этой сети исчерпана.%1 Добавьте адрес эл. почты в разделе «Настройки → Перевод», чтобы её увеличить, или выберите Google Translate либо другой сервис.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>MyMemory&apos;s free service allows only a few thousand characters per day. Select less text, or choose Google Translate or another provider in Settings → Translation.</source>
+        <extracomment>src/provider/mymemory.rs</extracomment>
+        <translation>Бесплатный MyMemory позволяет переводить лишь несколько тысяч символов в день. Выделите меньше текста или выберите Google Translate либо другой сервис в разделе «Настройки → Перевод».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The source and target languages are the same. Choose another target language, or the correct source language on the translation card.</source>
+        <extracomment>src/provider/mymemory.rs</extracomment>
+        <translation>Исходный язык и язык перевода совпадают. Выберите другой язык перевода или правильный исходный язык на карточке перевода.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>CLI output must be UTF-8</source>
+        <extracomment>src/runtimes.rs</extracomment>
+        <translation>Вывод CLI должен быть в UTF-8</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>This runtime uses its configured default. You can type a model identifier manually.</source>
+        <extracomment>src/runtimes.rs</extracomment>
+        <translation>Эта среда использует модель по умолчанию из своих настроек. Идентификатор модели можно ввести вручную.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Translation failed: the runtime returned no usable text. Check its login, model, and output-format arguments, then retry or choose another runtime.</source>
+        <extracomment>src/runtimes.rs</extracomment>
+        <translation>Ошибка перевода: среда не вернула пригодный текст. Проверьте вход, модель и аргументы формата вывода, затем повторите или выберите другую среду.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>No text found in this region. Select a larger area or change the OCR language.</source>
+        <extracomment>src/snapshot.rs</extracomment>
+        <translation>В этой области нет текста. Выделите область побольше или смените язык OCR.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Select some text to translate.</source>
+        <extracomment>src/snapshot.rs</extracomment>
+        <translation>Выделите текст для перевода.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The translation queue is full. Retry after another card finishes.</source>
+        <extracomment>src/snapshot.rs</extracomment>
+        <translation>Очередь перевода заполнена. Повторите, когда другая карточка будет готова.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>This translation is already queued.</source>
+        <extracomment>src/snapshot.rs</extracomment>
+        <translation>Этот перевод уже в очереди.</translation>
+    </message>
+</context>
+<context>
+    <name>Ranslator</name>
+    <message>
+        <location filename="../native/autostart.cpp" line="+77"/>
+        <source>Cannot create the autostart directory. Check its permissions: %1</source>
+        <translation>Не удалось создать папку автозапуска. Проверьте права доступа: %1</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Cannot update autostart: %1 (%2)</source>
+        <translation>Не удалось обновить автозапуск: %1 (%2)</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Could not save autostart: %1</source>
+        <translation>Не удалось сохранить автозапуск: %1</translation>
+    </message>
+    <message>
+        <location line="+47"/>
+        <source>Keep Ranslator in a permanent location, then enable Start at login again. The launcher is unavailable: %1</source>
+        <translation>Переместите Ranslator в постоянное место и снова включите запуск при входе. Файл запуска недоступен: %1</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>The AppImage&apos;s original launcher could not be found. Run the saved AppImage from a permanent location and enable Start at login again.</source>
+        <translation>Исходный файл запуска AppImage не найден. Запустите сохранённый AppImage из постоянного места и снова включите запуск при входе.</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Move Ranslator to a path without &apos;=&apos; or line breaks, then enable Start at login.</source>
+        <translation>Переместите Ranslator в папку, путь к которой не содержит «=» и переносов строк, затем включите запуск при входе.</translation>
+    </message>
+    <message>
+        <location line="+36"/>
+        <location line="+29"/>
+        <source>Off. Ranslator will start only when you open it.</source>
+        <translation>Выключено. Ranslator запустится, только когда вы его откроете.</translation>
+    </message>
+    <message>
+        <location line="-23"/>
+        <source>Cannot read the system autostart entry: %1</source>
+        <translation>Не удалось прочитать системную запись автозапуска: %1</translation>
+    </message>
+    <message>
+        <location line="+21"/>
+        <source>Registered to start in the tray at login. Your desktop session must process XDG autostart entries.</source>
+        <translation>Ranslator будет запускаться в системном лотке при входе. Ваш сеанс рабочего стола должен поддерживать автозапуск XDG.</translation>
+    </message>
+    <message>
+        <location line="+24"/>
+        <source>Autostart is disabled in previews and test sessions.</source>
+        <translation>Автозапуск отключён в режиме предпросмотра и в тестовых сеансах.</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>Last confirmed by the desktop: on. </source>
+        <translation>Последнее подтверждение от рабочего стола: включено. </translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Last confirmed by the desktop: off. </source>
+        <translation>Последнее подтверждение от рабочего стола: выключено. </translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Not yet confirmed by the desktop. </source>
+        <translation>Рабочий стол ещё не подтвердил. </translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The portal cannot report changes made elsewhere. This change applies immediately and may ask for permission.</source>
+        <translation>Портал не сообщает об изменениях, сделанных в другом месте. Изменение применяется сразу и может запросить разрешение.</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>Autostart is not available on this platform.</source>
+        <translation>Автозапуск недоступен на этой платформе.</translation>
+    </message>
+    <message>
+        <location line="+31"/>
+        <source>Desktop confirmed autostart on. Changes made elsewhere cannot be checked by this portal.</source>
+        <translation>Рабочий стол подтвердил: автозапуск включён. Изменения, сделанные в другом месте, портал проверить не может.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Desktop confirmed autostart off. Changes made elsewhere cannot be checked by this portal.</source>
+        <translation>Рабочий стол подтвердил: автозапуск выключен. Изменения, сделанные в другом месте, портал проверить не может.</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>The desktop did not approve the requested autostart change. Review the app&apos;s background permissions in system settings.</source>
+        <translation>Рабочий стол не разрешил изменить автозапуск. Проверьте разрешения приложения на работу в фоне в настройках системы.</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Autostart changed, but its last-confirmed state could not be saved: %1</source>
+        <translation>Автозапуск изменён, но не удалось сохранить его подтверждённое состояние: %1</translation>
+    </message>
+    <message>
+        <location filename="../native/capture.cpp" line="+240"/>
+        <source>Select Snapshot area</source>
+        <translation>Выберите область снимка</translation>
+    </message>
+    <message>
+        <location filename="../native/dictate.cpp" line="+67"/>
+        <source>No microphone recorder was found. Install PipeWire&apos;s pw-record (pipewire), parecord (pulseaudio-utils) or arecord (alsa-utils).</source>
+        <translation>Не найдена программа записи с микрофона. Установите pw-record (pipewire), parecord (pulseaudio-utils) или arecord (alsa-utils).</translation>
+    </message>
+    <message>
+        <location line="+13"/>
+        <source>The microphone recorder %1 could not start.</source>
+        <translation>Не удалось запустить запись с микрофона (%1).</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>The microphone recorder stopped (exit code %1).</source>
+        <translation>Запись с микрофона остановлена (код выхода %1).</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The microphone recorder stopped: %1</source>
+        <translation>Запись с микрофона остановлена: %1</translation>
+    </message>
+    <message>
+        <location line="+114"/>
+        <location line="+238"/>
+        <location filename="../native/modes.cpp" line="+18"/>
+        <source>Dictate</source>
+        <translation>Диктовка</translation>
+    </message>
+    <message>
+        <location line="-237"/>
+        <source>Dictate: speak, and Ranslator types and translates it</source>
+        <translation>Диктовка: говорите, а Ranslator запишет и переведёт</translation>
+    </message>
+    <message>
+        <location line="+46"/>
+        <source>Microphone level</source>
+        <translation>Уровень микрофона</translation>
+    </message>
+    <message>
+        <location line="+56"/>
+        <location line="+1"/>
+        <source>Dictation</source>
+        <translation>Диктовка</translation>
+    </message>
+    <message>
+        <location line="+26"/>
+        <location filename="../native/ui.cpp" line="+3698"/>
+        <source>Stop</source>
+        <translation>Стоп</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Stop and transcribe</source>
+        <translation>Остановить и распознать</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <location line="+1"/>
+        <source>Cancel dictation</source>
+        <translation>Отменить диктовку</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>Listening…</source>
+        <translation>Слушаю…</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Pause to finish · Esc to cancel</source>
+        <translation>Пауза — завершить · Esc — отмена</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Press Stop when done · Esc to cancel</source>
+        <translation>Нажмите «Стоп», когда закончите · Esc — отмена</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>Transcribing…</source>
+        <translation>Распознаю речь…</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Dictation failed</source>
+        <translation>Ошибка диктовки</translation>
+    </message>
+    <message>
+        <location line="+60"/>
+        <source>Stop dictation</source>
+        <translation>Остановить диктовку</translation>
+    </message>
+    <message>
+        <location line="+100"/>
+        <source>The recording is too short. Speak after the pill appears.</source>
+        <translation>Запись слишком короткая. Начинайте говорить, когда появится индикатор.</translation>
+    </message>
+    <message>
+        <location line="+11"/>
+        <source>The recording could not be saved in %1.</source>
+        <translation>Не удалось сохранить запись в %1.</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Speech to text runs on this computer</source>
+        <translation>Распознавание речи выполняется на этом компьютере</translation>
+    </message>
+    <message>
+        <location line="+85"/>
+        <location line="+162"/>
+        <location line="+33"/>
+        <location filename="../native/ui.cpp" line="-864"/>
+        <location line="+256"/>
+        <source>Custom command</source>
+        <translation>Своя команда</translation>
+    </message>
+    <message>
+        <location line="-192"/>
+        <source>%1: %2 with %3</source>
+        <translation>%1: %2 с %3</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>%1: %2</source>
+        <translation>%1: %2</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>%1: no ggml model found</source>
+        <translation>%1: модель ggml не найдена</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>%1: not set</source>
+        <translation>%1: не задано</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>%1: not found</source>
+        <translation>%1: не найдено</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>%1 (in use)</source>
+        <translation>%1 (используется)</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>No engine is ready with the saved settings.</source>
+        <translation>С сохранёнными настройками нет готового движка.</translation>
+    </message>
+    <message>
+        <location line="+65"/>
+        <source>Still transcribing the last dictation…</source>
+        <translation>Ещё распознаётся предыдущая диктовка…</translation>
+    </message>
+    <message>
+        <location line="+26"/>
+        <source>No speech was recognized.</source>
+        <translation>Речь не распознана.</translation>
+    </message>
+    <message>
+        <location line="+50"/>
+        <source>Automatic</source>
+        <translation>Автоматически</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Speech-to-text engine</source>
+        <translation>Движок распознавания речи</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Found automatically</source>
+        <translation>Определяется автоматически</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Choose…</source>
+        <translation>Выбрать…</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>whisper.cpp model</source>
+        <translation>Модель whisper.cpp</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Choose a whisper.cpp model</source>
+        <translation>Выберите модель whisper.cpp</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>ggml models (*.bin);;All files (*)</source>
+        <translation>Модели ggml (*.bin);;Все файлы (*)</translation>
+    </message>
+    <message>
+        <location line="+18"/>
+        <source>auto, or a language code such as en, de or ja</source>
+        <translation>auto или код языка, например en, de или ja</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Spoken language</source>
+        <translation>Язык речи</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Translate after dictation</source>
+        <translation>Переводить после диктовки</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Stop listening after a pause</source>
+        <translation>Останавливать запись после паузы</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>The custom command is run without a shell: {wav} is replaced by a 16 kHz mono WAV file and {language} by the spoken language. It prints the text.</source>
+        <translation>Своя команда запускается без оболочки: {wav} заменяется WAV-файлом (16 кГц, моно), а {language} — языком речи. Команда должна вывести текст.</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Check engines</source>
+        <translation>Проверить движки</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Checks the saved settings for installed engines.</source>
+        <translation>Ищет установленные движки по сохранённым настройкам.</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Looking for speech-to-text engines…</source>
+        <translation>Поиск движков распознавания речи…</translation>
+    </message>
+    <message>
+        <location filename="../native/language_picker.cpp" line="+389"/>
+        <location filename="../native/ui.cpp" line="-354"/>
+        <location line="+1280"/>
+        <source>Languages</source>
+        <translation>Языки</translation>
+    </message>
+    <message>
+        <location line="+89"/>
+        <location line="+93"/>
+        <source>Detect language</source>
+        <translation>Определить язык</translation>
+    </message>
+    <message>
+        <location line="-93"/>
+        <location line="+93"/>
+        <source>Automatic target</source>
+        <translation>Автовыбор языка</translation>
+    </message>
+    <message>
+        <location line="-84"/>
+        <source>Recent</source>
+        <translation>Недавние</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>All languages</source>
+        <translation>Все языки</translation>
+    </message>
+    <message>
+        <location line="+22"/>
+        <source>Use “%1”</source>
+        <translation>Использовать «%1»</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>language code</source>
+        <translation>код языка</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>No matching language</source>
+        <translation>Язык не найден</translation>
+    </message>
+    <message>
+        <location line="+55"/>
+        <source>Search languages</source>
+        <translation>Поиск языка</translation>
+    </message>
+    <message>
+        <location line="+136"/>
+        <source>Unknown language</source>
+        <translation>Неизвестный язык</translation>
+    </message>
+    <message>
+        <location filename="../native/modes.cpp" line="-4"/>
+        <source>Translate screen</source>
+        <translation>Перевести экран</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <location filename="../native/visual_search.cpp" line="+440"/>
+        <source>Search screen area</source>
+        <translation>Поиск по области экрана</translation>
+    </message>
+    <message>
+        <location line="+36"/>
+        <source>Capture the screen and paint translations over every block of text, like Google Lens. Languages are detected per block.</source>
+        <translation>Делает снимок экрана и показывает перевод поверх каждого блока текста, как Google Lens. Язык определяется для каждого блока.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Select an area and search it with an image search engine in your browser, like Circle to Search.</source>
+        <translation>Выделите область и найдите её через поиск по картинкам в браузере, как в Circle to Search.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Speak instead of typing in the translator, using a local speech-to-text engine.</source>
+        <translation>Говорите вместо набора текста в переводчике — речь распознаётся локально.</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Enable %1</source>
+        <translation>Включить «%1»</translation>
+    </message>
+    <message>
+        <location filename="../native/reader.hpp" line="+64"/>
+        <source>Resize translation</source>
+        <translation>Размер перевода</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Drag to resize the translation</source>
+        <translation>Потяните, чтобы изменить размер перевода</translation>
+    </message>
+    <message>
+        <location filename="../native/screen_translate.cpp" line="+60"/>
+        <source>Choose a language, or type any ISO code / language name supported by your provider.</source>
+        <translation>Выберите язык или введите любой код ISO или название языка, которые поддерживает сервис.</translation>
+    </message>
+    <message>
+        <location line="+308"/>
+        <source>Translating %1 of %2 blocks…</source>
+        <translation>Перевод блоков: %1 из %2…</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Could not translate the screen.</source>
+        <translation>Не удалось перевести экран.</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>%1 · Could not translate %2 of %3 blocks · Click one for details</source>
+        <translation>%1 · Не переведено блоков: %2 из %3 · Нажмите на блок, чтобы узнать причину</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>%1 · Click a block to copy it</source>
+        <translation>%1 · Нажмите на блок, чтобы скопировать</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <location filename="../native/ui.cpp" line="-423"/>
+        <source>ORIGINAL</source>
+        <translation>ОРИГИНАЛ</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>ORIGINAL · %1</source>
+        <translation>ОРИГИНАЛ · %1</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>%1 · TRANSLATION COPIED</source>
+        <translation>%1 · ПЕРЕВОД СКОПИРОВАН</translation>
+    </message>
+    <message>
+        <location line="+36"/>
+        <location line="+186"/>
+        <source>Reading the screen…</source>
+        <translation>Чтение экрана…</translation>
+    </message>
+    <message>
+        <location line="-185"/>
+        <location filename="../native/ui.cpp" line="-2737"/>
+        <location line="+580"/>
+        <location line="+87"/>
+        <location line="+33"/>
+        <source>Translating…</source>
+        <translation>Перевод…</translation>
+    </message>
+    <message>
+        <location line="+115"/>
+        <location line="+124"/>
+        <source>Copied all text</source>
+        <translation>Весь текст скопирован</translation>
+    </message>
+    <message>
+        <location line="-72"/>
+        <source>Ranslator — translate screen</source>
+        <translation>Ranslator — перевод экрана</translation>
+    </message>
+    <message>
+        <location line="+24"/>
+        <location line="+198"/>
+        <source>Preferred language</source>
+        <translation>Основной язык</translation>
+    </message>
+    <message>
+        <location line="-196"/>
+        <location line="+198"/>
+        <source>Translate the screen into</source>
+        <translation>Переводить экран на</translation>
+    </message>
+    <message>
+        <location line="-194"/>
+        <source>Show original</source>
+        <translation>Оригинал</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Show the original screen. Hold Space to peek.</source>
+        <translation>Показать исходный экран. Удерживайте пробел, чтобы взглянуть.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Copy all</source>
+        <translation>Скопировать всё</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Copy all translated text</source>
+        <translation>Скопировать весь переведённый текст</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <location filename="../native/visual_search.cpp" line="+40"/>
+        <source>Close (Esc)</source>
+        <translation>Закрыть (Esc)</translation>
+    </message>
+    <message>
+        <location line="+138"/>
+        <source>Could not capture the screen.</source>
+        <translation>Не удалось сделать снимок экрана.</translation>
+    </message>
+    <message>
+        <location line="+22"/>
+        <source>Could not prepare screenshot.</source>
+        <translation>Не удалось подготовить снимок экрана.</translation>
+    </message>
+    <message>
+        <location line="+22"/>
+        <location filename="../native/ui.cpp" line="+1187"/>
+        <source>Translate into</source>
+        <translation>Переводить на</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>With the preferred language, text already in it stays as it is; a screen entirely in your preferred language is translated into the fallback.</source>
+        <translation>При выборе основного языка текст на нём остаётся как есть; экран целиком на основном языке переводится на запасной.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Show the original text when hovering a block</source>
+        <translation>Показывать оригинал при наведении на блок</translation>
+    </message>
+    <message>
+        <location filename="../native/shortcut_recorder.hpp" line="+97"/>
+        <source>Listening… Press keys</source>
+        <translation>Жду нажатия клавиш…</translation>
+    </message>
+    <message>
+        <location line="+18"/>
+        <location line="+157"/>
+        <source>Activate to record a shortcut. Escape cancels recording.</source>
+        <translation>Активируйте, чтобы записать сочетание клавиш. Escape отменяет запись.</translation>
+    </message>
+    <message>
+        <location line="-121"/>
+        <source>Unsupported key. Release and try another chord.</source>
+        <translation>Клавиша не поддерживается. Отпустите и попробуйте другое сочетание.</translation>
+    </message>
+    <message>
+        <location line="+13"/>
+        <source>Use one key with optional modifiers. Release to retry.</source>
+        <translation>Используйте одну клавишу, можно с модификаторами. Отпустите, чтобы повторить.</translation>
+    </message>
+    <message>
+        <location line="+91"/>
+        <source>Record</source>
+        <translation>Записать</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>Click, then press and release a shortcut. Escape cancels. Set repeated presses separately. System-reserved shortcuts may be unavailable.</source>
+        <translation>Нажмите, затем нажмите и отпустите сочетание клавиш. Escape — отмена. Число повторных нажатий задаётся отдельно. Сочетания, занятые системой, могут быть недоступны.</translation>
+    </message>
+    <message>
+        <location line="+21"/>
+        <source>Not set</source>
+        <translation>Не задано</translation>
+    </message>
+    <message>
+        <location line="+20"/>
+        <source>Listening for a shortcut. Press keys, then release. Escape cancels.</source>
+        <translation>Ожидание сочетания. Нажмите клавиши и отпустите. Escape — отмена.</translation>
+    </message>
+    <message>
+        <location line="+26"/>
+        <source>Release the shortcut keys to finish recording.</source>
+        <translation>Отпустите клавиши, чтобы завершить запись.</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Desktop intercepted this chord. Try another, or press Esc.</source>
+        <translation>Рабочий стол перехватил это сочетание. Попробуйте другое или нажмите Esc.</translation>
+    </message>
+    <message>
+        <location filename="../native/ui.cpp" line="-2660"/>
+        <source>Type to search by name or ISO code, or choose from the list.</source>
+        <translation>Введите название или код ISO либо выберите язык из списка.</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Source language</source>
+        <translation>Исходный язык</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Translation language</source>
+        <translation>Язык перевода</translation>
+    </message>
+    <message>
+        <location line="+39"/>
+        <source>Auto · %1</source>
+        <translation>Авто · %1</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <location line="+7"/>
+        <location line="+189"/>
+        <location line="+1121"/>
+        <location line="+86"/>
+        <source>Auto</source>
+        <translation>Авто</translation>
+    </message>
+    <message>
+        <location line="-1401"/>
+        <source>Detected source: %1. Choose a language to correct this estimate.</source>
+        <translation>Определён язык: %1. Выберите язык, если он определён неверно.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <location line="+1400"/>
+        <source>Detect the source language, or choose it yourself.</source>
+        <translation>Определить исходный язык автоматически или выбрать вручную.</translation>
+    </message>
+    <message>
+        <location line="-1398"/>
+        <source>Detected %1 → %2</source>
+        <translation>Определён %1 → %2</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>%1 → %2</source>
+        <translation>%1 → %2</translation>
+    </message>
+    <message>
+        <location line="+136"/>
+        <source>Snapshot translation %1</source>
+        <translation>Перевод со снимка %1</translation>
+    </message>
+    <message>
+        <location line="+16"/>
+        <source>Drag translation card</source>
+        <translation>Перетащить карточку перевода</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <location line="+114"/>
+        <location line="+1007"/>
+        <location line="+110"/>
+        <location line="+252"/>
+        <location line="+1866"/>
+        <location line="+31"/>
+        <source>TRANSLATION</source>
+        <translation>ПЕРЕВОД</translation>
+    </message>
+    <message>
+        <location line="-3378"/>
+        <location line="+84"/>
+        <source>Read this translation full screen</source>
+        <translation>Открыть этот перевод на весь экран</translation>
+    </message>
+    <message>
+        <location line="-82"/>
+        <source>Close this translation</source>
+        <translation>Закрыть этот перевод</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <location line="+766"/>
+        <source>Reading selected area…</source>
+        <translation>Чтение выделенной области…</translation>
+    </message>
+    <message>
+        <location line="-763"/>
+        <source>Shift or Esc to return to the card</source>
+        <translation>Shift или Esc — вернуться к карточке</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Translated text %1</source>
+        <translation>Переведённый текст %1</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <location line="+93"/>
+        <source>Waiting to translate…</source>
+        <translation>Ожидание перевода…</translation>
+    </message>
+    <message>
+        <location line="-82"/>
+        <location line="+897"/>
+        <source>Auto target</source>
+        <translation>Авто</translation>
+    </message>
+    <message>
+        <location line="-895"/>
+        <location line="+1120"/>
+        <source>Retry</source>
+        <translation>Повторить</translation>
+    </message>
+    <message>
+        <location line="-1117"/>
+        <source>Copy this translation</source>
+        <translation>Скопировать этот перевод</translation>
+    </message>
+    <message>
+        <location line="+49"/>
+        <source>Return to translation card</source>
+        <translation>Вернуться к карточке перевода</translation>
+    </message>
+    <message>
+        <location line="+37"/>
+        <location line="+1160"/>
+        <location line="+2560"/>
+        <source>COULD NOT TRANSLATE</source>
+        <translation>НЕ УДАЛОСЬ ПЕРЕВЕСТИ</translation>
+    </message>
+    <message>
+        <location line="-3628"/>
+        <source>Move the snapshot toolbar</source>
+        <translation>Переместить панель снимка</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Drag to move · Double-click to reset</source>
+        <translation>Перетащите, чтобы переместить · Двойной щелчок — сброс</translation>
+    </message>
+    <message>
+        <location line="+68"/>
+        <source>Select more text · Drag cards · Esc to leave</source>
+        <translation>Выделите ещё текст · Перетаскивайте карточки · Esc — выход</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Select text · Keep open (or hold Shift) for several translations · Esc to leave</source>
+        <translation>Выделите текст · «Не закрывать» (или Shift) — несколько переводов · Esc — выход</translation>
+    </message>
+    <message>
+        <location line="+27"/>
+        <source>Copied all recognized text.</source>
+        <translation>Весь распознанный текст скопирован.</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Copied the selected text.</source>
+        <translation>Выделенный текст скопирован.</translation>
+    </message>
+    <message>
+        <location line="+23"/>
+        <location line="+3401"/>
+        <source>%1 is turned off. Enable it in Settings → Modes.</source>
+        <translation>Режим «%1» выключен. Включите его в разделе «Настройки → Режимы».</translation>
+    </message>
+    <message>
+        <location line="-2981"/>
+        <source>Could not prepare this region. Select again to retry.</source>
+        <translation>Не удалось подготовить эту область. Выделите её ещё раз.</translation>
+    </message>
+    <message>
+        <location line="+121"/>
+        <source>%1 · Select an area to retry</source>
+        <translation>%1 · Выделите область ещё раз</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>Ranslator — select text</source>
+        <translation>Ranslator — выделение текста</translation>
+    </message>
+    <message>
+        <location line="+13"/>
+        <source>Select text · Reading screen…</source>
+        <translation>Выделите текст · Чтение экрана…</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <location line="+1270"/>
+        <source>Cancel</source>
+        <translation>Отмена</translation>
+    </message>
+    <message>
+        <location line="-1269"/>
+        <source>Leave the snapshot (Esc)</source>
+        <translation>Закрыть снимок (Esc)</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <location line="+1253"/>
+        <source>Select all</source>
+        <translation>Выделить всё</translation>
+    </message>
+    <message>
+        <location line="-1252"/>
+        <source>Select all recognized text (Ctrl+A)</source>
+        <translation>Выделить весь распознанный текст (Ctrl+A)</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Copy text</source>
+        <translation>Скопировать</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Copy the selected text, or all recognized text, without translating (Ctrl+C)</source>
+        <translation>Скопировать выделенный или весь распознанный текст без перевода (Ctrl+C)</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <location line="+1918"/>
+        <source>Translate selection</source>
+        <translation>Перевести выделенное</translation>
+    </message>
+    <message>
+        <location line="-1917"/>
+        <source>Translate the selected words (Enter)</source>
+        <translation>Перевести выделенные слова (Enter)</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Translate all</source>
+        <translation>Перевести всё</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Target language for new selections</source>
+        <translation>Язык перевода для новых выделений</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Keep open</source>
+        <translation>Не закрывать</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Keep the snapshot open and show each selection as a card (or hold Shift)</source>
+        <translation>Не закрывать снимок и показывать каждое выделение карточкой (или удерживайте Shift)</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Zoom out</source>
+        <translation>Уменьшить</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Zoom out (Ctrl+-)</source>
+        <translation>Уменьшить (Ctrl+-)</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Zoom in</source>
+        <translation>Увеличить</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Zoom in (Ctrl++)</source>
+        <translation>Увеличить (Ctrl++)</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Fit</source>
+        <translation>По размеру</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Fit the screenshot (Ctrl+0)</source>
+        <translation>Вписать снимок в окно (Ctrl+0)</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Open in translator</source>
+        <translation>В переводчик</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Edit and translate the selected or recognized text in the full translator</source>
+        <translation>Изменить и перевести выделенный или распознанный текст в полном переводчике</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Translate every block of text on this screen</source>
+        <translation>Перевести все блоки текста на этом экране</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Search an area of this screenshot on the web</source>
+        <translation>Найти область этого снимка в интернете</translation>
+    </message>
+    <message>
+        <location line="+74"/>
+        <source>Screenshot text selection. Turn on Keep open, or hold Shift or Control while selecting, for multiple translations. Control A selects all; Control C copies; Enter translates; Escape cancels.</source>
+        <translation>Выделение текста на снимке экрана. Чтобы получить несколько переводов, включите «Не закрывать» или удерживайте Shift либо Control при выделении. Control A — выделить всё, Control C — скопировать, Enter — перевести, Escape — отмена.</translation>
+    </message>
+    <message>
+        <location line="+75"/>
+        <source>Quick translation</source>
+        <translation>Быстрый перевод</translation>
+    </message>
+    <message>
+        <location line="+11"/>
+        <location line="+83"/>
+        <source>Read translation full screen</source>
+        <translation>Открыть перевод на весь экран</translation>
+    </message>
+    <message>
+        <location line="-81"/>
+        <source>Open full translator</source>
+        <translation>Открыть переводчик</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Dismiss translation</source>
+        <translation>Скрыть перевод</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Shift or Esc to return to the widget</source>
+        <translation>Shift или Esc — вернуться к виджету</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Quick translated text</source>
+        <translation>Текст быстрого перевода</translation>
+    </message>
+    <message>
+        <location line="+16"/>
+        <source>Retry quick translation</source>
+        <translation>Повторить быстрый перевод</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Copy quick translation</source>
+        <translation>Скопировать быстрый перевод</translation>
+    </message>
+    <message>
+        <location line="+49"/>
+        <source>Return to translation widget</source>
+        <translation>Вернуться к виджету перевода</translation>
+    </message>
+    <message>
+        <location line="+31"/>
+        <location line="+155"/>
+        <source>Auto · %1 / %2</source>
+        <translation>Авто · %1 / %2</translation>
+    </message>
+    <message>
+        <location line="-129"/>
+        <source>TRANSLATING</source>
+        <translation>ПЕРЕВОД…</translation>
+    </message>
+    <message>
+        <location line="+94"/>
+        <source>Waiting for the system… Approve its permission dialog if shown.</source>
+        <translation>Ожидание системы… Подтвердите запрос разрешения, если он появится.</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Start at login — applying…</source>
+        <translation>Запуск при входе — применение…</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Start at login — approval needed</source>
+        <translation>Запуск при входе — нужно разрешение</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Start at login — not verified</source>
+        <translation>Запуск при входе — не подтверждён</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <location line="+2157"/>
+        <location line="+12"/>
+        <source>Start at login</source>
+        <translation>Запуск при входе</translation>
+    </message>
+    <message>
+        <location line="-2143"/>
+        <source>Translate into %1; use %2 when the source already matches. Choose a language to override.</source>
+        <translation>Перевод на %1; на %2, если текст уже на этом языке. Выберите язык, чтобы изменить.</translation>
+    </message>
+    <message>
+        <location line="+22"/>
+        <source>Translate again</source>
+        <translation>Перевести снова</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <location line="+1907"/>
+        <location filename="../native/visual_search.cpp" line="-8"/>
+        <source>Translate</source>
+        <translation>Перевести</translation>
+    </message>
+    <message>
+        <location line="-1796"/>
+        <source>Select anywhere with %1</source>
+        <translation>Выделяйте текст где угодно — %1</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Select text, then press %1</source>
+        <translation>Выделите текст и нажмите %1</translation>
+    </message>
+    <message>
+        <location line="+15"/>
+        <source>Select, paste, or type something to translate.</source>
+        <translation>Выделите, вставьте или введите текст для перевода.</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <location line="+1813"/>
+        <location line="+454"/>
+        <source>Your words,
+in another language.</source>
+        <translation>Ваши слова —
+на другом языке.</translation>
+    </message>
+    <message>
+        <location line="-2233"/>
+        <source>Image is invalid or exceeds 120 megapixels.</source>
+        <translation>Изображение повреждено или больше 120 мегапикселей.</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Could not open screenshot.</source>
+        <translation>Не удалось открыть снимок экрана.</translation>
+    </message>
+    <message>
+        <location line="+32"/>
+        <source>The screenshot does not match the monitor layout. Try Current monitor or System picker.</source>
+        <translation>Снимок не соответствует расположению мониторов. Выберите «Текущий монитор» или «Системный выбор».</translation>
+    </message>
+    <message>
+        <location line="+13"/>
+        <source>Could not prepare the screenshot in %1. Check free space and permissions.</source>
+        <translation>Не удалось подготовить снимок в %1. Проверьте свободное место и права доступа.</translation>
+    </message>
+    <message>
+        <location line="+17"/>
+        <source>Could not prepare this region</source>
+        <translation>Не удалось подготовить эту область</translation>
+    </message>
+    <message>
+        <location line="+33"/>
+        <source>%1 The screenshot portal also failed: %2</source>
+        <translation>%1 Портал снимков экрана тоже не сработал: %2</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Screenshot portal returned an unsupported URI.</source>
+        <translation>Портал снимков экрана вернул неподдерживаемый URI.</translation>
+    </message>
+    <message>
+        <location line="+31"/>
+        <source>This desktop does not share the current selection. Use Select once or Snapshot instead.</source>
+        <translation>Этот рабочий стол не передаёт текущее выделение. Используйте «Выделить один раз» или «Снимок».</translation>
+    </message>
+    <message>
+        <location line="+30"/>
+        <source>Could not save the captured image.</source>
+        <translation>Не удалось сохранить снимок.</translation>
+    </message>
+    <message>
+        <location line="+23"/>
+        <source>Snapshot failed</source>
+        <translation>Ошибка снимка</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>%1
+Try again, or choose another method in Settings → Screen text.</source>
+        <translation>%1
+Повторите попытку или выберите другой способ в разделе «Настройки → Текст на экране».</translation>
+    </message>
+    <message>
+        <location line="+31"/>
+        <source>Could not create a temporary folder for the screenshot in %1. Check free space and permissions.</source>
+        <translation>Не удалось создать временную папку для снимка в %1. Проверьте свободное место и права доступа.</translation>
+    </message>
+    <message>
+        <location line="+97"/>
+        <source>The X11 server did not return a screenshot.</source>
+        <translation>Сервер X11 не вернул снимок экрана.</translation>
+    </message>
+    <message>
+        <location line="+56"/>
+        <source>Spectacle finished without saving a screenshot.</source>
+        <translation>Spectacle завершился, не сохранив снимок.</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Spectacle did not finish in time.</source>
+        <translation>Spectacle не завершился вовремя.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Spectacle stopped unexpectedly.</source>
+        <translation>Spectacle неожиданно остановился.</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Spectacle failed with code %1.</source>
+        <translation>Ошибка Spectacle, код %1.</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Spectacle could not be started.</source>
+        <translation>Не удалось запустить Spectacle.</translation>
+    </message>
+    <message>
+        <location line="+34"/>
+        <source>Use one key chord, for example Ctrl+Alt+R, or Shift.</source>
+        <translation>Используйте одно сочетание клавиш, например Ctrl+Alt+R или Shift.</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Use a different chord for each action.</source>
+        <translation>Задайте для каждого действия своё сочетание.</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Shortcut %1 is already used by another application. Choose another chord.</source>
+        <translation>Сочетание %1 уже занято другим приложением. Выберите другое.</translation>
+    </message>
+    <message>
+        <location line="+51"/>
+        <source>Shortcut %1 is in use. Change it in Settings.</source>
+        <translation>Сочетание %1 занято. Измените его в настройках.</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Ranslator: %1</source>
+        <translation>Ranslator: %1</translation>
+    </message>
+    <message>
+        <location line="+48"/>
+        <source>OCR language packs</source>
+        <translation>Языковые пакеты OCR</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Choose OCR languages</source>
+        <translation>Выбор языков OCR</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Installed models are detected automatically. Select the languages you want to recognize, or use Select all. More active languages can make recognition slower.</source>
+        <translation>Установленные модели определяются автоматически. Отметьте языки для распознавания или нажмите «Выбрать все». Чем больше языков, тем медленнее распознавание.</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Search by language or code…</source>
+        <translation>Поиск по языку или коду…</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Search OCR languages</source>
+        <translation>Поиск языков OCR</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Installed only</source>
+        <translation>Только установленные</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Refresh installed models</source>
+        <translation>Обновить список установленных моделей</translation>
+    </message>
+    <message>
+        <location line="+13"/>
+        <source>OCR languages to use</source>
+        <translation>Используемые языки OCR</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Download all packs</source>
+        <translation>Скачать все пакеты</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Clear selection</source>
+        <translation>Снять выбор</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Loading language packs…</source>
+        <translation>Загрузка языковых пакетов…</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <location line="+46"/>
+        <source>Use selected</source>
+        <translation>Использовать выбранные</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Download and use</source>
+        <translation>Скачать и использовать</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>A selected model was not found. Deselect it or choose its folder.</source>
+        <translation>Выбранная модель не найдена. Снимите отметку или укажите её папку.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>%1 installed · %2 selected · %3 MB to download</source>
+        <translation>Установлено: %1 · Выбрано: %2 · Скачать: %3 МБ</translation>
+    </message>
+    <message>
+        <location line="+32"/>
+        <source> · Installed</source>
+        <translation> · Установлен</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source> · Not found</source>
+        <translation> · Не найден</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source> · %1 MB</source>
+        <translation> · %1 МБ</translation>
+    </message>
+    <message>
+        <location line="+33"/>
+        <source>All packs downloaded. Choose your active OCR languages below.</source>
+        <translation>Все пакеты скачаны. Выберите активные языки OCR ниже.</translation>
+    </message>
+    <message>
+        <location line="+32"/>
+        <source>All language packs are already installed.</source>
+        <translation>Все языковые пакеты уже установлены.</translation>
+    </message>
+    <message>
+        <location line="+33"/>
+        <source>Starting download…</source>
+        <translation>Начало загрузки…</translation>
+    </message>
+    <message>
+        <location line="+17"/>
+        <source>Ranslator Settings</source>
+        <translation>Настройки Ranslator</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>/ Settings</source>
+        <translation>/ Настройки</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Close settings</source>
+        <translation>Закрыть настройки</translation>
+    </message>
+    <message>
+        <location line="+56"/>
+        <source>One preferred language. A natural way back.</source>
+        <translation>Один основной язык. И простой путь обратно.</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>When text is already in that language</source>
+        <translation>Если текст уже на этом языке</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Show translations as a compact popup</source>
+        <translation>Показывать перевод во всплывающем окне</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Appears only when translating. Click outside to dismiss; expand to keep working in the full app.</source>
+        <translation>Появляется только при переводе. Щёлкните за его пределами, чтобы скрыть, или разверните, чтобы продолжить в полном окне.</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Translate as you type</source>
+        <translation>Переводить при вводе</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>The full translator translates shortly after you stop typing. %1 always translates immediately.</source>
+        <translation>Переводчик переводит текст вскоре после того, как вы перестанете печатать. %1 переводит сразу.</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Your preferred language is used automatically. Text detected in that language uses your fallback instead. You can choose any target on the translation card.</source>
+        <translation>Основной язык выбирается автоматически. Если текст уже на нём, используется запасной язык. На карточке перевода можно выбрать любой язык.</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <location line="+1238"/>
+        <source>Translation</source>
+        <translation>Перевод</translation>
+    </message>
+    <message>
+        <location line="-1238"/>
+        <source>Choose the engine that understands you.</source>
+        <translation>Выберите сервис, который вас понимает.</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Automatic · local Ollama, otherwise Google, then MyMemory</source>
+        <translation>Автоматически · локальная Ollama, иначе Google, затем MyMemory</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Ollama · local models</source>
+        <translation>Ollama · локальные модели</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Google Translate · free online, no account</source>
+        <translation>Google Translate · бесплатно, без аккаунта</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>DeepL · API key (Free or Pro)</source>
+        <translation>DeepL · ключ API (Free или Pro)</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Compatible LLM API</source>
+        <translation>Совместимый LLM API</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Lingva · Google through a Lingva instance</source>
+        <translation>Lingva · Google через сервер Lingva</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>MyMemory · free online service</source>
+        <translation>MyMemory · бесплатный онлайн-сервис</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Local command / runtime</source>
+        <translation>Локальная команда / среда</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Provider</source>
+        <translation>Сервис</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>http://127.0.0.1:11434 or https://server/v1</source>
+        <translation>http://127.0.0.1:11434 или https://server/v1</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Base URL</source>
+        <translation>Базовый URL</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Translation model</source>
+        <translation>Модель перевода</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>First installed model, or type a model name</source>
+        <translation>Первая установленная модель или введите название</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Refresh</source>
+        <translation>Обновить</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Refresh available models</source>
+        <translation>Обновить список моделей</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Model</source>
+        <translation>Модель</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Discover models from your running local runtime or API.</source>
+        <translation>Найти модели в запущенной локальной среде или API.</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>API key</source>
+        <translation>Ключ API</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Or environment variable</source>
+        <translation>Или переменная окружения</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Default</source>
+        <translation>По умолчанию</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>More formal</source>
+        <translation>Более официально</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Less formal</source>
+        <translation>Менее официально</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Formality</source>
+        <translation>Тон</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Optional · raises the free daily limit</source>
+        <translation>Необязательно · повышает бесплатный дневной лимит</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Email for MyMemory</source>
+        <translation>Эл. почта для MyMemory</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <location line="+15"/>
+        <source>CLI runtime</source>
+        <translation>CLI-среда</translation>
+    </message>
+    <message>
+        <location line="-7"/>
+        <source>Detect runtimes</source>
+        <translation>Найти среды</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Show models labeled free by OpenCode</source>
+        <translation>Показывать модели, помеченные OpenCode как бесплатные</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>CLI executable</source>
+        <translation>Исполняемый файл CLI</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>CLI arguments (JSON array)</source>
+        <translation>Аргументы CLI (массив JSON)</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source> seconds</source>
+        <translation> с</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Request timeout</source>
+        <translation>Тайм-аут запроса</translation>
+    </message>
+    <message>
+        <location line="+53"/>
+        <source>Looking for models…</source>
+        <translation>Поиск моделей…</translation>
+    </message>
+    <message numerus="yes">
+        <location line="+24"/>
+        <source>Connected · %n models available</source>
+        <translation>
+            <numerusform>Подключено · доступна %n модель</numerusform>
+            <numerusform>Подключено · доступно %n модели</numerusform>
+            <numerusform>Подключено · доступно %n моделей</numerusform>
+        </translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Connected, but no models installed. Install a model in your runtime, then Refresh.</source>
+        <translation>Подключено, но моделей нет. Установите модель в своей среде и нажмите «Обновить».</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>http://127.0.0.1:11434 (default)</source>
+        <translation>http://127.0.0.1:11434 (по умолчанию)</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>https://lingva.ml (default)</source>
+        <translation>https://lingva.ml (по умолчанию)</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Automatic from the key (api-free or api.deepl.com)</source>
+        <translation>Автоматически по ключу (api-free или api.deepl.com)</translation>
+    </message>
+    <message>
+        <location line="+29"/>
+        <source>Uses a local Ollama model when available. Otherwise, or if it fails, selected text is sent online to Google Translate, then MyMemory. The widget shows which provider answered.</source>
+        <translation>Использует локальную модель Ollama, если она доступна. Иначе или при ошибке выделенный текст отправляется в Google Translate, затем в MyMemory. Виджет показывает, какой сервис ответил.</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Models run on your Ollama server. Use localhost to keep your words on this device.</source>
+        <translation>Модели работают на вашем сервере Ollama. Укажите localhost, чтобы текст не покидал это устройство.</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Selected text is sent to Google without an account; Google&apos;s terms and privacy policy apply. Long text is sent in parts. Screenshots are processed on your device.</source>
+        <translation>Выделенный текст отправляется в Google без аккаунта; действуют условия и политика конфиденциальности Google. Длинный текст отправляется частями. Снимки экрана обрабатываются на устройстве.</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Selected text is sent to DeepL with your API key. Keys ending in :fx use DeepL API Free automatically. Formality applies to languages that support it.</source>
+        <translation>Выделенный текст отправляется в DeepL с вашим ключом API. Ключи, оканчивающиеся на :fx, автоматически используют DeepL API Free. Тон учитывается для языков, которые его поддерживают.</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Selected text is sent to the Lingva instance you enter, which forwards it to Google. Public instances are often unavailable; use one you host or trust.</source>
+        <translation>Выделенный текст отправляется на указанный сервер Lingva, который передаёт его в Google. Публичные серверы часто недоступны; используйте свой или тот, которому доверяете.</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Selected text is sent to MyMemory online in pieces of up to 500 bytes. Its free daily quota is small; an email address, sent with each request, raises it. Google Translate is usually more reliable.</source>
+        <translation>Выделенный текст отправляется в MyMemory частями до 500 байт. Бесплатная дневная квота невелика; адрес эл. почты, передаваемый с каждым запросом, увеличивает её. Google Translate обычно надёжнее.</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Custom: raw text on stdin, translation on stdout. Presets add a translation prompt and decode runtime output. CLI models may use cloud services and account quotas. Arguments remain editable: {target}, {source}, {model}.</source>
+        <translation>Своя команда: текст на stdin, перевод на stdout. Готовые пресеты добавляют запрос на перевод и разбирают вывод среды. Модели CLI могут использовать облачные сервисы и квоты аккаунта. Аргументы можно изменить: {target}, {source}, {model}.</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Only text you choose to translate is sent to this provider. Screenshots are processed on your device.</source>
+        <translation>Этому сервису отправляется только текст, который вы решили перевести. Снимки экрана обрабатываются на устройстве.</translation>
+    </message>
+    <message>
+        <location line="+11"/>
+        <source>Refresh to discover models for these settings.</source>
+        <translation>Нажмите «Обновить», чтобы найти модели для этих настроек.</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Uses the runtime default, or enter a model ID.</source>
+        <translation>Модель среды по умолчанию, или введите ID модели.</translation>
+    </message>
+    <message>
+        <location line="+71"/>
+        <source> · Found</source>
+        <translation> · Найдена</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source> · Not installed</source>
+        <translation> · Не установлена</translation>
+    </message>
+    <message numerus="yes">
+        <location line="+11"/>
+        <source>%n runtimes found on the host. Uses each runtime&apos;s existing login; no account setup is changed.</source>
+        <translation>
+            <numerusform>На хосте найдена %n среда. Используется существующий вход каждой среды; учётные записи не меняются.</numerusform>
+            <numerusform>На хосте найдены %n среды. Используется существующий вход каждой среды; учётные записи не меняются.</numerusform>
+            <numerusform>На хосте найдено %n сред. Используется существующий вход каждой среды; учётные записи не меняются.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+3"/>
+        <source>%n runtimes found. Uses each runtime&apos;s existing login; no account setup is changed.</source>
+        <translation>
+            <numerusform>Найдена %n среда. Используется существующий вход каждой среды; учётные записи не меняются.</numerusform>
+            <numerusform>Найдены %n среды. Используется существующий вход каждой среды; учётные записи не меняются.</numerusform>
+            <numerusform>Найдено %n сред. Используется существующий вход каждой среды; учётные записи не меняются.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <location line="+14"/>
+        <source>Shortcuts</source>
+        <translation>Клавиши</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Stay in your flow. Call Ranslator with a gesture.</source>
+        <translation>Не отвлекайтесь. Вызывайте Ranslator одним жестом.</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Select once</source>
+        <translation>Выделить один раз</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Toggle continuous</source>
+        <translation>Непрерывный режим</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <location line="+96"/>
+        <location line="+491"/>
+        <location line="+84"/>
+        <source>Snapshot</source>
+        <translation>Снимок</translation>
+    </message>
+    <message>
+        <location line="-662"/>
+        <source>Record shortcut: %1</source>
+        <translation>Записать сочетание: %1</translation>
+    </message>
+    <message numerus="yes">
+        <location line="+7"/>
+        <source> press</source>
+        <translation>
+            <numerusform> нажатие</numerusform>
+            <numerusform> нажатия</numerusform>
+            <numerusform> нажатий</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location line="+1"/>
+        <source> presses</source>
+        <translation>
+            <numerusform> нажатие</numerusform>
+            <numerusform> нажатия</numerusform>
+            <numerusform> нажатий</numerusform>
+        </translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Shortcut presses: %1</source>
+        <translation>Число нажатий: %1</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Turn off</source>
+        <translation>Выключить</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Turn off shortcut: %1</source>
+        <translation>Выключить сочетание: %1</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <location line="+5"/>
+        <source> ms</source>
+        <translation> мс</translation>
+    </message>
+    <message>
+        <location line="-3"/>
+        <source>Time between presses</source>
+        <translation>Интервал между нажатиями</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Wait for selection to settle</source>
+        <translation>Задержка выделения</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Also translate copied text while listening</source>
+        <translation>Также переводить скопированный текст</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Choose how selected text gets translated. Translate selection: select text first, then press the shortcut. Select once: press the shortcut, then select. Toggle continuous: every new selection is translated until you press it again.</source>
+        <translation>Выберите, как переводить выделенный текст. «Перевести выделенное»: сначала выделите текст, затем нажмите сочетание. «Выделить один раз»: нажмите сочетание, затем выделите. «Непрерывный режим»: каждое новое выделение переводится, пока вы не нажмёте сочетание снова.</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Click a shortcut to record it, then press and release the keys. Esc cancels; click outside to keep the previous shortcut. Save applies your changes. Choose 1–3 presses separately. Examples: Ctrl+Alt+R, Shift ×2, Ctrl+Shift ×2. Modifier-only chords need support from your desktop and count on release. A selection triggers after it stays unchanged for the delay above. The same shortcut toggles each listener off.</source>
+        <translation>Нажмите на сочетание, чтобы записать его, затем нажмите и отпустите клавиши. Esc — отмена; щелчок за пределами поля сохраняет прежнее сочетание. «Сохранить» применяет изменения. Число нажатий (1–3) выбирается отдельно. Примеры: Ctrl+Alt+R, Shift ×2, Ctrl+Shift ×2. Сочетания только из модификаторов требуют поддержки рабочего стола и срабатывают при отпускании. Выделение срабатывает, если не меняется в течение задержки выше. Повторное нажатие того же сочетания выключает режим.</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>Translate selection reads the selection through Accessibility. In apps that do not share it, Ranslator copies it with ⌘C and then restores your clipboard. Password fields are never read.</source>
+        <translation>«Перевести выделенное» читает выделение через Универсальный доступ. В приложениях, которые его не передают, Ranslator копирует текст через ⌘C и затем восстанавливает буфер обмена. Поля паролей никогда не читаются.</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Screen text</source>
+        <translation>Текст на экране</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Turn the words you see into words you can select.</source>
+        <translation>Превратите видимый текст в текст, который можно выделить.</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Copy selected snapshot text to clipboard</source>
+        <translation>Копировать выделенный на снимке текст в буфер обмена</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Snapshot capture mode</source>
+        <translation>Режим снимка</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Current monitor · where Snapshot is invoked</source>
+        <translation>Текущий монитор · где вызван снимок</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>All monitors · one view on each screen</source>
+        <translation>Все мониторы · отдельный вид на каждом экране</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Select a rectangular area</source>
+        <translation>Прямоугольная область</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>System screenshot picker</source>
+        <translation>Системный выбор</translation>
+    </message>
+    <message>
+        <location line="+19"/>
+        <source>Your desktop&apos;s screenshot service chooses the monitor or area and may ask for permission. Available capture presets depend on that service. The selection view returns to the monitor where Snapshot was invoked.</source>
+        <translation>Служба снимков экрана вашего рабочего стола выбирает монитор или область и может запросить разрешение. Доступные варианты зависят от этой службы. Окно выделения вернётся на монитор, где был вызван снимок.</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Each monitor shows its own screenshot at the correct scale. Select text on any screen; its translation stays there. Escape closes all snapshot views.</source>
+        <translation>Каждый монитор показывает свой снимок в правильном масштабе. Выделяйте текст на любом экране — перевод останется там же. Escape закрывает все снимки.</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Choose a rectangular area, then select its text in the frozen snapshot.</source>
+        <translation>Выберите прямоугольную область, затем выделите текст на неподвижном снимке.</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Captures the current monitor. The frozen selection view and translation stay on that monitor. Move to the desired monitor before pressing the shortcut.</source>
+        <translation>Снимает текущий монитор. Окно выделения и перевод остаются на нём. Перейдите на нужный монитор перед нажатием сочетания.</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>Text recognition engine</source>
+        <translation>Движок распознавания текста</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Apple Vision · built into macOS</source>
+        <translation>Apple Vision · встроен в macOS</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Tesseract · uses language packs</source>
+        <translation>Tesseract · использует языковые пакеты</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Recognition</source>
+        <translation>Распознавание</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>OCR languages</source>
+        <translation>Языки OCR</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Choose installed languages…</source>
+        <translation>Выбрать установленные языки…</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Automatic · bundled, downloaded and system models</source>
+        <translation>Автоматически · встроенные, скачанные и системные модели</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Custom model directory</source>
+        <translation>Своя папка с моделями</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Language packs…</source>
+        <translation>Языковые пакеты…</translation>
+    </message>
+    <message>
+        <location line="+18"/>
+        <source>Apple Vision reads most scripts and detects languages on its own; OCR languages tell it which to prefer. The first recognition after installing or updating macOS prepares its models in the background and can take about a minute. Screenshot text recognition stays on your device; only the words you select go to the translation provider.</source>
+        <translation>Apple Vision читает большинство письменностей и сам определяет язык; языки OCR задают, каким отдавать предпочтение. Первое распознавание после установки или обновления macOS готовит модели в фоне и может занять около минуты. Текст на снимках распознаётся на устройстве; сервису перевода отправляются только выделенные слова.</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Choose installed languages with checkboxes; no language codes need to be typed. System, downloaded and custom models are detected automatically. Language packs adds more models. Recognition stays on your device; only the words you select go to the translation provider.</source>
+        <translation>Отметьте установленные языки флажками — вводить коды языков не нужно. Системные, скачанные и свои модели определяются автоматически. Кнопка «Языковые пакеты» добавляет новые модели. Распознавание выполняется на устройстве; сервису перевода отправляются только выделенные слова.</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Appearance</source>
+        <translation>Оформление</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Glass, light, and a little room to breathe.</source>
+        <translation>Стекло, свет и немного простора.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <location line="+8"/>
+        <source>Follow system</source>
+        <translation>Как в системе</translation>
+    </message>
+    <message>
+        <location line="-7"/>
+        <source>Light</source>
+        <translation>Светлая</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Dark</source>
+        <translation>Тёмная</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Color scheme</source>
+        <translation>Цветовая схема</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>Interface language</source>
+        <translation>Язык интерфейса</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Restart Ranslator to apply a new interface language. Translation languages are separate.</source>
+        <translation>Перезапустите Ranslator, чтобы сменить язык интерфейса. Языки перевода настраиваются отдельно.</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Reduce transparency</source>
+        <translation>Уменьшить прозрачность</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Reduce motion</source>
+        <translation>Уменьшить анимацию</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Glass picks up the colors behind your window. Reduce transparency for a solid, higher-contrast surface.</source>
+        <translation>Стекло подхватывает цвета за окном. Уменьшите прозрачность, чтобы получить сплошной и более контрастный фон.</translation>
+    </message>
+    <message>
+        <location line="+16"/>
+        <source>Startup</source>
+        <translation>Автозапуск</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Ready when you log in.</source>
+        <translation>Готов к работе сразу после входа.</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Start Ranslator when I log in</source>
+        <translation>Запускать Ranslator при входе в систему</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Changes take effect immediately.</source>
+        <translation>Изменения применяются сразу.</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Open Login Items settings</source>
+        <translation>Открыть настройки объектов входа</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Modes</source>
+        <translation>Режимы</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Choose which tools Ranslator offers, and how they work.</source>
+        <translation>Выберите, какие инструменты предлагает Ranslator и как они работают.</translation>
+    </message>
+    <message>
+        <location line="+25"/>
+        <source>Save</source>
+        <translation>Сохранить</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <location filename="../native/visual_search.cpp" line="+7"/>
+        <source>Close</source>
+        <translation>Закрыть</translation>
+    </message>
+    <message>
+        <location line="+25"/>
+        <source>CLI arguments must be a JSON array of strings.</source>
+        <translation>Аргументы CLI должны быть массивом строк JSON.</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Every CLI argument must be a string.</source>
+        <translation>Каждый аргумент CLI должен быть строкой.</translation>
+    </message>
+    <message>
+        <location line="+14"/>
+        <source>Fix the CLI argument array in %1 before saving.</source>
+        <translation>Перед сохранением исправьте массив аргументов CLI в разделе «%1».</translation>
+    </message>
+    <message>
+        <location line="+82"/>
+        <source>A little closer to understanding.</source>
+        <translation>Чуть ближе к пониманию.</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Open settings</source>
+        <translation>Открыть настройки</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Close translator</source>
+        <translation>Закрыть переводчик</translation>
+    </message>
+    <message>
+        <location line="+20"/>
+        <source>Swap languages</source>
+        <translation>Поменять языки</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Swap languages and texts · %1</source>
+        <translation>Поменять языки и тексты · %1</translation>
+    </message>
+    <message>
+        <location line="+34"/>
+        <source>Listen to the original</source>
+        <translation>Прослушать оригинал</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Clear text</source>
+        <translation>Очистить текст</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Type or paste text here…
+%1 to translate</source>
+        <translation>Введите или вставьте текст…
+%1 — перевести</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Text to translate</source>
+        <translation>Текст для перевода</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Characters</source>
+        <translation>Символы</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Character count</source>
+        <translation>Число символов</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Translate now · %1</source>
+        <translation>Перевести · %1</translation>
+    </message>
+    <message>
+        <location line="+24"/>
+        <source>Listen to the translation</source>
+        <translation>Прослушать перевод</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Copy</source>
+        <translation>Скопировать</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Copy translation · %1</source>
+        <translation>Скопировать перевод · %1</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>Translated text</source>
+        <translation>Переведённый текст</translation>
+    </message>
+    <message>
+        <location line="+18"/>
+        <source>Translation copied.</source>
+        <translation>Перевод скопирован.</translation>
+    </message>
+    <message>
+        <location line="+15"/>
+        <source>Connecting…</source>
+        <translation>Подключение…</translation>
+    </message>
+    <message>
+        <location line="+18"/>
+        <source>Select</source>
+        <translation>Выделить</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Select text</source>
+        <translation>Выделить текст</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <location line="+478"/>
+        <source>Auto translate</source>
+        <translation>Автоперевод</translation>
+    </message>
+    <message>
+        <location line="-477"/>
+        <source>Keep listening</source>
+        <translation>Отслеживать выделение</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Screen</source>
+        <translation>Экран</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Select text once · %1</source>
+        <translation>Выделить текст один раз · %1</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <location line="+466"/>
+        <source>Translate each new text selection in other apps; click again to stop · %1</source>
+        <translation>Переводить каждое новое выделение в других приложениях; нажмите ещё раз, чтобы остановить · %1</translation>
+    </message>
+    <message>
+        <location line="-463"/>
+        <source>Select text on screen · %1</source>
+        <translation>Выделить текст на экране · %1</translation>
+    </message>
+    <message>
+        <location line="+65"/>
+        <source>Ranslator — ready</source>
+        <translation>Ranslator — готов</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Open translator</source>
+        <translation>Открыть переводчик</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Select text once</source>
+        <translation>Выделить текст один раз</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Toggle continuous translation</source>
+        <translation>Непрерывный перевод</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Open image…</source>
+        <translation>Открыть изображение…</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Translate text in an image</source>
+        <translation>Перевести текст на изображении</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Images</source>
+        <translation>Изображения</translation>
+    </message>
+    <message>
+        <location line="+26"/>
+        <source>Settings</source>
+        <translation>Настройки</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Quit</source>
+        <translation>Выход</translation>
+    </message>
+    <message>
+        <location line="+224"/>
+        <source>Select some text first, then try again.</source>
+        <translation>Сначала выделите текст, затем повторите.</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Select some text first, then press %1.</source>
+        <translation>Сначала выделите текст, затем нажмите %1.</translation>
+    </message>
+    <message>
+        <location line="+58"/>
+        <source>Ready · Change the target language to translate again.</source>
+        <translation>Готово · Смените язык перевода, чтобы перевести заново.</translation>
+    </message>
+    <message>
+        <location line="+38"/>
+        <source>Stopped. Your text stays here.</source>
+        <translation>Остановлено. Ваш текст сохранён.</translation>
+    </message>
+    <message>
+        <location line="+20"/>
+        <source>%1 Trying application accessibility.</source>
+        <translation>%1 Пробую специальные возможности приложения.</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>Auto: on</source>
+        <translation>Авто: вкл.</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Listening for your next selection</source>
+        <translation>Жду следующего выделения</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Continuous translation is on</source>
+        <translation>Непрерывный перевод включён</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Ready</source>
+        <translation>Готово</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Ranslator — %1</source>
+        <translation>Ranslator — %1</translation>
+    </message>
+    <message>
+        <location line="+29"/>
+        <source>Saved. You can keep changing settings.</source>
+        <translation>Сохранено. Можно продолжать менять настройки.</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Settings saved.</source>
+        <translation>Настройки сохранены.</translation>
+    </message>
+    <message>
+        <location filename="../native/visual_search.cpp" line="-438"/>
+        <source>Save selected area</source>
+        <translation>Сохранить выделенную область</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Images (*.png *.jpg *.webp)</source>
+        <translation>Изображения (*.png *.jpg *.webp)</translation>
+    </message>
+    <message>
+        <location line="+61"/>
+        <source>Search actions</source>
+        <translation>Действия поиска</translation>
+    </message>
+    <message>
+        <location line="+79"/>
+        <source>Circle or drag over what you want to search · Esc to cancel</source>
+        <translation>Обведите или выделите то, что хотите найти · Esc — отмена</translation>
+    </message>
+    <message>
+        <location line="+42"/>
+        <source>Could not prepare the selected area. Select it again.</source>
+        <translation>Не удалось подготовить выделенную область. Выделите её ещё раз.</translation>
+    </message>
+    <message>
+        <location line="+20"/>
+        <source>Could not open the browser. The results link was copied to the clipboard.</source>
+        <translation>Не удалось открыть браузер. Ссылка на результаты скопирована в буфер обмена.</translation>
+    </message>
+    <message>
+        <location line="+197"/>
+        <source>Search screen area. Drag or circle what you want to search. Enter searches the image; Escape cancels.</source>
+        <translation>Поиск по области экрана. Выделите или обведите то, что хотите найти. Enter — найти изображение, Escape — отмена.</translation>
+    </message>
+    <message>
+        <location line="+22"/>
+        <source>Search image</source>
+        <translation>Найти картинку</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Image search engine</source>
+        <translation>Поисковая система</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Search text</source>
+        <translation>Найти текст</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <location line="+1"/>
+        <source>Copy image</source>
+        <translation>Скопировать изображение</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Save…</source>
+        <translation>Сохранить…</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Save image…</source>
+        <translation>Сохранить изображение…</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Paste</source>
+        <translation>Вставить</translation>
+    </message>
+    <message>
+        <location line="+69"/>
+        <source>Copy the selected area and open TinEye to paste it</source>
+        <translation>Скопировать выделенную область и открыть TinEye, чтобы вставить её</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Upload the selected area to %1 and open the results in your browser</source>
+        <translation>Загрузить выделенную область в %1 и открыть результаты в браузере</translation>
+    </message>
+    <message>
+        <location line="+11"/>
+        <source>Opening %1…</source>
+        <translation>Открывается %1…</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Searching with %1…</source>
+        <translation>Поиск через %1…</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Reading text…</source>
+        <translation>Чтение текста…</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Image copied.</source>
+        <translation>Изображение скопировано.</translation>
+    </message>
+    <message>
+        <location line="+17"/>
+        <source>Could not save the image. Choose another folder.</source>
+        <translation>Не удалось сохранить изображение. Выберите другую папку.</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Image saved.</source>
+        <translation>Изображение сохранено.</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <location line="+15"/>
+        <source>Image copied. Paste it on %1 with Ctrl+V.</source>
+        <translation>Изображение скопировано. Вставьте его на %1 с помощью Ctrl+V.</translation>
+    </message>
+    <message>
+        <location line="+15"/>
+        <source>Paste on %1</source>
+        <translation>Вставить на %1</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Copy the selected area and open %1, where you paste it with Ctrl+V</source>
+        <translation>Скопировать выделенную область и открыть %1, чтобы вставить её через Ctrl+V</translation>
+    </message>
+    <message>
+        <location line="+185"/>
+        <source>Could not capture the screen for searching.</source>
+        <translation>Не удалось сделать снимок экрана для поиска.</translation>
+    </message>
+    <message>
+        <location line="+21"/>
+        <source>Image search</source>
+        <translation>Поиск по картинкам</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>TinEye does not accept uploads from apps. Search image copies the selected area and opens TinEye, where you paste it with Ctrl+V.</source>
+        <translation>TinEye не принимает загрузки из приложений. «Найти картинку» копирует выделенную область и открывает TinEye, где её можно вставить через Ctrl+V.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Search image uploads the selected area to %1 and opens the results in your browser. Nothing is sent until you select an area and choose a search.</source>
+        <translation>«Найти картинку» загружает выделенную область в %1 и открывает результаты в браузере. Ничего не отправляется, пока вы не выделите область и не выберете поиск.</translation>
+    </message>
+    <message>
+        <location line="+16"/>
+        <source>Custom URL</source>
+        <translation>Свой URL</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Text search</source>
+        <translation>Поиск текста</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Custom search URL</source>
+        <translation>Свой URL поиска</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Search URL</source>
+        <translation>URL поиска</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Search text reads the selected area and searches the recognized text. In a custom URL, {query} is replaced with the text.</source>
+        <translation>«Найти текст» распознаёт текст в выделенной области и ищет его. В своём URL {query} заменяется этим текстом.</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Show the actions</source>
+        <translation>Показать действия</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Search the image</source>
+        <translation>Искать картинку</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Translate the text</source>
+        <translation>Перевести текст</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>After selecting</source>
+        <translation>После выделения</translation>
+    </message>
+</context>
+</TS>

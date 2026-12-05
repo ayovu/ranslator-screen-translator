@@ -2,6 +2,7 @@
 #include "actions.hpp"
 #include "activation.hpp"
 #include "autostart.hpp"
+#include "backend_messages.hpp"
 #include "capture.hpp"
 #include "design.hpp"
 #include "gnome.hpp"
@@ -4253,7 +4254,7 @@ extern "C" void ranslator_ui_emit(const char *raw) {
         qApp,
         [data] {
             if (window)
-                window->receive(QJsonDocument::fromJson(data).object());
+                window->receive(BackendMessages::translate(QJsonDocument::fromJson(data).object()));
         },
         Qt::QueuedConnection);
 }

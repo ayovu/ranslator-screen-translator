@@ -51,6 +51,6 @@ On Linux, `scripts/install.sh` installs to `~/.local`.
 
 Bug reports, focused pull requests and platform testing are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md); platform ports and coding agents should also follow the [shared architecture guide](docs/AGENT_GUIDE.md).
 
-Want to translate the interface? Start with the [translation guide](docs/TRANSLATING.md). English is the source language; community catalogs are separate from OCR packs.
+The interface is available in English and Russian (Settings → Appearance → Interface language, or `RANSLATOR_UI_LANGUAGE=ru`). Want to translate it into another language? Start with the [translation guide](docs/TRANSLATING.md). English is the source language; community catalogs are separate from OCR packs.
 
 [GNU GPL v3](LICENSE). Bundled components retain their own licenses.

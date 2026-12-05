@@ -1,9 +1,21 @@
 #include "i18n.hpp"
+#include "backend_messages.hpp"
 #include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTranslator>
+
+// Answers only the "Messages" context, like a catalog with Rust-core message entries.
+class MessageTranslator : public QTranslator {
+  public:
+    QHash<QString, QString> entries;
+    bool isEmpty() const override { return false; }
+    QString translate(const char *context, const char *source, const char *, int) const override {
+        return QByteArray(context) == "Messages" ? entries.value(QString::fromUtf8(source))
+                                                 : QString();
+    }
+};
 
 class I18nTests : public QObject {
     Q_OBJECT
@@ -68,6 +80,42 @@ class I18nTests : public QObject {
         // A Traditional Chinese preference must not invent Simplified Chinese
         // candidates by expanding its generic "zh" fallback again.
         QVERIFY(!I18n::load(translator, "zh_Hant_HK", {directory.path()}).loaded);
+    }
+    void rust_messages_translate_exactly_and_through_format_patterns() {
+        MessageTranslator translator;
+        translator.entries = {
+            {"Select or enter text first.", QString::fromUtf8("Сначала выделите текст.")},
+            {"Automatic mode could not translate this text. %1",
+             QString::fromUtf8("Не удалось перевести. %1")},
+            {"%1 rejected the image size. Select a smaller area.",
+             QString::fromUtf8("%1 не принял размер.")},
+        };
+        QVERIFY(QCoreApplication::installTranslator(&translator));
+        QCOMPARE(BackendMessages::translate("Select or enter text first."),
+                 QString::fromUtf8("Сначала выделите текст."));
+        // Formatted messages keep their values; a known message inside one is translated too.
+        QCOMPARE(BackendMessages::translate(
+                     "Automatic mode could not translate this text. Select or enter text first."),
+                 QString::fromUtf8("Не удалось перевести. Сначала выделите текст."));
+        QCOMPARE(
+            BackendMessages::translate("Bing %2 rejected the image size. Select a smaller area."),
+            QString::fromUtf8("Bing %2 не принял размер."));
+        // Missing entries and unknown text keep the original English wording.
+        QCOMPARE(BackendMessages::translate("Process exited with 3. Check the executable, model, "
+                                            "and OCR language data."),
+                 "Process exited with 3. Check the executable, model, and OCR language data.");
+        QCOMPARE(BackendMessages::translate("connection refused"), "connection refused");
+        // Only status/error lines are translated; translations and selections are content.
+        const auto error = BackendMessages::translate(
+            QJsonObject{{"type", "error"}, {"text", "Select or enter text first."}});
+        QCOMPARE(error["text"].toString(), QString::fromUtf8("Сначала выделите текст."));
+        const auto models = BackendMessages::translate(
+            QJsonObject{{"type", "models"}, {"error", "Select or enter text first."}});
+        QCOMPARE(models["error"].toString(), QString::fromUtf8("Сначала выделите текст."));
+        const auto content = BackendMessages::translate(
+            QJsonObject{{"type", "translation"}, {"text", "Select or enter text first."}});
+        QCOMPARE(content["text"].toString(), "Select or enter text first.");
+        QCoreApplication::removeTranslator(&translator);
     }
 };
 QTEST_GUILESS_MAIN(I18nTests)
