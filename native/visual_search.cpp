@@ -22,6 +22,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPointer>
@@ -71,90 +72,12 @@ class Overlay;
 QPointer<Overlay> current;
 int nextRequest = 0;
 
-QPushButton *barButton(const QString &text, const QString &glyph, const QString &name,
-                       bool primary = false) {
-    auto *button = new GlassButton(text);
-    button->setObjectName(primary ? "primary" : "");
+// Marks a bar control so tests and assistive tooling can find it by role.
+QPushButton *tagged(QPushButton *button, const QString &name) {
     button->setProperty("visualSearchAction", name);
     button->setCursor(Qt::PointingHandCursor);
-    button->setFocusPolicy(Qt::TabFocus);
-    if (!glyph.isEmpty())
-        button->setProperty("glyph", glyph);
-    if (text.isEmpty()) {
-        button->setProperty("quiet", true);
-        button->setFixedSize(34, 34);
-    } else {
-        button->setMinimumHeight(34);
-    }
     return button;
 }
-
-// A floating capsule that can be dragged by its background or grip.
-class ActionBar final : public QWidget {
-    QPoint pressOffset;
-    bool dragging = false;
-
-  public:
-    std::function<void()> moved;
-    explicit ActionBar(QWidget *parent) : QWidget(parent) {
-        setObjectName("visualSearchBar");
-        setAttribute(Qt::WA_TranslucentBackground);
-        setCursor(Qt::OpenHandCursor);
-        setAccessibleName(UiText::tr("Search actions"));
-    }
-
-  protected:
-    void paintEvent(QPaintEvent *) override {
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        const auto &theme = Design::theme();
-        const QRectF body = QRectF(rect()).adjusted(10, 8, -10, -12);
-        const qreal radius = body.height() / 2;
-        // A soft drop shadow separates the bar from any screenshot.
-        for (int i = 0; i < 6; ++i) {
-            p.setPen(Qt::NoPen);
-            p.setBrush(QColor(0, 0, 0, 14 - i * 2));
-            p.drawRoundedRect(body.adjusted(-i, -i + 2, i, i + 3), radius + i, radius + i);
-        }
-        QColor fill = theme.dark ? QColor(34, 35, 40, theme.reducedTransparency ? 255 : 226)
-                                 : QColor(250, 250, 252, theme.reducedTransparency ? 255 : 230);
-        p.setBrush(fill);
-        p.setPen(QPen(theme.dark ? QColor(255, 255, 255, 30) : QColor(0, 0, 0, 22), 1));
-        p.drawRoundedRect(body.adjusted(.5, .5, -.5, -.5), radius, radius);
-        // Grip dots on the left edge.
-        p.setPen(Qt::NoPen);
-        p.setBrush(theme.secondary());
-        const qreal x = body.left() + 15, y = body.center().y();
-        for (int row = -1; row <= 1; ++row)
-            for (int column = 0; column < 2; ++column)
-                p.drawEllipse(QPointF(x + column * 5, y + row * 5), 1.3, 1.3);
-    }
-    void mousePressEvent(QMouseEvent *event) override {
-        if (event->button() != Qt::LeftButton)
-            return;
-        dragging = true;
-        pressOffset = event->position().toPoint();
-        setCursor(Qt::ClosedHandCursor);
-        event->accept();
-    }
-    void mouseMoveEvent(QMouseEvent *event) override {
-        if (!dragging || !parentWidget())
-            return;
-        const auto area = parentWidget()->rect();
-        QPoint target = mapToParent(event->position().toPoint()) - pressOffset;
-        target.setX(qBound(0, target.x(), qMax(0, area.width() - width())));
-        target.setY(qBound(0, target.y(), qMax(0, area.height() - height())));
-        move(target);
-        if (moved)
-            moved();
-        event->accept();
-    }
-    void mouseReleaseEvent(QMouseEvent *event) override {
-        dragging = false;
-        setCursor(Qt::OpenHandCursor);
-        event->accept();
-    }
-};
 
 class Overlay final : public QWidget {
     QImage image;
@@ -166,10 +89,12 @@ class Overlay final : public QWidget {
     QPointF pressPoint;
     QRectF selection, pressSelection;
     bool selected = false, userMovedBar = false, busy = false, firstSelection = true;
-    ActionBar *bar = nullptr;
-    QLabel *status = nullptr;
-    QPushButton *searchButton = nullptr, *pasteButton = nullptr;
-    QList<QPushButton *> actions;
+    OverlayBar *bar = nullptr;
+    OverlayHint *status = nullptr;
+    QPushButton *searchButton = nullptr, *moreButton = nullptr;
+    QMenu *moreMenu = nullptr;
+    QAction *saveAction = nullptr, *pasteAction = nullptr;
+    QList<QWidget *> actions;
     QComboBox *engineBox = nullptr;
     QTimer glowTimer;
     qreal phase = 0;
@@ -177,26 +102,64 @@ class Overlay final : public QWidget {
     qreal reveal = 1;
     int requestId = 0;
     QString fallbackUrl;
+    // The last request, which the primary button repeats as Retry after an error:
+    // "upload", or the purpose of a text request ("search" or "translate").
+    QString lastRequest, failedRequest;
 
     QString hint() const {
         return UiText::tr("Circle or drag over what you want to search · Esc to cancel");
     }
+    // The hint pill: under the bar once there is a selection, at the top centre before.
     void setStatus(const QString &text, bool error = false) {
-        status->setText(text);
-        status->setProperty("error", error);
-        status->style()->unpolish(status);
-        status->style()->polish(status);
-        status->adjustSize();
-        status->move((width() - status->width()) / 2, 22);
-        status->setVisible(!text.isEmpty());
+        status->showMessage(text, 0, error);
+        placeStatus();
+    }
+    void placeStatus() {
+        if (!bar->isVisible()) {
+            status->place({});
+            return;
+        }
+        // Beside the bar, on the side away from the selection.
+        const QRect at = bar->geometry();
+        const bool below = at.center().y() >= selection.center().y();
+        int y = below ? at.bottom() + 10 : at.top() - 10 - status->height();
+        if (y < 8 || y + status->height() > height() - 8)
+            y = below ? at.top() - 10 - status->height() : at.bottom() + 10;
+        status->move(qBound(8, at.center().x() - status->width() / 2,
+                            qMax(8, width() - status->width() - 8)),
+                     qBound(8, y, qMax(8, height() - status->height() - 8)));
+    }
+    // After an error the primary action repeats the failed request, and the engine's own page
+    // (where the image can be pasted) is offered in the overflow menu. Neither changes the
+    // bar's size or place.
+    void setFailed(const QString &request) {
+        failedRequest = request;
+        const bool failed = !request.isEmpty();
+        searchButton->setText(failed ? UiText::tr("Retry") : UiText::tr("Search image"));
+        searchButton->setProperty("glyph", failed ? "loop" : "scan");
+        searchButton->setAccessibleName(searchButton->text());
+        if (failed)
+            searchButton->setToolTip(UiText::tr("Try again"));
+        else
+            updateSearchTip();
+        pasteAction->setVisible(failed && !fallbackUrl.isEmpty());
+        searchButton->update();
+    }
+    void primary() {
+        // A copy: starting the request clears `failedRequest`.
+        const QString failed = failedRequest;
+        if (failed.isEmpty() || failed == "upload")
+            searchImage();
+        else
+            readText(failed);
     }
     void setBusy(bool value, const QString &text = {}) {
         busy = value;
         for (auto *button : actions)
             button->setEnabled(!value);
-        engineBox->setEnabled(!value);
         if (value) {
-            pasteButton->hide();
+            fallbackUrl.clear();
+            setFailed({});
             setStatus(text);
         }
         animate();
@@ -266,6 +229,7 @@ class Overlay final : public QWidget {
         }
         bar->show();
         bar->raise();
+        placeStatus();
     }
     void animate() {
         const bool running = isVisible() && !Design::theme().reducedMotion &&
@@ -281,9 +245,9 @@ class Overlay final : public QWidget {
         selected = true;
         userMovedBar = false;
         fallbackUrl.clear();
-        pasteButton->hide();
-        setStatus({});
+        setFailed({});
         placeBar();
+        setStatus({});
         if (!Design::theme().reducedMotion && !property("designPreview").toBool()) {
             appear.stop();
             appear.start();
@@ -445,76 +409,109 @@ class Overlay final : public QWidget {
         setCursor(Qt::CrossCursor);
         setFocusPolicy(Qt::StrongFocus);
 
-        status = new QLabel(this);
+        status = new OverlayHint(this);
         status->setObjectName("visualSearchStatus");
-        status->setTextFormat(Qt::PlainText);
-        status->setAttribute(Qt::WA_TransparentForMouseEvents);
-        status->setStyleSheet(
-            "QLabel#visualSearchStatus { background: rgba(24,25,30,214); color: #f5f5f7; "
-            "border: 1px solid rgba(255,255,255,30); border-radius: 17px; padding: 8px 18px; "
-            "font-size: 14px; }"
-            "QLabel#visualSearchStatus[error=\"true\"] { background: rgba(120,28,40,230); }");
 
-        bar = new ActionBar(this);
-        auto *row = new QHBoxLayout(bar);
-        // Room for the shadow and the grip on the left.
-        row->setContentsMargins(40, 15, 20, 19);
-        row->setSpacing(6);
-        searchButton = barButton(UiText::tr("Search image"), "scan", "search", true);
+        // One capsule in the Snapshot toolbar's style: grip · primary search and its engine ·
+        // text actions · copy, more and close.
+        bar = new OverlayBar(this);
+        bar->setObjectName("visualSearchBar");
+        bar->setAccessibleName(UiText::tr("Search actions"));
+        bar->restSolidity = .6;
+        bar->grip->setObjectName("visualSearchBarGrip");
+        bar->grip->setAccessibleName(UiText::tr("Move the toolbar"));
+        bar->grip->setToolTip(UiText::tr("Drag to move · Double-click to reset"));
+        auto *row = bar->row;
+        row->addSpacing(2);
+        searchButton = tagged(
+            Design::overlayPrimary("scan", {UiText::tr("Search image"), UiText::tr("Retry")}),
+            "search");
+        searchButton->setAccessibleName(searchButton->text());
         engineBox = new GlassComboBox;
         engineBox->setObjectName("visualSearchEngineChoice");
         engineBox->setProperty("compactLanguage", true);
         engineBox->setAccessibleName(UiText::tr("Image search engine"));
+        engineBox->setFocusPolicy(Qt::TabFocus);
+        engineBox->setFixedHeight(Design::overlayControl);
         for (const auto &item : engines())
             engineBox->addItem(item.name, item.id);
         engineBox->setCurrentIndex(qMax(0, engineBox->findData(engine)));
-        auto *text = barButton(UiText::tr("Search text"), "", "text");
-        auto *translate = barButton(UiText::tr("Translate"), "language", "translate");
-        auto *copy = barButton("", "copy", "copy");
-        copy->setAccessibleName(UiText::tr("Copy image"));
-        copy->setToolTip(UiText::tr("Copy image"));
-        auto *save = barButton(UiText::tr("Save…"), "", "save");
-        save->setAccessibleName(UiText::tr("Save image…"));
-        auto *close = barButton("", "close", "close");
-        close->setAccessibleName(UiText::tr("Close"));
-        close->setToolTip(UiText::tr("Close (Esc)"));
-        // Shown with the engine's name when an upload fails.
-        pasteButton = barButton(UiText::tr("Paste"), "", "paste");
-        pasteButton->hide();
-        const auto separator = [] {
-            auto *line = new QWidget;
-            line->setFixedSize(1, 20);
-            line->setStyleSheet(Design::theme().dark ? "background: rgba(255,255,255,40);"
-                                                     : "background: rgba(0,0,0,30);");
-            return line;
-        };
+        auto *text = tagged(Design::overlayAction("search", UiText::tr("Search text"),
+                                                  UiText::tr("Read the text in the area and "
+                                                             "search for it")),
+                            "text");
+        auto *translate = tagged(Design::overlayAction("language", UiText::tr("Translate"),
+                                                       UiText::tr("Read the text in the area and "
+                                                                  "translate it")),
+                                 "translate");
+        auto *copy = tagged(Design::overlayTool("copy", UiText::tr("Copy image"),
+                                                UiText::tr("Copy image (Ctrl+C)")),
+                            "copy");
+        moreButton = tagged(Design::overlayTool("more", UiText::tr("More options"),
+                                                UiText::tr("Save the image, or open the search "
+                                                           "page to paste it")),
+                            "more");
+        auto *close = tagged(
+            Design::overlayTool("close", UiText::tr("Close"), UiText::tr("Close (Esc)")), "close");
+        moreMenu = new QMenu(this);
+        moreMenu->setObjectName("visualSearchMore");
+        // The overlay handles Ctrl+S itself; the menu only shows the key after a tab.
+        saveAction = moreMenu->addAction(
+            UiText::tr("Save image…") + '\t' +
+                QKeySequence(QKeySequence::Save).toString(QKeySequence::NativeText),
+            this, [this] { saveImage(); });
+        saveAction->setObjectName("visualSearchSave");
+        // Offered after an upload fails: the engine's page, where the copied image is pasted.
+        pasteAction = moreMenu->addAction({}, this, [this] { pasteFallback(); });
+        pasteAction->setObjectName("visualSearchPaste");
+        pasteAction->setVisible(false);
         row->addWidget(searchButton);
         row->addWidget(engineBox);
-        row->addWidget(pasteButton);
-        row->addWidget(separator());
+        row->addWidget(Design::overlayDivider());
         row->addWidget(text);
         row->addWidget(translate);
-        row->addWidget(separator());
+        row->addWidget(Design::overlayDivider());
         row->addWidget(copy);
-        row->addWidget(save);
+        row->addWidget(moreButton);
         row->addWidget(close);
-        actions = {searchButton, pasteButton, text, translate, copy, save};
-        bar->moved = [this] { userMovedBar = true; };
+        actions = {searchButton, engineBox, text, translate, copy, moreButton};
+        bar->moved = [this] {
+            userMovedBar = true;
+            placeStatus();
+        };
+        bar->reset = [this] {
+            userMovedBar = false;
+            placeBar();
+        };
         bar->hide();
         updateSearchTip();
 
-        connect(searchButton, &QPushButton::clicked, this, [this] { searchImage(); });
+        connect(searchButton, &QPushButton::clicked, this, [this] { primary(); });
         connect(engineBox, &QComboBox::currentIndexChanged, this, [this] {
             engine = engineBox->currentData().toString();
+            // Another engine is a new search, not a retry of the failed one.
+            if (failedRequest == "upload") {
+                fallbackUrl.clear();
+                setFailed({});
+                setStatus({});
+            }
             updateSearchTip();
         });
-        connect(pasteButton, &QPushButton::clicked, this, [this] { pasteFallback(); });
         connect(text, &QPushButton::clicked, this, [this] { readText("search"); });
         connect(translate, &QPushButton::clicked, this, [this] { readText("translate"); });
         connect(copy, &QPushButton::clicked, this, [this] { copyImage(); });
-        connect(save, &QPushButton::clicked, this, [this] { saveImage(); });
+        connect(moreButton, &QPushButton::clicked, this, [this] {
+            moreMenu->popup(moreButton->mapToGlobal(QPoint(0, moreButton->height() + 6)));
+        });
+        connect(moreMenu, &QMenu::aboutToShow, this, [this] {
+            bar->engaged = true;
+            bar->refresh();
+        });
+        connect(moreMenu, &QMenu::aboutToHide, this, [this] {
+            bar->engaged = false;
+            bar->refresh();
+        });
         connect(close, &QPushButton::clicked, this, [this] { this->close(); });
-
         glowTimer.setInterval(33);
         connect(&glowTimer, &QTimer::timeout, this, [this] {
             phase = std::fmod(phase + (busy ? .03 : .008), 1.0);
@@ -562,6 +559,7 @@ class Overlay final : public QWidget {
         setBusy(true, engine == "tineye"
                           ? UiText::tr("Opening %1…").arg(engineName(engine))
                           : UiText::tr("Searching with %1…").arg(engineName(engine)));
+        lastRequest = "upload";
         request({{"type", "visual_search_upload"}, {"path", path}, {"engine", engine}});
     }
     void readText(const QString &purpose) {
@@ -571,6 +569,7 @@ class Overlay final : public QWidget {
         if (path.isEmpty())
             return;
         setBusy(true, UiText::tr("Reading text…"));
+        lastRequest = purpose;
         request({{"type", "visual_search_ocr"}, {"path", path}, {"purpose", purpose}});
     }
     void copyImage() {
@@ -635,17 +634,19 @@ class Overlay final : public QWidget {
             }
         } else if (type == "visual_search_error") {
             setBusy(false);
-            setStatus(message["text"].toString(), true);
             fallbackUrl = message["fallback_url"].toString();
+            QString text = message["text"].toString();
             if (!fallbackUrl.isEmpty()) {
-                pasteButton->setText(UiText::tr("Paste on %1").arg(engineName(engine)));
-                pasteButton->setToolTip(
+                pasteAction->setText(UiText::tr("Open %1 and paste").arg(engineName(engine)));
+                pasteAction->setToolTip(
                     UiText::tr("Copy the selected area and open %1, where you paste it with Ctrl+V")
                         .arg(engineName(engine)));
-                pasteButton->show();
-                placeBar();
-                pasteButton->setFocus();
+                text += "\n" + UiText::tr("Retry, or choose More options → Open %1 and paste.")
+                                   .arg(engineName(engine));
             }
+            setFailed(lastRequest.isEmpty() ? QString("upload") : lastRequest);
+            setStatus(text, true);
+            searchButton->setFocus();
         }
     }
 
@@ -660,8 +661,10 @@ class Overlay final : public QWidget {
     }
     void resizeEvent(QResizeEvent *event) override {
         QWidget::resizeEvent(event);
-        status->move((width() - status->width()) / 2, 22);
+        if (!status->text().isEmpty())
+            status->showMessage(status->text(), 0, status->isError());
         placeBar();
+        placeStatus();
     }
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
@@ -795,8 +798,13 @@ class Overlay final : public QWidget {
         } else if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
             if (!selected)
                 return;
-            if (!fallbackUrl.isEmpty())
-                pasteFallback();
+            // Enter presses the focused bar button, or the primary action (Retry after an
+            // error).
+            if (auto *button = qobject_cast<QPushButton *>(QApplication::focusWidget());
+                button && bar->isAncestorOf(button) && button != searchButton)
+                button->click();
+            else if (!failedRequest.isEmpty())
+                primary();
             else if (options["action_after_select"].toString() == "translate")
                 readText("translate");
             else
