@@ -5,14 +5,65 @@ use crate::{
 };
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::{
+    collections::VecDeque,
+    sync::{Mutex, atomic::Ordering},
+    time::Duration,
+};
+
+pub mod chunk;
+pub mod deepl;
+pub mod google;
+mod http;
+pub mod lingva;
+pub mod mymemory;
+
+/// Provider IDs saved in settings. These are protocol strings and are never translated.
+pub const PROVIDERS: [&str; 9] = [
+    "auto",
+    "ollama",
+    "compatible",
+    "google",
+    "deepl",
+    "lingva",
+    "libretranslate",
+    "mymemory",
+    "cli",
+];
+/// Engines Automatic mode tries after (or instead of) a local Ollama model.
+const AUTOMATIC_ONLINE: [&str; 2] = ["google", "mymemory"];
+/// Automatic mode does not wait a full custom timeout on each online fallback.
+const AUTOMATIC_ONLINE_TIMEOUT: u64 = 30;
+const DEFAULT_OLLAMA: &str = "http://127.0.0.1:11434";
 
 #[derive(Clone, Debug)]
 pub struct Translation {
     pub text: String,
     pub source: String,
     pub target: String,
+    /// The provider that produced this text; in Automatic mode, possibly a fallback.
     pub provider: String,
+}
+
+/// Text from a provider and, when the service reports it, the detected source language.
+pub(crate) struct Fetched {
+    text: String,
+    detected: Option<String>,
+}
+
+pub fn display_name(provider: &str) -> &str {
+    match provider {
+        "auto" => "Automatic",
+        "ollama" => "Ollama",
+        "compatible" => "Compatible LLM API",
+        "google" => "Google Translate",
+        "deepl" => "DeepL",
+        "lingva" => "Lingva",
+        "libretranslate" => "LibreTranslate",
+        "mymemory" => "MyMemory",
+        "cli" => "Local command",
+        other => other,
+    }
 }
 pub fn validate_endpoint(endpoint: &str) -> Result<()> {
     let uri: ureq::http::Uri = endpoint.parse().context("Invalid endpoint URL")?;
@@ -155,14 +206,26 @@ fn llm_text(value: &Value, ollama: bool) -> Result<String> {
         .ok_or_else(|| model_failure("unknown"))
 }
 
-fn post(agent: &ureq::Agent, url: &str, key: &str, body: &Value) -> Result<Value> {
+fn post(
+    agent: &ureq::Agent,
+    url: &str,
+    key: &str,
+    body: &Value,
+    cancel: &Cancellation,
+) -> Result<Value> {
     validate_endpoint(url)?;
-    let mut request = agent.post(url);
-    if !key.is_empty() {
-        request = request.header("Authorization", &format!("Bearer {key}"));
-    }
     // Do not include URLs, server bodies or credentials in errors shown by the UI.
-    let mut response = request.send_json(body).map_err(request_error)?;
+    let mut response = http::send_with(
+        cancel,
+        || {
+            let mut request = agent.post(url);
+            if !key.is_empty() {
+                request = request.header("Authorization", &format!("Bearer {key}"));
+            }
+            request.send_json(body)
+        },
+        request_error,
+    )?;
     response
         .body_mut()
         .with_config()
@@ -178,8 +241,9 @@ pub fn models(config: &Config) -> Result<Vec<String>> {
     if !ollama && config.provider != "compatible" {
         bail!("This provider does not expose a model list.");
     }
+    let local = local_ollama(config);
     let base = if config.provider == "auto" || (ollama && config.endpoint.is_empty()) {
-        "http://127.0.0.1:11434"
+        local.as_str()
     } else {
         config.endpoint.trim_end_matches('/')
     };
@@ -220,13 +284,30 @@ pub fn models(config: &Config) -> Result<Vec<String>> {
     }
     Ok(names)
 }
+/// The local Ollama URL probed by Automatic mode.
+fn local_ollama(config: &Config) -> String {
+    config
+        .service_endpoints
+        .get("ollama")
+        .map_or(DEFAULT_OLLAMA, String::as_str)
+        .trim_end_matches('/')
+        .into()
+}
 pub fn local_model() -> Option<String> {
     models(&Config::default()).ok()?.into_iter().next()
 }
+/// Resolves Automatic mode to its first engine: the chosen (or first) local Ollama model if
+/// one is installed, otherwise Google Translate. The result stays marked as automatic, so
+/// translation can still fall back along the chain. Other providers are returned unchanged.
 pub fn resolve_auto(config: &Config) -> Config {
     let mut resolved = config.clone();
     if config.provider == "auto" {
-        let available = models(&Config::default()).unwrap_or_default();
+        resolved.automatic = true;
+        let probe = Config {
+            service_endpoints: config.service_endpoints.clone(),
+            ..Config::default()
+        };
+        let available = models(&probe).unwrap_or_default();
         if let Some(model) = available
             .iter()
             .find(|name| *name == &config.model)
@@ -234,14 +315,46 @@ pub fn resolve_auto(config: &Config) -> Config {
         {
             resolved.provider = "ollama".into();
             resolved.model = model.clone();
-            resolved.endpoint = "http://127.0.0.1:11434".into();
+            resolved.endpoint = local_ollama(config);
             resolved.api_key.clear();
             resolved.api_key_env.clear();
         } else {
-            resolved.provider = "mymemory".into();
+            resolved = automatic_online(&resolved, AUTOMATIC_ONLINE[0]);
         }
     }
     resolved
+}
+/// An online Automatic-mode engine. Saved endpoints, models and keys belong to other
+/// providers and are never forwarded to it.
+fn automatic_online(config: &Config, provider: &str) -> Config {
+    let mut online = config.clone();
+    online.provider = provider.into();
+    online.automatic = true;
+    online.endpoint.clear();
+    online.model.clear();
+    online.api_key.clear();
+    online.api_key_env.clear();
+    online.formality.clear();
+    online.email.clear();
+    online.timeout_seconds = config.timeout_seconds.min(AUTOMATIC_ONLINE_TIMEOUT);
+    online
+}
+/// The engines to try in order. Only Automatic mode has more than one; an explicitly chosen
+/// provider never sends text elsewhere.
+fn chain(resolved: &Config) -> Vec<Config> {
+    let mut engines = vec![resolved.clone()];
+    if resolved.automatic {
+        let start = AUTOMATIC_ONLINE
+            .iter()
+            .position(|id| *id == resolved.provider)
+            .map_or(0, |index| index + 1);
+        engines.extend(
+            AUTOMATIC_ONLINE[start..]
+                .iter()
+                .map(|id| automatic_online(resolved, id)),
+        );
+    }
+    engines
 }
 pub fn translate(
     config: &Config,
@@ -256,24 +369,203 @@ pub fn translate(
     if text.len() > 64 * 1024 {
         bail!("Select less than 64 KiB of text.");
     }
-    let source = source_override
+    let resolved = resolve_auto(config);
+    if !text.chars().any(char::is_alphabetic) {
+        // Numbers and symbols read the same in every language; do not spend quota on them.
+        let source = source_override
+            .filter(|s| !s.is_empty() && *s != "auto")
+            .map(language::normalize);
+        return Ok(Translation {
+            text: text.trim().into(),
+            target: language::target(
+                source.as_deref(),
+                &config.preferred_language,
+                &config.fallback_language,
+                target_override,
+            ),
+            source: source.unwrap_or("auto".into()),
+            provider: resolved.provider,
+        });
+    }
+    let engines = chain(&resolved);
+    let mut failures = Vec::new();
+    for engine in &engines {
+        if cancel.load(Ordering::Relaxed) {
+            bail!("Operation cancelled.");
+        }
+        match cached(engine, text, source_override, target_override, cancel) {
+            Ok(translation) => return Ok(translation),
+            Err(error) if engines.len() == 1 || cancel.load(Ordering::Relaxed) => {
+                return Err(error);
+            }
+            Err(error) => failures.push(format!("{}: {error}", display_name(&engine.provider))),
+        }
+    }
+    bail!(
+        "Automatic mode could not translate this text. {}",
+        failures.join(" ")
+    )
+}
+
+/// Recent results of deterministic machine-translation services, kept in memory only. Auto
+/// translate and snapshot cards often repeat the same selection; repeating it must not spend
+/// a free quota again. LLM output is not cached, so Retry can produce a new attempt.
+const CACHE_ENTRIES: usize = 32;
+static CACHE: Mutex<VecDeque<(String, Translation)>> = Mutex::new(VecDeque::new());
+
+fn cache_key(
+    config: &Config,
+    text: &str,
+    source: Option<&str>,
+    target: Option<&str>,
+) -> Option<String> {
+    if !matches!(
+        config.provider.as_str(),
+        "google" | "deepl" | "lingva" | "mymemory" | "libretranslate"
+    ) {
+        return None;
+    }
+    // Credentials are not part of the key: the same request with another key yields the same
+    // text, and keys must not be copied into more memory than necessary.
+    serde_json::to_string(&json!([
+        config.provider,
+        config.endpoint,
+        config.formality,
+        config.service_endpoints,
+        config.preferred_language,
+        config.fallback_language,
+        config.ocr_languages,
+        source,
+        target,
+        text
+    ]))
+    .ok()
+}
+
+fn cached(
+    config: &Config,
+    text: &str,
+    source_override: Option<&str>,
+    target_override: Option<&str>,
+    cancel: &Cancellation,
+) -> Result<Translation> {
+    let key = cache_key(config, text, source_override, target_override);
+    if let Some(key) = &key {
+        let cache = CACHE.lock().unwrap_or_else(|poison| poison.into_inner());
+        if let Some((_, hit)) = cache.iter().find(|(entry, _)| entry == key) {
+            return Ok(hit.clone());
+        }
+    }
+    let translation = translate_with(config, text, source_override, target_override, cancel)?;
+    if let Some(key) = key {
+        let mut cache = CACHE.lock().unwrap_or_else(|poison| poison.into_inner());
+        if cache.len() >= CACHE_ENTRIES {
+            cache.pop_front();
+        }
+        cache.push_back((key, translation.clone()));
+    }
+    Ok(translation)
+}
+
+fn translate_with(
+    config: &Config,
+    text: &str,
+    source_override: Option<&str>,
+    target_override: Option<&str>,
+    cancel: &Cancellation,
+) -> Result<Translation> {
+    let explicit_source = source_override
         .filter(|s| !s.is_empty() && *s != "auto")
-        .map(language::normalize)
-        .or_else(|| language::detect(text));
-    let target = language::target(
+        .map(language::normalize);
+    // Short text is matched against the user's own languages; see `language::detect_among`.
+    let source = explicit_source.clone().or_else(|| {
+        language::detect_among(
+            text,
+            &[
+                &config.preferred_language,
+                &config.fallback_language,
+                &config.ocr_languages,
+            ],
+        )
+    });
+    let mut target = language::target(
         source.as_deref(),
         &config.preferred_language,
         &config.fallback_language,
         target_override,
     );
-    let config = resolve_auto(config);
-    let agent = agent(config.timeout_seconds);
+    let mut fetched = fetch(
+        config,
+        text,
+        source_override,
+        explicit_source.as_deref(),
+        source.as_deref(),
+        &target,
+        cancel,
+    )?;
+    // The service found the text already in the automatic target language (the local guess
+    // was wrong): translate into the fallback instead, as for a correct local detection.
+    let automatic_target = target_override.is_none_or(|t| t.trim().is_empty() || t == "auto");
+    if explicit_source.is_none()
+        && automatic_target
+        && fetched.detected.as_deref() == Some(target.as_str())
+    {
+        let fallback = language::target(
+            Some(&target),
+            &config.preferred_language,
+            &config.fallback_language,
+            None,
+        );
+        if fallback != target {
+            target = fallback;
+            fetched = fetch(
+                config,
+                text,
+                source_override,
+                None,
+                fetched.detected.as_deref(),
+                &target,
+                cancel,
+            )?;
+        }
+    }
+    // A service-reported language is more reliable than the local guess, but never
+    // replaces a source the user chose.
+    let source = explicit_source
+        .or(fetched.detected)
+        .or(source)
+        .unwrap_or("auto".into());
+    Ok(Translation {
+        text: fetched.text.trim().into(),
+        source,
+        target,
+        provider: config.provider.clone(),
+    })
+}
+
+/// One request to `config.provider`. `explicit_source` is the user's choice; `source` adds
+/// the local guess for services that cannot detect languages themselves.
+fn fetch(
+    config: &Config,
+    text: &str,
+    source_override: Option<&str>,
+    explicit_source: Option<&str>,
+    source: Option<&str>,
+    target: &str,
+    cancel: &Cancellation,
+) -> Result<Fetched> {
+    let timeout = if config.provider == "mymemory" {
+        config.timeout_seconds.min(mymemory::TIMEOUT_SECONDS)
+    } else {
+        config.timeout_seconds
+    };
+    let agent = agent(timeout);
     // An explicit source corrects ambiguous short text; a local guess must not constrain the LLM.
-    let prompt = translation_prompt(source_override, &target);
-    let result = match config.provider.as_str() {
+    let prompt = translation_prompt(source_override, target);
+    let fetched = match config.provider.as_str() {
         "ollama" | "compatible" => {
             let ollama = config.provider == "ollama";
-            let default = if ollama { "http://127.0.0.1:11434" } else { "" };
+            let default = if ollama { DEFAULT_OLLAMA } else { "" };
             let base = if config.endpoint.is_empty() {
                 default
             } else {
@@ -281,7 +573,7 @@ pub fn translate(
             }
             .trim_end_matches('/');
             let model = if config.model.is_empty() && ollama {
-                models(&config)?
+                models(config)?
                     .into_iter()
                     .next()
                     .context("Ollama has no installed model. Pull a model, then retry.")?
@@ -306,11 +598,18 @@ pub fn translate(
                 ),
                 &config.key(),
                 &body,
+                cancel,
             )?;
-            llm_text(&value, ollama)?
+            Fetched {
+                text: llm_text(&value, ollama)?,
+                detected: None,
+            }
         }
+        "google" => google::translate(config, &agent, text, explicit_source, target, cancel)?,
+        "deepl" => deepl::translate(config, &agent, text, explicit_source, target, cancel)?,
+        "lingva" => lingva::translate(config, &agent, text, explicit_source, target, cancel)?,
         "libretranslate" => {
-            let mut body = json!({"q":text, "source":source_override.filter(|s| *s != "auto").map(language::normalize).unwrap_or("auto".into()), "target":target, "format":"text"});
+            let mut body = json!({"q":text, "source":explicit_source.unwrap_or("auto"), "target":target, "format":"text"});
             let key = config.key();
             if !key.is_empty() {
                 body["api_key"] = json!(key);
@@ -320,65 +619,35 @@ pub fn translate(
                 &format!("{}/translate", config.endpoint.trim_end_matches('/')),
                 "",
                 &body,
+                cancel,
             )?;
-            value["translatedText"]
-                .as_str()
-                .context("Translation service returned no text")?
-                .to_owned()
-        }
-        "mymemory" => {
-            let source = source
-                .as_deref()
-                .context("Could not detect the source language. Choose it in the widget.")?;
-            if text.len() > 500 {
-                bail!(
-                    "The free MyMemory service accepts up to 500 bytes per request. Select less text, or choose Ollama / another provider in Settings."
-                );
+            Fetched {
+                text: value["translatedText"]
+                    .as_str()
+                    .context("Translation service returned no text")?
+                    .to_owned(),
+                detected: value["detectedLanguage"]["language"]
+                    .as_str()
+                    .map(language::normalize),
             }
-            let mut response = agent
-                .get("https://api.mymemory.translated.net/get")
-                .query("q", text)
-                .query("langpair", format!("{source}|{target}"))
-                .call()
-                .map_err(|_| {
-                    anyhow::anyhow!(
-                        "MyMemory is unavailable. Try later or choose another provider."
-                    )
-                })?;
-            let value: Value = response
-                .body_mut()
-                .with_config()
-                .limit(process::OUTPUT_LIMIT)
-                .read_json()?;
-            if value["responseStatus"].as_i64() != Some(200)
-                || value["quotaFinished"].as_bool() == Some(true)
-            {
-                bail!(
-                    "MyMemory rejected this language pair or its free quota is exhausted. Choose a source language or another provider."
-                );
-            }
-            value["responseData"]["translatedText"]
-                .as_str()
-                .context("No translation in the response")?
-                .to_owned()
         }
-        "cli" => crate::runtimes::translate(
-            &config,
-            text,
-            source.as_deref().unwrap_or("auto"),
-            &target,
-            &prompt,
-            cancel,
-        )?,
+        // MyMemory rejects `auto`; it receives the explicit or locally detected source.
+        "mymemory" => mymemory::translate(config, &agent, text, source, target, cancel)?,
+        "cli" => Fetched {
+            text: crate::runtimes::translate(
+                config,
+                text,
+                source.unwrap_or("auto"),
+                target,
+                &prompt,
+                cancel,
+            )?,
+            detected: None,
+        },
         _ => bail!("Unsupported provider"),
     };
-    if result.trim().is_empty() {
+    if fetched.text.trim().is_empty() {
         return Err(model_failure("unknown"));
     }
-    Ok(Translation {
-        text: result.trim().into(),
-        source: source.unwrap_or("auto".into()),
-        target,
-        provider: config.provider,
-    })
+    Ok(fetched)
 }
