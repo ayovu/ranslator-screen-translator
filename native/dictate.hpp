@@ -1,0 +1,24 @@
+#pragma once
+// Dictation internals exposed for regression tests. The mode's public entry points are declared
+// in modes.hpp.
+#include <QStringList>
+
+class QWidget;
+
+namespace Dictation {
+// Replaces the microphone recorder with a command that writes raw 16 kHz mono s16le PCM to
+// stdout. An empty list restores automatic selection.
+void setRecorderCommand(const QStringList &argv);
+// Raw 16 kHz mono s16le PCM as a WAV file.
+QByteArray wav(const QByteArray &pcm);
+// Inserts `text` into `existing` at `position` with separating spaces. Returns the new text and
+// sets `end` to the position after the insertion.
+QString insertAt(const QString &existing, int position, const QString &text, int *end);
+// Parses a custom command line into arguments and back, quoting arguments with spaces.
+QStringList splitCommand(const QString &line);
+QString joinCommand(const QStringList &argv);
+bool isRecording();
+bool isBusy();
+// The floating "listening" pill while dictation is active.
+QWidget *pill();
+} // namespace Dictation
