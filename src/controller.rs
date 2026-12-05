@@ -289,7 +289,8 @@ impl App {
             Work::Translation {
                 text,
                 source: "auto".into(),
-                target: "auto".into(),
+                // A target chosen by hand in the translator or popup stays chosen.
+                target: self.config.last_target.clone(),
                 request_id,
             },
         );
@@ -801,6 +802,25 @@ mod tests {
         for counter in &mut app.taps {
             assert!(!counter.press(Instant::now(), 2, Duration::from_secs(1)));
         }
+    }
+
+    #[test]
+    fn selections_translate_into_the_remembered_target_language() {
+        let (tx, rx) = mpsc::channel();
+        let mut config = Config {
+            provider: "cli".into(),
+            cli_program: "/bin/cat".into(),
+            ..Config::default()
+        };
+        config.apply_ui_state(&json!({"last_target": "de", "recent_targets": ["de"]}));
+        let mut app = new_app(config.clone(), tx);
+        app.resolved = config;
+        app.selected("Synthetic selection".into());
+        let Event::Completed(_, reply) = rx.recv_timeout(Duration::from_secs(3)).unwrap() else {
+            panic!("Expected translation completion")
+        };
+        assert_eq!(reply["type"], "translation");
+        assert_eq!(reply["target"], "de");
     }
 
     #[test]
