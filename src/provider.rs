@@ -360,6 +360,37 @@ fn chain(resolved: &Config) -> Vec<Config> {
     }
     engines
 }
+/// Translates into `target` as a preference rather than a demand: a target remembered from an
+/// earlier choice is pointless for text already in that language, which then follows the usual
+/// preferred/fallback rule instead. A confident local guess avoids a wasted request; otherwise
+/// the service's own detection decides after the fact.
+pub fn translate_preferring(
+    config: &Config,
+    text: &str,
+    source: &str,
+    target: &str,
+    cancel: &Cancellation,
+) -> Result<Translation> {
+    let soft = (source.is_empty() || source == "auto") && !target.is_empty() && target != "auto";
+    if !soft {
+        return translate(config, text, Some(source), Some(target), cancel);
+    }
+    let target_code = language::normalize(target);
+    if language::detect_reliable(text).as_deref() == Some(target_code.as_str()) {
+        return translate(config, text, Some(source), Some("auto"), cancel);
+    }
+    let result = translate(config, text, Some(source), Some(target), cancel)?;
+    let detected = language::normalize(&result.source);
+    if !result.source.is_empty()
+        && result.source != "auto"
+        && detected == target_code
+        && !cancel.load(std::sync::atomic::Ordering::Relaxed)
+    {
+        return translate(config, text, Some(source), Some("auto"), cancel);
+    }
+    Ok(result)
+}
+
 pub fn translate(
     config: &Config,
     text: &str,

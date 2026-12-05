@@ -148,13 +148,9 @@ pub fn run(
     if cancel.load(Ordering::Relaxed) {
         bail!("Cancelled");
     }
-    let translated = provider::translate(
-        config,
-        &text,
-        Some(&request.source),
-        Some(&request.target),
-        cancel,
-    )?;
+    // Cards start from the remembered target; text already in it is not translated into itself.
+    let translated =
+        provider::translate_preferring(config, &text, &request.source, &request.target, cancel)?;
     if !cancel.load(Ordering::Relaxed) {
         let requested = (request.source.as_str(), request.target.as_str());
         crate::history::record(config, "snapshot", &text, requested, &translated);
