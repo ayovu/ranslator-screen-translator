@@ -125,7 +125,7 @@ pub fn recognize_scored(
             } else {
                 error.context(
                     "Apple Vision could not read this image. To use the bundled engine instead, \
-                     choose Tesseract in Settings → Screen text.",
+                     choose Tesseract in Settings → Text recognition.",
                 )
             }
         })?
@@ -286,7 +286,7 @@ fn recognize_tesseract_scored(
     for language in config.ocr_languages.split('+') {
         let source = model_path(config, language).with_context(|| {
             format!(
-                "OCR model '{language}' is missing. Open Settings → Screen text → Language packs."
+                "OCR model '{language}' is missing. Open Settings → Text recognition → Language packs."
             )
         })?;
         let target = data.path().join(format!("{language}.traineddata"));

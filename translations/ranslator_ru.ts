@@ -1276,9 +1276,9 @@
     </message>
     <message>
         <location line="+2"/>
-        <source>Apple Vision could not read this image. To use the bundled engine instead, choose Tesseract in Settings → Screen text.</source>
+        <source>Apple Vision could not read this image. To use the bundled engine instead, choose Tesseract in Settings → Text recognition.</source>
         <extracomment>src/ocr.rs</extracomment>
-        <translation>Apple Vision не смог прочитать это изображение. Чтобы использовать встроенный движок, выберите Tesseract в разделе «Настройки → Текст на экране».</translation>
+        <translation>Apple Vision не смог прочитать это изображение. Чтобы использовать встроенный движок, выберите Tesseract в разделе «Настройки → Распознавание текста».</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -2860,8 +2860,8 @@ They stay on this computer.</source>
     <message>
         <location line="+31"/>
         <location line="+155"/>
-        <source>Auto · %1 / %2</source>
-        <translation>Авто · %1 / %2</translation>
+        <source>%1 (auto)</source>
+        <translation>%1 (авто)</translation>
     </message>
     <message>
         <location line="-129"/>
@@ -3038,9 +3038,9 @@ in another language.</source>
     <message>
         <location line="+1"/>
         <source>%1
-Try again, or choose another method in Settings → Screen text.</source>
+Try again, or choose another method in Settings → Text recognition.</source>
         <translation>%1
-Повторите попытку или выберите другой способ в разделе «Настройки → Текст на экране».</translation>
+Повторите попытку или выберите другой способ в разделе «Настройки → Распознавание текста».</translation>
     </message>
     <message>
         <location line="+32"/>
@@ -3225,8 +3225,8 @@ Try again, or choose another method in Settings → Screen text.</source>
     </message>
     <message>
         <location line="+56"/>
-        <source>One preferred language. A natural way back.</source>
-        <translation>Один основной язык. И простой путь обратно.</translation>
+        <source>Text is translated into your preferred language, or into the second language when it is already in the first.</source>
+        <translation>Текст переводится на основной язык, а если он уже на нём — на второй язык.</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -3255,19 +3255,14 @@ Try again, or choose another method in Settings → Screen text.</source>
     </message>
     <message>
         <location line="+7"/>
-        <source>Your preferred language is used automatically. Text detected in that language uses your fallback instead. You can choose any target on the translation card.</source>
-        <translation>Основной язык выбирается автоматически. Если текст уже на нём, используется запасной язык. На карточке перевода можно выбрать любой язык.</translation>
-    </message>
-    <message>
-        <location line="+7"/>
         <location line="+1263"/>
         <source>Translation</source>
         <translation>Перевод</translation>
     </message>
     <message>
         <location line="-1263"/>
-        <source>Choose the engine that understands you.</source>
-        <translation>Выберите сервис, который вас понимает.</translation>
+        <source>Choose the service that translates your text.</source>
+        <translation>Выберите сервис, который переводит ваш текст.</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -3549,12 +3544,12 @@ Try again, or choose another method in Settings → Screen text.</source>
     <message>
         <location line="+14"/>
         <source>Shortcuts</source>
-        <translation>Клавиши</translation>
+        <translation>Комбинации клавиш</translation>
     </message>
     <message>
         <location line="+1"/>
-        <source>Stay in your flow. Call Ranslator with a gesture.</source>
-        <translation>Не отвлекайтесь. Вызывайте Ranslator одним жестом.</translation>
+        <source>Start each tool from any app with a key combination.</source>
+        <translation>Запускайте инструменты из любого приложения комбинацией клавиш.</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -3563,8 +3558,8 @@ Try again, or choose another method in Settings → Screen text.</source>
     </message>
     <message>
         <location line="+1"/>
-        <source>Toggle continuous</source>
-        <translation>Непрерывный режим</translation>
+        <source>Retry translation</source>
+        <translation>Повторить перевод</translation>
     </message>
     <message>
         <location filename="../native/history.cpp" line="-478"/>
@@ -3636,7 +3631,7 @@ Try again, or choose another method in Settings → Screen text.</source>
     </message>
     <message>
         <location line="+4"/>
-        <source>Choose how selected text gets translated. Translate selection: select text first, then press the shortcut. Select once: press the shortcut, then select. Toggle continuous: every new selection is translated until you press it again.</source>
+        <source>Choose how selected text gets translated. Translate selection: select text first, then press the shortcut. Select once: press the shortcut, then select. Auto translate: every new selection is translated until you press it again.</source>
         <translation>Выберите, как переводить выделенный текст. «Перевести выделенное»: сначала выделите текст, затем нажмите сочетание. «Выделить один раз»: нажмите сочетание, затем выделите. «Непрерывный режим»: каждое новое выделение переводится, пока вы не нажмёте сочетание снова.</translation>
     </message>
     <message>
@@ -3651,13 +3646,13 @@ Try again, or choose another method in Settings → Screen text.</source>
     </message>
     <message>
         <location line="+7"/>
-        <source>Screen text</source>
-        <translation>Текст на экране</translation>
+        <source>Text recognition</source>
+        <translation>Распознавание текста</translation>
     </message>
     <message>
         <location line="+1"/>
-        <source>Turn the words you see into words you can select.</source>
-        <translation>Превратите видимый текст в текст, который можно выделить.</translation>
+        <source>How Snapshot captures the screen and reads its text.</source>
+        <translation>Как «Снимок» захватывает экран и распознаёт текст.</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -3771,8 +3766,8 @@ Try again, or choose another method in Settings → Screen text.</source>
     </message>
     <message>
         <location line="+1"/>
-        <source>Glass, light, and a little room to breathe.</source>
-        <translation>Стекло, свет и немного простора.</translation>
+        <source>Color scheme, transparency and motion.</source>
+        <translation>Цветовая схема, прозрачность и анимация.</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -3827,8 +3822,8 @@ Try again, or choose another method in Settings → Screen text.</source>
     </message>
     <message>
         <location line="+0"/>
-        <source>Ready when you log in.</source>
-        <translation>Готов к работе сразу после входа.</translation>
+        <source>Start Ranslator automatically when you log in.</source>
+        <translation>Ranslator запускается автоматически при входе в систему.</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -3979,11 +3974,6 @@ Try again, or choose another method in Settings → Screen text.</source>
         <translation>Выделить</translation>
     </message>
     <message>
-        <location line="+1"/>
-        <source>Select text</source>
-        <translation>Выделить текст</translation>
-    </message>
-    <message>
         <location line="+3"/>
         <location line="+500"/>
         <source>Auto translate</source>
@@ -3991,8 +3981,8 @@ Try again, or choose another method in Settings → Screen text.</source>
     </message>
     <message>
         <location line="-499"/>
-        <source>Keep listening</source>
-        <translation>Отслеживать выделение</translation>
+        <source>Open Settings → Translation</source>
+        <translation>Открыть раздел «Настройки → Перевод»</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -4012,8 +4002,8 @@ Try again, or choose another method in Settings → Screen text.</source>
     </message>
     <message>
         <location line="-485"/>
-        <source>Select text on screen · %1</source>
-        <translation>Выделить текст на экране · %1</translation>
+        <source>Snapshot: freeze the screen and select text to translate · %1</source>
+        <translation>Снимок: заморозьте экран и выделите текст для перевода · %1</translation>
     </message>
     <message>
         <location line="+65"/>
@@ -4026,14 +4016,9 @@ Try again, or choose another method in Settings → Screen text.</source>
         <translation>Открыть переводчик</translation>
     </message>
     <message>
-        <location line="+2"/>
-        <source>Select text once</source>
-        <translation>Выделить текст один раз</translation>
-    </message>
-    <message>
         <location line="+1"/>
-        <source>Toggle continuous translation</source>
-        <translation>Непрерывный перевод</translation>
+        <source>Change provider…</source>
+        <translation>Сменить сервис…</translation>
     </message>
     <message>
         <location line="+9"/>
@@ -4086,19 +4071,14 @@ Try again, or choose another method in Settings → Screen text.</source>
         <translation>%1 Пробую специальные возможности приложения.</translation>
     </message>
     <message>
-        <location line="+10"/>
-        <source>Auto: on</source>
-        <translation>Авто: вкл.</translation>
-    </message>
-    <message>
         <location line="+7"/>
         <source>Listening for your next selection</source>
         <translation>Жду следующего выделения</translation>
     </message>
     <message>
         <location line="+1"/>
-        <source>Continuous translation is on</source>
-        <translation>Непрерывный перевод включён</translation>
+        <source>Auto translate is on</source>
+        <translation>Автоперевод включён</translation>
     </message>
     <message>
         <location line="+1"/>

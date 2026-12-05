@@ -169,7 +169,7 @@ app.connect("activate",activate);app.run(None)
         time.sleep(1.5)
         assert application.poll() is None, (logs / 'app.log').read_text()
         listen_button = wait(lambda: next((n for n in accessible_nodes()
-                                           if n.get_name() == 'Keep listening'), None))
+                                           if n.get_name() == 'Auto translate'), None))
         bounds = Atspi.Component.get_extents(listen_button, Atspi.CoordType.WINDOW)
         app_window = next(n for n in tree_nodes() if n.get('name') == 'Ranslator')
         pointer.move(app_window['rect']['x'] + bounds.x + bounds.width // 2,
