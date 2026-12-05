@@ -140,7 +140,7 @@ class Overlay final : public QWidget {
         failedRequest = request;
         const bool failed = !request.isEmpty();
         searchButton->setText(failed ? UiText::tr("Retry") : UiText::tr("Search image"));
-        searchButton->setProperty("glyph", failed ? "loop" : "scan");
+        searchButton->setProperty("glyph", failed ? "loop" : "search-area");
         searchButton->setAccessibleName(searchButton->text());
         if (failed)
             searchButton->setToolTip(UiText::tr("Try again"));
@@ -441,16 +441,16 @@ class Overlay final : public QWidget {
         auto *row = bar->row;
         // The capture modes, to switch without taking a new screenshot where possible.
         modes = Design::overlaySegments(
-            {{"snapshot", "select", UiText::tr("Snapshot")},
+            {{"snapshot", "snapshot", UiText::tr("Snapshot")},
              {"screen_translate", "screen", Modes::title("screen_translate")},
-             {"visual_search", "search", Modes::title("visual_search")}},
+             {"visual_search", "search-area", Modes::title("visual_search")}},
             "visual_search", [this](const QString &id) { switchMode(id); });
         modes->setObjectName("visualSearchModes");
         modes->setAccessibleName(UiText::tr("Capture mode"));
         row->addWidget(modes);
         row->addWidget(Design::overlayDivider());
         searchButton = tagged(
-            Design::overlayPrimary("scan", {UiText::tr("Search image"), UiText::tr("Retry")}),
+            Design::overlayPrimary("search-area", {UiText::tr("Search image"), UiText::tr("Retry")}),
             "search");
         searchButton->setAccessibleName(searchButton->text());
         engineBox = new GlassComboBox;

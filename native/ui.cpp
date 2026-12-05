@@ -419,7 +419,7 @@ class SnapshotCard : public GlassSurface {
         row->addWidget(badge);
         caption = label(UiText::tr("TRANSLATION"), "eyebrow");
         row->addWidget(caption, 1);
-        reader = iconButton("expand", UiText::tr("Read this translation full screen"));
+        reader = iconButton("reader", UiText::tr("Read this translation full screen"));
         row->addWidget(reader);
         auto *close = iconButton("close", UiText::tr("Close this translation"));
         row->addWidget(close);
@@ -1867,7 +1867,7 @@ class SnapshotView : public QWidget {
         };
         screenMode = row("screen", "screen_translate", "snapshotScreenTranslate",
                          UiText::tr("Translate every block of text on this screen"));
-        searchMode = row("search", "visual_search", "snapshotVisualSearch",
+        searchMode = row("search-area", "visual_search", "snapshotVisualSearch",
                          UiText::tr("Search an area of this screenshot on the web"));
         moreMenu->setMinimumWidth(228);
 

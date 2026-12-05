@@ -1200,9 +1200,9 @@ class ScreenTranslateView : public QWidget {
         auto *row = toolbar->row;
         // The capture modes, to switch without taking a new screenshot where possible.
         modes = Design::overlaySegments(
-            {{"snapshot", "select", UiText::tr("Snapshot")},
+            {{"snapshot", "snapshot", UiText::tr("Snapshot")},
              {"screen_translate", "screen", Modes::title("screen_translate")},
-             {"visual_search", "search", Modes::title("visual_search")}},
+             {"visual_search", "search-area", Modes::title("visual_search")}},
             "screen_translate", [this](const QString &id) { switchMode(id); });
         modes->setObjectName("screenTranslateModes");
         modes->setAccessibleName(UiText::tr("Capture mode"));
