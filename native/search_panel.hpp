@@ -89,6 +89,10 @@ Request lensUpload(const QByteArray &png, qint64 epochMsecs, const QByteArray &b
 QString acceptLanguage(const QString &locale);
 // The profile's user agent without the "QtWebEngine/x.y.z" token, so it reads as Chrome.
 QString browserUserAgent(const QString &agent);
+// The same as Chrome on an Android phone. The panel is about as wide as a phone held sideways,
+// narrower than the desktop layouts of Bing and Yandex: with it engines send the layout they
+// make for phones, which fits the panel without scrolling sideways, as Circle to Search does.
+QString phoneUserAgent(const QString &agent);
 // The engine's own page where a copied image is pasted with Ctrl+V (the browser flow; see
 // paste_url in src/modes/visual_search.rs).
 QUrl pasteUrl(const QString &engine);

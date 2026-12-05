@@ -2,9 +2,9 @@
 //
 // One persistent profile for every panel page, created on the first search: cookies (a consent
 // choice), cache and history live under <data>/ranslator/web and <cache>/ranslator/web, apart
-// from any browser. Its user agent reads as plain Chrome and it asks for pages in the interface
-// language. Nothing here is created at startup, so no web engine process runs until the user
-// searches.
+// from any browser. Its user agent reads as Chrome on a phone, so engines send the layout that
+// fits the panel, and it asks for pages in the interface language. Nothing here is created at
+// startup, so no web engine process runs until the user searches.
 #include "i18n.hpp"
 #include "search_panel.hpp"
 
@@ -27,6 +27,7 @@
 #include <QWebEngineView>
 #include <QtWebEngineCore/qtwebenginecoreversion.h>
 #if QTWEBENGINECORE_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+#include <QWebEngineClientHints>
 #include <QWebEnginePermission>
 #endif
 #if QTWEBENGINECORE_VERSION >= QT_VERSION_CHECK(6, 9, 0)
@@ -82,7 +83,13 @@ QWebEngineProfile *profile() {
         QWebEngineProfile::PersistentPermissionsPolicy::AskEveryTime);
 #endif
 #endif
-    created->setHttpUserAgent(browserUserAgent(created->httpUserAgent()));
+    created->setHttpUserAgent(phoneUserAgent(created->httpUserAgent()));
+#if QTWEBENGINECORE_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    // Client hints say the same, or engines that read them (Google) send the desktop layout.
+    created->clientHints()->setIsMobile(true);
+    created->clientHints()->setPlatform(QStringLiteral("Android"));
+    created->clientHints()->setPlatformVersion(QStringLiteral("10.0.0"));
+#endif
     created->setHttpAcceptLanguage(acceptLanguage(I18n::interfaceLanguage()));
     created->setSpellCheckEnabled(false);
     auto *store = created->cookieStore();
@@ -136,6 +143,10 @@ class WebView final : public View {
         settings->setAttribute(QWebEngineSettings::LocalContentCanAccessRemoteUrls, false);
         settings->setAttribute(QWebEngineSettings::LocalContentCanAccessFileUrls, false);
         settings->setAttribute(QWebEngineSettings::NavigateOnDropEnabled, false);
+#if QTWEBENGINECORE_VERSION >= QT_VERSION_CHECK(6, 9, 0)
+        // Phones have touch events; the page sees the same as it would on one.
+        settings->setAttribute(QWebEngineSettings::TouchEventsApiEnabled, true);
+#endif
         view->setPage(page);
         QObject::connect(page, &QWebEnginePage::urlChanged, view, [this](const QUrl &url) {
             if (urlChanged)

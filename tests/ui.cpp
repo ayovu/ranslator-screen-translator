@@ -4726,6 +4726,12 @@ class UiTests : public QObject {
                  Route::Browser);
         QCOMPARE(route("yandex", "https://yandex.ru/images/search?cbir_id=1").route, Route::Stay);
         QCOMPARE(route("yandex", "https://yandex.ru/clck/jsredir?from=x").route, Route::Browser);
+        // The phone layouts the panel gets keep their pages and click trackers apart too.
+        QCOMPARE(route("yandex", "https://yandex.com/images/touch/search?cbir_id=1").route,
+                 Route::Stay);
+        QCOMPARE(route("yandex", "https://m.yandex.ru/clck/jsredir?from=x").route, Route::Browser);
+        QCOMPARE(route("bing", "https://m.bing.com/search?q=flag").route, Route::Stay);
+        QCOMPARE(route("bing", "https://en.m.wikipedia.org/wiki/Flag").route, Route::Browser);
         QCOMPARE(route("yandex", "https://vk.com/photo").route, Route::Browser);
         for (const QString url :
              {"data:text/html,<p>x", "file:///etc/passwd", "javascript:alert(1)",
@@ -4795,6 +4801,17 @@ class UiTests : public QObject {
                      "QtWebEngine/6.14.0 Chrome/134.0.6998.208 Safari/537.36"),
                  "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
                  "Chrome/134.0.6998.208 Safari/537.36");
+        // The panel reads as Chrome on a phone, so engines send pages that fit its width.
+        QCOMPARE(SearchPanel::phoneUserAgent(
+                     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                     "QtWebEngine/6.14.0 Chrome/134.0.6998.208 Safari/537.36"),
+                 "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) "
+                 "Chrome/134.0.6998.208 Mobile Safari/537.36");
+        QCOMPARE(SearchPanel::phoneUserAgent(
+                     "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) "
+                     "Chrome/134.0.0.0 Mobile Safari/537.36"),
+                 "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) "
+                 "Chrome/134.0.0.0 Mobile Safari/537.36");
         // A side panel on wide screens, away from the selection; a bottom sheet on narrow or
         // portrait ones.
         using SearchPanel::placement;

@@ -135,9 +135,12 @@ only a 45 s guard (longer than Rust's own 30 s) ended.
 
 The profile is persistent and Ranslator's own: cookies (a consent choice), cache and
 history live in `$XDG_DATA_HOME/ranslator/web` and `$XDG_CACHE_HOME/ranslator/web`,
-apart from any browser. Its user agent is Qt WebEngine's own without the
-`QtWebEngine/…` token, so it reads as Chrome; its Accept-Language follows the interface
-language, and pages get no camera, location, notifications, plugins, PDF viewer or full
+apart from any browser. Its user agent is Chrome on an Android phone (Qt WebEngine's
+Chrome version, `SearchPanel::phoneUserAgent()`), with matching client hints and the touch
+events API. The panel is about as wide as a phone held sideways, and the desktop layouts of
+Bing (at least 1164 CSS px) and Yandex scroll sideways in it; their phone layouts fit, as in
+Circle to Search. A zoom factor would have to shrink Bing's text to about half. Its
+Accept-Language follows the interface language, and pages get no camera, location, notifications, plugins, PDF viewer or full
 screen. Settings → Modes → **Clear search data** deletes cookies, cache and visited links
 (or the two folders when no panel has been used since Ranslator started).
 

@@ -244,6 +244,19 @@ QString browserUserAgent(const QString &agent) {
     return QString(agent).remove(token).simplified();
 }
 
+QString phoneUserAgent(const QString &agent) {
+    QString result = browserUserAgent(agent);
+    // Chrome on Android names no device ("K") since its user agent reduction.
+    static const QRegularExpression platform(QStringLiteral("\\([^)]*\\)"));
+    const auto match = platform.match(result);
+    if (match.hasMatch())
+        result.replace(match.capturedStart(), match.capturedLength(),
+                       QStringLiteral("(Linux; Android 10; K)"));
+    static const QRegularExpression safari(QStringLiteral("(?<!Mobile )Safari/"));
+    result.replace(safari, QStringLiteral("Mobile Safari/"));
+    return result;
+}
+
 QUrl pasteUrl(const QString &engine) {
     if (engine == "bing")
         return QUrl("https://www.bing.com/images");
