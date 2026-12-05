@@ -7,13 +7,17 @@
 //!   for the [`PASTE_ENGINES`], which cannot take an upload from the app: the native side then
 //!   copies the image and opens the engine's own upload page, where the user pastes it with
 //!   Ctrl+V, so the browser uploads it itself. Failures reply
-//!   `visual_search_error` {id, text, fallback_url, engine}; `fallback_url` is that engine's own
-//!   upload page, where the copied image can be pasted.
+//!   `visual_search_error` {id, text, fallback_url, engine, kind}; `fallback_url` is that
+//!   engine's own upload page, where the copied image can be pasted, and `kind` is `network` when
+//!   the engine could not be reached in time and `unavailable` when it answered without results.
 //! * `visual_search_ocr` {id, path, purpose}: read the text in the image and reply
 //!   `visual_search_text` {id, text, url, purpose}, where `url` searches the text with the
 //!   configured text engine. Failures reply `visual_search_error` {id, text}.
 //!
-//! `visual_search_cancel` drops the request in flight. The PNG holds part of the screen, so the
+//! Requests are independent: the Search area results panel may upload for several results at
+//! once. `visual_search_cancel` {id} drops the request with that id (without an id, every request
+//! in flight), and a new request with the id of one still running replaces it. The PNG holds part
+//! of the screen, so the
 //! worker deletes it as soon as it has read it, whether the request succeeds, fails or is
 //! cancelled; the native side keeps its own copy of the selection. Nothing leaves the computer
 //! before the user has selected an area and chosen to search it; see
@@ -47,13 +51,15 @@ pub const ACTIONS: [&str; 3] = ["ask", "search", "translate"];
 /// Screenshots above this size are not uploaded; the overlay scales selections far below it.
 const IMAGE_LIMIT: u64 = 16 * 1024 * 1024;
 const RESPONSE_LIMIT: u64 = 2 * 1024 * 1024;
-const UPLOAD_TIMEOUT: Duration = Duration::from_secs(30);
+/// The results panel shows an error after about 20 s at every stage, so the upload gives up then.
+const UPLOAD_TIMEOUT: Duration = Duration::from_secs(20);
 /// Search engines answer automated clients differently (or not at all); the upload pages are
 /// written for browsers.
 const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) \
                           Chrome/131.0.0.0 Safari/537.36";
-/// The results window's default size (logical pixels) and the smallest and largest size it
-/// remembers.
+/// The former results window's default size (logical pixels) and the smallest and largest size
+/// it remembered. Results now show inside the Search area overlay; the setting is kept so saved
+/// configurations stay valid.
 pub const RESULTS_SIZE: [u32; 2] = [560, 820];
 const RESULTS_SIZE_RANGE: std::ops::RangeInclusive<u64> = 320..=8192;
 
@@ -69,10 +75,11 @@ pub struct Options {
     pub custom_text_url: String,
     /// What happens after an area is selected: one of [`ACTIONS`].
     pub action_after_select: String,
-    /// Search image shows the results in a Ranslator window (builds with Qt WebEngine only;
-    /// others ignore it and open the browser).
+    /// Search image shows the results in a panel inside the Search area overlay (builds with
+    /// Qt WebEngine only; others ignore it and open the browser).
     pub results_in_app: bool,
-    /// The results window's size, remembered when it closes (`ui_state`).
+    /// The former results window's size. Unused since results show in the overlay; kept so
+    /// saved configurations load unchanged.
     pub results_size: [u32; 2],
 }
 impl Default for Options {
@@ -314,6 +321,13 @@ fn trusted(engine: &str, origin: &str, url: &str) -> bool {
     url.starts_with("https://") && (host == domain || host.ends_with(&format!(".{domain}")))
 }
 
+/// Whether `url` is a results page of `engine` that another browser or a later session can
+/// open: Bing and Yandex results from the app's own upload, on the engine's own site. Google Lens
+/// and TinEye results belong to the client that uploaded the image.
+pub fn reopenable(engine: &str, url: &str) -> bool {
+    matches!(engine, "bing" | "yandex") && trusted(engine, origin(engine), url)
+}
+
 fn changed(engine: &str) -> anyhow::Error {
     anyhow!(
         "{} did not return a results page; its upload service may have changed.",
@@ -391,14 +405,51 @@ pub fn results_url(
     Ok(url)
 }
 
+/// Why an upload failed. `network` is true when the engine could not be reached or did not
+/// answer in time; otherwise it answered without a results page (the engine is unavailable).
+#[derive(Debug)]
+pub struct UploadError {
+    pub network: bool,
+    pub error: anyhow::Error,
+}
+impl std::fmt::Display for UploadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.error.fmt(f)
+    }
+}
+impl From<anyhow::Error> for UploadError {
+    fn from(error: anyhow::Error) -> Self {
+        Self {
+            network: false,
+            error,
+        }
+    }
+}
+impl UploadError {
+    /// `network` or `unavailable`: the `kind` of a `visual_search_error`.
+    pub fn kind(&self) -> &'static str {
+        if self.network {
+            "network"
+        } else {
+            "unavailable"
+        }
+    }
+}
+
 /// Uploads `image` and returns the results page. `origin` replaces the engine's real origin
 /// in tests.
-pub fn upload_at(engine: &str, origin: &str, image: &[u8], timeout: Duration) -> Result<String> {
+pub fn upload_at(
+    engine: &str,
+    origin: &str,
+    image: &[u8],
+    timeout: Duration,
+) -> Result<String, UploadError> {
     if PASTE_ENGINES.contains(&engine) {
-        bail!(
+        return Err(anyhow!(
             "{} does not accept uploads from apps; paste the image on its page.",
             engine_name(engine)
-        );
+        )
+        .into());
     }
     let (url, content_type, body) = upload_request(engine, origin, image);
     let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -414,15 +465,18 @@ pub fn upload_at(engine: &str, origin: &str, image: &[u8], timeout: Duration) ->
         .header("Origin", origin)
         .header("Referer", &format!("{origin}/"))
         .send(&body[..])
-        .map_err(|error| match error {
-            ureq::Error::Timeout(_) => anyhow!(
-                "{} did not answer in time. Check the network and retry.",
-                engine_name(engine)
-            ),
-            _ => anyhow!(
-                "Could not reach {}. Check the network connection and retry.",
-                engine_name(engine)
-            ),
+        .map_err(|error| UploadError {
+            network: true,
+            error: match error {
+                ureq::Error::Timeout(_) => anyhow!(
+                    "{} did not answer in time. Check the network and retry.",
+                    engine_name(engine)
+                ),
+                _ => anyhow!(
+                    "Could not reach {}. Check the network connection and retry.",
+                    engine_name(engine)
+                ),
+            },
         })?;
     let status = response.status().as_u16();
     let location = response
@@ -440,10 +494,16 @@ pub fn upload_at(engine: &str, origin: &str, image: &[u8], timeout: Duration) ->
     } else {
         String::new()
     };
-    results_url(engine, origin, status, location.as_deref(), &text)
+    Ok(results_url(
+        engine,
+        origin,
+        status,
+        location.as_deref(),
+        &text,
+    )?)
 }
 
-pub fn upload(engine: &str, image: &[u8]) -> Result<String> {
+pub fn upload(engine: &str, image: &[u8]) -> Result<String, UploadError> {
     upload_at(engine, origin(engine), image, UPLOAD_TIMEOUT)
 }
 
@@ -499,35 +559,44 @@ pub fn join_words(words: &[ocr::Word]) -> String {
     text
 }
 
-/// The request in flight. A new request or `visual_search_cancel` cancels it; late results of
-/// a cancelled request are dropped.
-static CURRENT: Mutex<Option<(u64, Cancellation)>> = Mutex::new(None);
+/// Requests in flight: the native id, a ticket and the request's cancellation. Requests with
+/// different ids run side by side (one per result in the results panel); a new request with
+/// the id of one in flight, or `visual_search_cancel` with that id, cancels it, and its late
+/// result is dropped.
+type Running = Vec<(Value, u64, Cancellation)>;
+static RUNNING: Mutex<Running> = Mutex::new(Vec::new());
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
-fn begin() -> (u64, Cancellation) {
+fn running() -> std::sync::MutexGuard<'static, Running> {
+    RUNNING.lock().unwrap_or_else(|error| error.into_inner())
+}
+fn begin(id: &Value) -> (u64, Cancellation) {
     let ticket = NEXT.fetch_add(1, Ordering::Relaxed);
     let cancel: Cancellation = Arc::new(AtomicBool::new(false));
-    let mut current = CURRENT.lock().unwrap_or_else(|error| error.into_inner());
-    if let Some((_, previous)) = current.replace((ticket, cancel.clone())) {
-        previous.store(true, Ordering::Relaxed);
-    }
+    let mut running = running();
+    running.retain(|(other, _, previous)| {
+        let same = other == id;
+        if same {
+            previous.store(true, Ordering::Relaxed);
+        }
+        !same
+    });
+    running.push((id.clone(), ticket, cancel.clone()));
     (ticket, cancel)
 }
 fn finish(ticket: u64, cancel: &Cancellation) -> bool {
-    let mut current = CURRENT.lock().unwrap_or_else(|error| error.into_inner());
-    if current.as_ref().is_some_and(|(id, _)| *id == ticket) {
-        *current = None;
-    }
+    running().retain(|(_, other, _)| *other != ticket);
     !cancel.load(Ordering::Relaxed)
 }
-fn cancel_current() {
-    if let Some((_, cancel)) = CURRENT
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .take()
-    {
-        cancel.store(true, Ordering::Relaxed);
-    }
+/// Cancels the request with `id`, or every request when `id` is null.
+fn cancel(id: &Value) {
+    running().retain(|(other, _, cancel)| {
+        let matches = id.is_null() || other == id;
+        if matches {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        !matches
+    });
 }
 
 /// Handles native messages whose type starts with `visual_search_`.
@@ -535,7 +604,7 @@ pub fn handle(context: &Context, message: &Value) {
     let id = message["id"].clone();
     let emit = context.emit.clone();
     match message["type"].as_str().unwrap_or("") {
-        "visual_search_cancel" => cancel_current(),
+        "visual_search_cancel" => cancel(&id),
         "visual_search_upload" => {
             let options = &context.config.modes.visual_search;
             let engine = message["engine"]
@@ -544,7 +613,7 @@ pub fn handle(context: &Context, message: &Value) {
                 .unwrap_or(&options.engine)
                 .to_owned();
             let crop = Crop::new(message["path"].as_str().unwrap_or(""));
-            let (ticket, cancel) = begin();
+            let (ticket, cancel) = begin(&id);
             std::thread::spawn(move || {
                 if PASTE_ENGINES.contains(&engine.as_str()) {
                     // Nothing is uploaded; the native side copies its own image.
@@ -557,7 +626,9 @@ pub fn handle(context: &Context, message: &Value) {
                 }
                 let image = read_image(crop.path());
                 drop(crop);
-                let result = image.and_then(|image| upload(&engine, &image));
+                let result = image
+                    .map_err(UploadError::from)
+                    .and_then(|image| upload(&engine, &image));
                 if !finish(ticket, &cancel) {
                     return;
                 }
@@ -565,7 +636,8 @@ pub fn handle(context: &Context, message: &Value) {
                     Ok(url) => json!({"type":"visual_search_url", "id":id, "engine":engine,
                         "url":url, "paste":false}),
                     Err(error) => json!({"type":"visual_search_error", "id":id, "engine":engine,
-                        "text":error.to_string(), "fallback_url":paste_url(&engine)}),
+                        "text":error.to_string(), "kind":error.kind(),
+                        "fallback_url":paste_url(&engine)}),
                 });
             });
         }
@@ -573,7 +645,7 @@ pub fn handle(context: &Context, message: &Value) {
             let config: Config = context.config.clone();
             let crop = Crop::new(message["path"].as_str().unwrap_or(""));
             let purpose = message["purpose"].as_str().unwrap_or("search").to_owned();
-            let (ticket, cancel) = begin();
+            let (ticket, cancel) = begin(&id);
             std::thread::spawn(move || {
                 let words = ocr::recognize(&config, crop.path(), &cancel);
                 drop(crop);
@@ -790,13 +862,44 @@ mod tests {
     }
 
     #[test]
-    fn a_new_request_cancels_the_previous_one() {
-        let (first, first_cancel) = begin();
-        let (second, second_cancel) = begin();
+    fn requests_with_other_ids_run_side_by_side() {
+        // Ids of this test only: other tests run requests concurrently.
+        let (a, b) = (json!("cancel-test-a"), json!("cancel-test-b"));
+        let (first, first_cancel) = begin(&a);
+        let (second, second_cancel) = begin(&b);
+        assert!(!first_cancel.load(Ordering::Relaxed));
+        // The same id again replaces the request in flight.
+        let (third, third_cancel) = begin(&a);
         assert!(first_cancel.load(Ordering::Relaxed));
         assert!(!finish(first, &first_cancel));
-        cancel_current();
+        cancel(&b);
         assert!(!finish(second, &second_cancel));
+        assert!(!third_cancel.load(Ordering::Relaxed));
+        assert!(finish(third, &third_cancel));
+        let (fourth, fourth_cancel) = begin(&json!(7_000_001));
+        cancel(&json!("cancel-test-other"));
+        assert!(finish(fourth, &fourth_cancel));
+    }
+
+    #[test]
+    fn only_bing_and_yandex_results_can_be_reopened() {
+        assert!(reopenable(
+            "bing",
+            "https://www.bing.com/images/search?view=detailV2&insightsToken=bcid_X"
+        ));
+        assert!(reopenable(
+            "yandex",
+            "https://yandex.com/images/search?rpt=imageview&cbir_id=1"
+        ));
+        for (engine, url) in [
+            ("google", "https://www.google.com/search?vsrid=X"),
+            ("tineye", "https://tineye.com/search/abc"),
+            ("bing", "https://evil.example/images/search"),
+            ("bing", "javascript:alert(1)"),
+            ("yandex", "https://yandex.com.evil.example/images/"),
+        ] {
+            assert!(!reopenable(engine, url), "{engine} {url}");
+        }
     }
 
     #[test]

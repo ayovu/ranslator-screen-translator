@@ -122,9 +122,11 @@ fn server_failures_and_redirects_elsewhere_are_reported_without_opening_them() {
         ),
     ] {
         let (origin, worker) = server(status, headers, "");
-        let error = visual_search::upload_at("bing", &origin, PNG, Duration::from_secs(5))
-            .unwrap_err()
-            .to_string();
+        let failure =
+            visual_search::upload_at("bing", &origin, PNG, Duration::from_secs(5)).unwrap_err();
+        // The engine answered: it is unavailable, not unreachable.
+        assert_eq!(failure.kind(), "unavailable", "{status}");
+        let error = failure.to_string();
         assert!(error.contains(expected), "{status}: {error}");
         assert!(
             !error.contains(&origin),
@@ -143,9 +145,10 @@ fn unresponsive_engine_times_out_with_an_actionable_message() {
         std::thread::sleep(Duration::from_millis(1500));
         drop(stream);
     });
-    let error = visual_search::upload_at("bing", &origin, PNG, Duration::from_millis(400))
-        .unwrap_err()
-        .to_string();
+    let failure =
+        visual_search::upload_at("bing", &origin, PNG, Duration::from_millis(400)).unwrap_err();
+    assert_eq!(failure.kind(), "network");
+    let error = failure.to_string();
     assert!(error.contains("did not answer in time"), "{error}");
     hold.join().unwrap();
 }
