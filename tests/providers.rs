@@ -533,6 +533,50 @@ fn text_without_letters_passes_through_without_a_request() {
     assert!(log.lock().unwrap().is_empty());
 }
 
+/// Reliability audit, section B: preferred ru, fallback en, OCR eng+rus+ukr. whatlang alone
+/// routed these as tur|ru ("Save" → "Саве"), nld|ru, bg|ru (Russian "translated" into
+/// Russian) and bel|ru, and failed on "12345".
+#[test]
+fn audit_strings_route_to_sensible_mymemory_pairs() {
+    let cases = [
+        ("Save", "en|ru"),
+        ("Hello world", "en|ru"),
+        ("OK", "en|ru"),
+        ("Настройки", "ru|en"),
+        ("Налаштування", "uk|ru"),
+    ];
+    let reply =
+        json!({"responseStatus":200,"responseData":{"translatedText":"Translated"}}).to_string();
+    let (base, log) = serve(cases.iter().map(|_| (200, reply.clone())).collect());
+    let mut config = with_services(&[("mymemory", &base)], "mymemory");
+    config.ocr_languages = "eng+rus+ukr".into();
+    for (text, pair) in cases {
+        let result = provider::translate(&config, text, None, None, &never()).unwrap();
+        let (source, target) = pair.split_once('|').unwrap();
+        assert_eq!(
+            (result.source.as_str(), result.target.as_str()),
+            (source, target),
+            "{text}"
+        );
+        assert_eq!(result.text, "Translated");
+        let requests = log.lock().unwrap();
+        let sent = requests.last().unwrap();
+        assert_eq!(query_value(&sent.line, "q").as_deref(), Some(text));
+        assert_eq!(query_value(&sent.line, "langpair").as_deref(), Some(pair));
+    }
+    // Digits alone pass through unchanged, without a request or an error.
+    let digits = provider::translate(&config, "12345", None, None, &never()).unwrap();
+    assert_eq!(
+        (
+            digits.text.as_str(),
+            digits.source.as_str(),
+            digits.target.as_str()
+        ),
+        ("12345", "auto", "ru")
+    );
+    assert_eq!(log.lock().unwrap().len(), cases.len());
+}
+
 #[test]
 fn deepl_sends_key_header_formality_and_parses_detection() {
     let (base, log) = serve(vec![(
