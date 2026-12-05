@@ -950,7 +950,9 @@ class UiTests : public QObject {
             QVERIFY(message["type"] != "install_packs");
         settings->close();
     }
-    void snapshot_outlines_are_visible_away_from_the_pointer() {
+    // Recognized words stay marked away from the pointer, quietly, so a page does not turn into
+    // a grid of boxes; the pointer brings full outlines to the words near it.
+    void snapshot_words_are_quiet_away_from_the_pointer_and_outlined_near_it() {
         QImage image(800, 600, QImage::Format_RGB32);
         image.fill(Qt::white);
         auto *view = new SnapshotView(image, false, {});
@@ -963,18 +965,23 @@ class UiTests : public QObject {
                                     {"height", 30},
                                     {"line", "1"},
                                     {"text", "Selectable"}}});
-        const auto after = view->grab().toImage();
         const double scale = qMin(view->width() / 800.0, view->height() / 600.0);
         const QPoint origin((view->width() - 800 * scale) / 2, (view->height() - 600 * scale) / 2);
-        const auto dpr = after.devicePixelRatio();
-        const QRect region((origin + QPoint(245 * scale, 395 * scale)) * dpr,
-                           QSize(110 * scale * dpr, 40 * scale * dpr));
-        int changed = 0;
-        for (int y = region.top(); y <= region.bottom(); ++y)
-            for (int x = region.left(); x <= region.right(); ++x)
-                changed += before.pixel(x, y) != after.pixel(x, y);
-        QVERIFY2(changed > 100,
-                 "Recognized text needs a visible outline even without pointer hover");
+        const auto changedPixels = [&](const QImage &after) {
+            const auto dpr = after.devicePixelRatio();
+            const QRect region((origin + QPoint(245 * scale, 395 * scale)) * dpr,
+                               QSize(110 * scale * dpr, 40 * scale * dpr));
+            int changed = 0;
+            for (int y = region.top(); y <= region.bottom(); ++y)
+                for (int x = region.left(); x <= region.right(); ++x)
+                    changed += before.pixel(x, y) != after.pixel(x, y);
+            return changed;
+        };
+        const int away = changedPixels(view->grab().toImage());
+        QVERIFY2(away > 60, "Recognized text stays marked even without pointer hover");
+        QTest::mouseMove(view, origin + QPoint(300 * scale, 415 * scale));
+        const int near = changedPixels(view->grab().toImage());
+        QVERIFY2(near > away * 2, "The word under the pointer is outlined in full");
         view->close();
     }
     void snapshot_keep_open_applies_to_another_output_before_ocr_finishes() {
@@ -3508,21 +3515,19 @@ class UiTests : public QObject {
         next->close();
         // Keep open and a session target turn selections into cards with that target.
         named(view, "Keep open")->click();
-        auto *target = view->findChild<QComboBox *>("snapshotSessionTarget");
+        // The target is the shared searchable picker in the bar itself, naming the language;
+        // Escape closes its list before it would leave the snapshot.
+        auto *target =
+            qobject_cast<LanguagePicker *>(view->findChild<QComboBox *>("snapshotSessionTarget"));
+        QVERIFY(target && bar->isAncestorOf(target) && target->isVisible());
         target->setCurrentIndex(target->findData("de"));
         QMetaObject::invokeMethod(target, "activated", Q_ARG(int, target->currentIndex()));
-        // The target chip names the language and opens the shared picker in a small panel;
-        // Escape closes the list, then the panel, before it would leave the snapshot.
-        auto *chip = view->findChild<QPushButton *>("snapshotTargetChip");
-        QCOMPARE(chip->text(), "→ DE");
-        chip->click();
-        auto *targetMenu = view->findChild<QWidget *>("snapshotTargetMenu");
-        QVERIFY(targetMenu->isVisible() && targetMenu->isAncestorOf(target));
+        QCOMPARE(target->currentText(), "German");
+        QVERIFY(target->toolTip().contains("German"));
+        target->showPopup();
         QTRY_VERIFY(LanguagePicker::active() == target);
         QTest::keyClick(view, Qt::Key_Escape);
-        QVERIFY(!LanguagePicker::active() && targetMenu->isVisible());
-        QTest::keyClick(view, Qt::Key_Escape);
-        QVERIFY(!targetMenu->isVisible() && view->isVisible());
+        QVERIFY(!LanguagePicker::active() && view->isVisible());
         QTest::mousePress(view, Qt::LeftButton, Qt::NoModifier,
                           origin + QPoint(130 * scale, 385 * scale));
         QTest::mouseMove(view, origin + QPoint(340 * scale, 430 * scale));
@@ -3619,6 +3624,18 @@ class UiTests : public QObject {
                 auto *bar = view->findChild<QWidget *>("snapshotBar");
                 QVERIFY(bar && bar->isVisible());
                 QVERIFY(view->rect().contains(bar->geometry()));
+                // Where the page leaves room, the bar covers none of its recognized words: at
+                // 1280 the navigation reaches the top centre, so the bar waits at the bottom.
+                if (width >= 1280)
+                    for (const auto &value : words) {
+                        const auto word = value.toObject();
+                        QVERIFY2(!bar->geometry().intersects(
+                                     QRect(word["x"].toInt(), word["y"].toInt(),
+                                           word["width"].toInt(), word["height"].toInt())),
+                                 qPrintable(word["text"].toString()));
+                    }
+                if (width == 1280)
+                    QVERIFY(bar->y() > view->height() / 2);
                 QVERIFY2(bar->height() <= 48, "The toolbar is a single short row");
                 QVERIFY2(bar->width() <= 600, "The toolbar leaves the screen to the screenshot");
                 for (auto *button : bar->findChildren<QPushButton *>())
@@ -3639,19 +3656,314 @@ class UiTests : public QObject {
                     view->grab().save(name + "-more.png");
                 QTest::keyClick(view, Qt::Key_Escape);
                 QVERIFY(!menu->isVisible() && view->isVisible());
-                // Keep open on, a selection, and the target picker open from its chip.
+                // Keep open on, a selection, and the target picker's list open from the bar.
                 named(view, "Keep open")->click();
                 QTest::keyClick(view, Qt::Key_A, Qt::ControlModifier);
-                view->findChild<QPushButton *>("snapshotTargetChip")->click();
+                auto *target = qobject_cast<LanguagePicker *>(
+                    view->findChild<QComboBox *>("snapshotSessionTarget"));
+                QVERIFY(target && bar->isAncestorOf(target));
+                target->showPopup();
                 QCoreApplication::processEvents();
-                auto *targetMenu = view->findChild<QWidget *>("snapshotTargetMenu");
-                QVERIFY(targetMenu->isVisible() && view->rect().contains(targetMenu->geometry()));
+                QTRY_VERIFY(LanguagePicker::active() == target);
+                auto *list = target->listView();
+                QVERIFY(view->rect().contains(QRect(list->mapTo(view, QPoint()), list->size())));
                 QCOMPARE(bar->height(), bar->sizeHint().height());
                 if (!directory.isEmpty())
                     view->grab().save(name + "-target.png");
+                QTest::keyClick(view, Qt::Key_Escape);
+                QVERIFY(!LanguagePicker::active() && view->isVisible());
                 view->close();
                 QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
             }
+        }
+    }
+
+    // The instructions capsule must not keep covering the screenshot: it fades on its own, at
+    // once on the first selection, and stays available as the toolbar's tooltip.
+    void snapshot_hint_fades_after_the_first_selection_and_stays_as_a_tooltip() {
+        Modes::setHost({});
+        toolbarFraction = {.5, -1};
+        QImage image(800, 600, QImage::Format_RGB32);
+        image.fill(Qt::white);
+        const QJsonArray words{QJsonObject{{"x", 100},
+                                           {"y", 300},
+                                           {"width", 120},
+                                           {"height", 30},
+                                           {"line", "1"},
+                                           {"text", "Hint"}}};
+        auto *view = new SnapshotView(image, false, {});
+        QTest::qWait(20);
+        view->setWords(words);
+        auto *status = view->findChild<QLabel *>("snapshotStatus");
+        auto *grip = view->findChild<QLabel *>("snapshotBarGrip");
+        auto *bar = view->findChild<QWidget *>("snapshotBar");
+        QVERIFY(status->isVisible() && status->text().contains("Keep open"));
+        QVERIFY(grip->toolTip().contains(status->text()) && grip->toolTip().contains("reset"));
+        QCOMPARE(bar->toolTip(), status->text());
+        QTest::mousePress(view, Qt::LeftButton, Qt::NoModifier, QPoint(5, view->height() - 5));
+        QVERIFY(!status->isVisible());
+        QTest::mouseRelease(view, Qt::LeftButton, Qt::NoModifier, QPoint(5, view->height() - 5));
+        // New instructions (cards mode) update the tooltip without showing the capsule again.
+        named(view, "Keep open")->click();
+        QVERIFY(!status->isVisible());
+        QVERIFY(grip->toolTip().contains("Drag cards") && bar->toolTip().contains("Drag cards"));
+        view->close();
+        // Without a selection the capsule fades after a few seconds.
+        auto *idle = new SnapshotView(image, false, {});
+        QTest::qWait(20);
+        idle->setWords(words);
+        auto *hint = idle->findChild<QLabel *>("snapshotStatus");
+        QVERIFY(hint->isVisible());
+        QTRY_VERIFY_WITH_TIMEOUT(!hint->isVisible(), 4500);
+        idle->close();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    }
+    // The toolbar starts at the top centre unless it would cover recognized text there; then it
+    // waits at the bottom centre. A place the user dragged it to wins for the session.
+    void snapshot_toolbar_avoids_covering_recognized_text() {
+        Modes::setHost({});
+        const auto restore = qScopeGuard([] { toolbarFraction = {.5, -1}; });
+        toolbarFraction = {.5, -1};
+        // As large as the output, so word boxes map one to one onto the overlay.
+        const QSize size = QGuiApplication::primaryScreen()->geometry().size();
+        QImage image(size, QImage::Format_RGB32);
+        image.fill(Qt::white);
+        const QJsonArray heading{QJsonObject{{"x", size.width() / 10},
+                                             {"y", 10},
+                                             {"width", size.width() * 8 / 10},
+                                             {"height", 100},
+                                             {"line", "1"},
+                                             {"text", "Heading"}}};
+        const QJsonArray middle{QJsonObject{{"x", 100},
+                                            {"y", size.height() / 2 - 20},
+                                            {"width", 300},
+                                            {"height", 40},
+                                            {"line", "1"},
+                                            {"text", "Middle"}}};
+        auto *view = new SnapshotView(image, false, {});
+        QTest::qWait(20);
+        auto *bar = view->findChild<QWidget *>("snapshotBar");
+        QVERIFY(bar->y() < view->height() / 2);
+        view->setWords(heading);
+        QVERIFY2(bar->y() > view->height() / 2, "Text under the top position moves the bar down");
+        QVERIFY(qAbs(bar->geometry().center().x() - view->width() / 2) <= 1);
+        QVERIFY(view->rect().contains(bar->geometry()));
+        // Double-clicking the grip returns to the default place, which still avoids the text.
+        auto *grip = view->findChild<QLabel *>("snapshotBarGrip");
+        QTest::mousePress(grip, Qt::LeftButton, Qt::NoModifier, QPoint(5, 5));
+        QTest::mouseMove(grip, QPoint(5, -205));
+        QTest::mouseRelease(grip, Qt::LeftButton, Qt::NoModifier, QPoint(5, -205));
+        QVERIFY(toolbarFraction.y() >= 0);
+        QTest::mouseDClick(grip, Qt::LeftButton, Qt::NoModifier, QPoint(5, 5));
+        QVERIFY(toolbarFraction.y() < 0);
+        QVERIFY(bar->y() > view->height() / 2);
+        view->close();
+        // Text only in the middle leaves the top free.
+        auto *free = new SnapshotView(image, false, {});
+        QTest::qWait(20);
+        free->setWords(middle);
+        QVERIFY(free->findChild<QWidget *>("snapshotBar")->y() < free->height() / 2);
+        free->close();
+        // A place the user chose is kept, even over text.
+        toolbarFraction = {.5, 0};
+        auto *chosen = new SnapshotView(image, false, {});
+        QTest::qWait(20);
+        chosen->setWords(heading);
+        QVERIFY(chosen->findChild<QWidget *>("snapshotBar")->y() < chosen->height() / 2);
+        chosen->close();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    }
+    // The target always names a language: the automatic one is the preferred language, and a
+    // card states its route once, in the same terms as its language fields.
+    void snapshot_target_names_the_language_it_resolves_to() {
+        auto config = defaults();
+        config["preferred_language"] = "en";
+        config["fallback_language"] = "ru";
+        Modes::Host host;
+        host.config = [&] { return config; };
+        Modes::setHost(host);
+        const auto restore = qScopeGuard([] {
+            Modes::setHost({});
+            toolbarFraction = {.5, -1};
+        });
+        toolbarFraction = {.5, -1};
+        QImage image(800, 600, QImage::Format_RGB32);
+        image.fill(Qt::white);
+        auto *view = new SnapshotView(image, false, {});
+        QTest::qWait(20);
+        auto *target =
+            qobject_cast<LanguagePicker *>(view->findChild<QComboBox *>("snapshotSessionTarget"));
+        QVERIFY(target);
+        QCOMPARE(target->currentText(), "English (auto)");
+        QCOMPARE(languageValue(target), "auto");
+        QVERIFY(target->toolTip().contains("English (auto)"));
+        QCOMPARE(target->accessibleName(), "Target language for new selections");
+        view->setWords({QJsonObject{{"x", 100},
+                                    {"y", 300},
+                                    {"width", 120},
+                                    {"height", 30},
+                                    {"line", "1"},
+                                    {"text", "Hallo"}}});
+        QTest::keyClick(view, Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(view, Qt::Key_Return, Qt::ShiftModifier);
+        QTest::keyRelease(view, Qt::Key_Shift);
+        QTest::keyRelease(view, Qt::Key_Control);
+        QCOMPARE(sent["type"].toString(), "snapshot_request");
+        QCOMPARE(sent["target"].toString(), "auto");
+        auto *card = view->findChild<QWidget *>("snapshotCard1");
+        QVERIFY(card);
+        auto *cardSource = card->findChild<QComboBox *>("snapshotSourceLanguage");
+        auto *cardTarget = card->findChild<QComboBox *>("snapshotTargetLanguage");
+        QCOMPARE(cardTarget->currentText(), "English (auto)");
+        auto result = sent;
+        result["phase"] = "translation";
+        result["text"] = "Hello";
+        result["source"] = "de";
+        result["target"] = "en";
+        view->receiveRegion(result);
+        QCOMPARE(card->findChild<QLabel *>("eyebrow")->text(), "DE → EN");
+        QCOMPARE(cardSource->currentText(), "Auto · DE");
+        QCOMPARE(cardTarget->currentText(), "English (auto)");
+        // Text already in the preferred language goes to the fallback; the card says so.
+        result["source"] = "en";
+        result["target"] = "ru";
+        view->receiveRegion(result);
+        QCOMPARE(card->findChild<QLabel *>("eyebrow")->text(), "EN → RU");
+        QCOMPARE(cardTarget->currentText(), "Russian (auto)");
+        // A chosen session target is named in full.
+        target->setCurrentIndex(target->findData("de"));
+        QMetaObject::invokeMethod(target, "activated", Q_ARG(int, target->currentIndex()));
+        QCOMPARE(target->currentText(), "German");
+        QVERIFY(target->toolTip().contains("German"));
+        view->close();
+        // A target remembered from the translator is where quick selections go, so the bar
+        // names it; it does not turn selections into cards as a choice made here does.
+        config["last_target"] = "fr";
+        auto *remembered = new SnapshotView(image, false, {});
+        QTest::qWait(20);
+        QCOMPARE(remembered->findChild<QComboBox *>("snapshotSessionTarget")->currentText(),
+                 "French");
+        remembered->setWords({QJsonObject{{"x", 100},
+                                          {"y", 300},
+                                          {"width", 120},
+                                          {"height", 30},
+                                          {"line", "1"},
+                                          {"text", "Hallo"}}});
+        QTest::keyClick(remembered, Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(remembered, Qt::Key_Return);
+        QCOMPARE(sent["type"].toString(), "ocr_selected");
+        QVERIFY(!remembered->findChild<QWidget *>("snapshotCard1"));
+        remembered->close();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    }
+    // Cards are opaque, so a stacked card never shows the controls of the card beneath, and
+    // their minimum size stays compact.
+    void snapshot_cards_are_opaque_and_compact() {
+        struct Backdrop : QWidget {
+            void paintEvent(QPaintEvent *) override { QPainter(this).fillRect(rect(), Qt::red); }
+        };
+        for (const bool dark : {false, true}) {
+            auto config = defaults();
+            config["appearance"] = dark ? "dark" : "light";
+            config["reduce_transparency"] = false;
+            Design::configure(config);
+            Backdrop surface;
+            surface.resize(700, 500);
+            SnapshotCard card(&surface, 1, QColor("#477edb"));
+            card.move(40, 40);
+            surface.show();
+            card.show();
+            const auto image = surface.grab().toImage();
+            const auto dpr = image.devicePixelRatio();
+            for (const QPoint point :
+                 {QPoint(5, card.height() / 2), QPoint(card.width() / 2, card.height() / 2 + 16)}) {
+                const QColor color = image.pixelColor((card.pos() + point) * dpr);
+                QVERIFY2(
+                    qAbs(color.red() - color.green()) <= 6,
+                    qPrintable(QString("Backdrop shows through the card: %1").arg(color.name())));
+            }
+            QVERIFY(card.minimumWidth() <= 320 && card.minimumHeight() <= 190);
+        }
+        Design::configure(defaults());
+    }
+    // With RANSLATOR_TEST_RENDER_DIR set, renders a page with quiet word marks, the pointer
+    // near a paragraph, and two overlapping cards, in both themes.
+    void snapshot_cards_render_for_review() {
+        const auto directory = qEnvironmentVariable("RANSLATOR_TEST_RENDER_DIR");
+        if (directory.isEmpty())
+            QSKIP("Set RANSLATOR_TEST_RENDER_DIR to render snapshot cards for review");
+        auto config = defaults();
+        config["preferred_language"] = "ru";
+        config["fallback_language"] = "en";
+        Modes::Host host;
+        host.config = [&] { return config; };
+        Modes::setHost(host);
+        const auto restore = qScopeGuard([] {
+            Modes::setHost({});
+            Design::configure(defaults());
+            toolbarFraction = {.5, -1};
+        });
+        for (const bool dark : {false, true}) {
+            config["appearance"] = dark ? "dark" : "light";
+            config["reduce_transparency"] = false;
+            config["reduce_motion"] = true;
+            Design::configure(config);
+            const QSize size(1280, 800);
+            QJsonArray words;
+            const auto image = syntheticPage(size, dark, words);
+            toolbarFraction = {.5, -1};
+            auto *view = new SnapshotView(image, false, {});
+            view->setWindowState(Qt::WindowNoState);
+            view->setGeometry(QRect(QPoint(), size));
+            QTest::qWait(20);
+            view->setWords(words);
+            const QString theme = dark ? "dark" : "light";
+            const auto wordAt = [&](const QString &text) {
+                for (const auto &value : words)
+                    if (value.toObject()["text"].toString() == text)
+                        return QRect(value.toObject()["x"].toInt(), value.toObject()["y"].toInt(),
+                                     value.toObject()["width"].toInt(),
+                                     value.toObject()["height"].toInt());
+                return QRect();
+            };
+            // Delivered directly: a synthetic move to a new place, not a remembered test cursor.
+            const auto hoverAt = [view](QPoint point) {
+                QMouseEvent move(QEvent::MouseMove, point, view->mapToGlobal(point), Qt::NoButton,
+                                 Qt::NoButton, Qt::NoModifier);
+                QApplication::sendEvent(view, &move);
+            };
+            hoverAt(wordAt("reported").center());
+            view->grab().save(QString("%1/snapshot-words-%2.png").arg(directory, theme));
+            const QList<QPair<QString, QString>> spans{{"Observers", "reported"},
+                                                       {"Forecasters", "tonight"}};
+            QList<QJsonObject> requests;
+            for (const auto &span : spans) {
+                const QRect from = wordAt(span.first), to = wordAt(span.second);
+                QTest::mousePress(view, Qt::LeftButton, Qt::ShiftModifier,
+                                  from.topLeft() + QPoint(2, 2));
+                QTest::mouseMove(view, to.bottomRight() - QPoint(2, 2));
+                QTest::mouseRelease(view, Qt::LeftButton, Qt::ShiftModifier,
+                                    to.bottomRight() - QPoint(2, 2));
+                requests.append(sent);
+            }
+            const QStringList results{"Наблюдатели по всему региону сообщили",
+                                      "Синоптики ожидают новых сияний сегодня"};
+            for (int i = 0; i < requests.size(); ++i) {
+                auto value = requests[i];
+                value["phase"] = "translation";
+                value["text"] = results[i];
+                value["source"] = "en";
+                value["target"] = "ru";
+                view->receiveRegion(value);
+            }
+            auto *first = view->findChild<QWidget *>("snapshotCard1");
+            auto *second = view->findChild<QWidget *>("snapshotCard2");
+            QVERIFY(first && second);
+            second->move(first->pos() + QPoint(70, 60));
+            hoverAt(wordAt("midnight.").center());
+            view->grab().save(QString("%1/snapshot-cards-%2.png").arg(directory, theme));
+            view->close();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         }
     }
 
