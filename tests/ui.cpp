@@ -2291,6 +2291,44 @@ class UiTests : public QObject {
             QVERIFY(row->isHidden());
         }
     }
+    // Retry after editing translates the text now in the editor, and the pending as-you-type
+    // request does not repeat it; unchanged text is sent again once.
+    void retry_translates_the_current_text_once() {
+        Window window(defaults(), true);
+        window.launch({{"_window", true}});
+        if (QGuiApplication::platformName() == "offscreen")
+            QApplication::setActiveWindow(&window);
+        auto *source = window.findChild<QPlainTextEdit *>("sourceText");
+        auto *row = window.findChild<QWidget *>("translationSurface")
+                        ->findChild<QWidget *>("translationErrorRow");
+        QTRY_VERIFY(source->hasFocus());
+        QTest::keyClicks(source, "Hello");
+        QTRY_COMPARE_WITH_TIMEOUT(countTranslations(), 1, 2000);
+        window.receive(
+            {{"type", "error"}, {"text", "Offline."}, {"request_id", sent["request_id"]}});
+        QVERIFY(!row->isHidden());
+        // Edited, then retried before the typing pause ends.
+        messages.clear();
+        QTest::keyClicks(source, " world");
+        named(row, "Retry translation")->click();
+        QCOMPARE(countTranslations(), 1);
+        QCOMPARE(sent["text"].toString(), QString("Hello world"));
+        QTest::qWait(900);
+        QCOMPARE(countTranslations(), 1);
+        window.receive(
+            {{"type", "error"}, {"text", "Offline."}, {"request_id", sent["request_id"]}});
+        // Unchanged: the same request again, and no as-you-type repeat.
+        messages.clear();
+        const auto failed = sent;
+        QTest::keyClick(source, Qt::Key_Space);
+        QTest::keyClick(source, Qt::Key_Backspace);
+        named(row, "Retry translation")->click();
+        QCOMPARE(countTranslations(), 1);
+        QCOMPARE(sent["text"], failed["text"]);
+        QVERIFY(sent["request_id"] != failed["request_id"]);
+        QTest::qWait(900);
+        QCOMPARE(countTranslations(), 1);
+    }
     void language_catalog_matches_names_codes_and_aliases() {
         QVERIFY(Languages::catalog().size() > 100);
         for (const auto code : {"en", "es", "ru", "de", "zh", "zh-TW", "nb", "he", "uk", "fa"})

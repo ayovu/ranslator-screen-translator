@@ -2995,11 +2995,20 @@ class Window : public GlassWindow {
     }
     // Sends the failed request again: the same text and languages, under a new identity so a
     // late reply to the old one is still ignored. Selections and dictation keep their origin.
+    // Text or languages changed since the failure are translated as they are now instead.
     void retryTranslation() {
-        if (lastRequest.isEmpty()) {
+        const auto failedKey = lastRequest["source"].toString() + QChar(0x1f) +
+                               lastRequest["target"].toString() + QChar(0x1f) +
+                               lastRequest["text"].toString().trimmed();
+        if (lastRequest.isEmpty() || failedKey != requestKey()) {
             translate();
+            if (quickSession && quick && quick->isVisible())
+                quick->busy();
             return;
         }
+        // The pending as-you-type request would repeat this one.
+        if (typingTimer)
+            typingTimer->stop();
         const auto origin = lastRequest["request_id"].toString().section('-', 0, 0);
         translationRequest =
             (origin == "selection" || origin == "dictate" ? origin + "-retry-" : QString()) +
