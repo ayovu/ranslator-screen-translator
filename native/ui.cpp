@@ -2982,9 +2982,11 @@ class Window : public GlassWindow {
             privacy->setText(
                 id == "auto"
                     ? UiText::tr(
-                          "Uses a local Ollama model when available. Otherwise, or if it fails, "
-                          "selected text is sent online to Google Translate, then MyMemory. "
-                          "The widget shows which provider answered.")
+                          "Uses a local Ollama model when one is installed; your text then "
+                          "stays on this device, and its errors are shown instead of trying "
+                          "online services. Without a local model, selected text is sent online "
+                          "to Google Translate, then MyMemory. The widget shows which provider "
+                          "answered.")
                 : id == "ollama"
                     ? UiText::tr("Models run on your Ollama server. Use localhost to keep your "
                                  "words on this device.")

@@ -65,11 +65,13 @@ detected source language (Google code, e.g. `zh-CN`).
 - **bing / yandex**: not added. Their free web paths need scraped, frequently
   rotated tokens (`IG`/`IID`, `sid`); official APIs need keys plus regions.
   Microsoft Translator with a key can be added later as a separate provider.
-- **Automatic** is a chain: local Ollama (if a model is installed) → Google →
-  MyMemory. On any failure except cancellation the next engine is tried, and
-  the result reports which provider produced it (`Translation.provider`, shown
-  in the widget's provider label). Explicitly chosen providers never fall back;
-  their errors name alternatives.
+- **Automatic** uses local Ollama when a model is installed, and otherwise the
+  online chain Google → MyMemory. Text that Automatic mode sends to a local
+  model never moves online: an Ollama failure is reported with a hint to choose
+  Google or MyMemory explicitly. In the online chain, any failure except
+  cancellation tries the next engine, and the result reports which provider
+  produced it (`Translation.provider`, shown in the widget's provider label).
+  Explicitly chosen providers never fall back; their errors name alternatives.
 - **Retries**: one retry after 300 ms for HTTP 500/502/503 and connection
   reset/abort/EOF. Timeouts are not retried. Cancellation is checked before
   every request, between chunks, between retries and between chain steps.

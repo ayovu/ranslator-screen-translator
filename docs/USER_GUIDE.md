@@ -20,7 +20,7 @@ For source archives, contribution guidelines, and release preparation, see [CONT
 Developers and coding agents adapting the app to another platform should follow
 the [shared architecture and platform contribution guide](AGENT_GUIDE.md).
 
-Both bundles contain Tesseract, the English OCR model, Qt and required native libraries. They do not bundle an LLM: automatic mode discovers a running local Ollama instance and its first installed model. If none is available at startup, or a request to it fails, it sends the text to Google Translate online (no account), then to MyMemory. The widget displays the provider that produced each translation. Choose Ollama explicitly to ensure text stays local.
+Both bundles contain Tesseract, the English OCR model, Qt and required native libraries. They do not bundle an LLM: automatic mode discovers a running local Ollama instance and its first installed model. If none is available at startup, it sends the text to Google Translate online (no account), then to MyMemory, and the widget displays the provider that produced each translation. When a local model is available, a failed request to it is reported instead of sending the text online.
 
 ## Use
 
@@ -86,7 +86,7 @@ they do not copy environment variables or credentials.
 
 | Provider | Configuration |
 | --- | --- |
-| Automatic | Checks `127.0.0.1:11434` when the desktop app starts or settings change; uses your chosen installed Ollama model, otherwise the first available. Without Ollama, or when a request fails, it tries Google Translate, then MyMemory, and the widget names the provider that answered. Text then leaves your device. |
+| Automatic | Checks `127.0.0.1:11434` when the desktop app starts or settings change; uses your chosen installed Ollama model, otherwise the first available. With a local model, text stays on your device: if Ollama fails, the error is shown and nothing is sent online; choose Google Translate or MyMemory to use an online service. Without a local model it tries Google Translate, then MyMemory, and the widget names the provider that answered. Text then leaves your device. |
 | Ollama | Base URL defaults to `http://127.0.0.1:11434`; **Refresh** lists models from the configured runtime. Choose a model or type its name. Localhost keeps requests on your device. |
 | Google Translate | No account or key. Text is sent to `translate.googleapis.com` (the endpoint Crow Translate and Translate Shell use) in parts of up to 4500 characters; Google detects the source language. Heavy use can be rate-limited for a while (HTTP 429). |
 | DeepL | API key from your DeepL account, or the `RANSLATOR_API_KEY` variable. Keys ending in `:fx` use DeepL API Free (`api-free.deepl.com`), others DeepL API Pro (`api.deepl.com`); a Base URL overrides this for a proxy. Optional formality (more or less formal) applies where DeepL supports it. |
