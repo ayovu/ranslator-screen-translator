@@ -3555,6 +3555,15 @@ class UiTests : public QObject {
         clearAll->click();
         QVERIFY(confirm->isVisible());
         QVERIFY(messages.isEmpty());
+        // The deleting button is red (destructive), not the accent of a primary action.
+        auto *confirmClear = panel->findChild<QPushButton *>("historyConfirmClear");
+        QVERIFY(confirmClear && confirmClear->isVisible());
+        QCOMPARE(confirmClear->property("role").toString(), QString("destructive"));
+        QVERIFY(!panel->findChild<QPushButton *>("primary"));
+        // The starred filter is a labelled toggle chip.
+        auto *starred = panel->findChild<QPushButton *>("historyStarredOnly");
+        QVERIFY(starred && starred->isCheckable());
+        QCOMPARE(starred->text(), QString("Starred"));
         named(confirm, "Confirm clearing all history")->click();
         QCOMPARE(sent["type"].toString(), "history_clear");
         QVERIFY(!confirm->isVisible());
@@ -3594,6 +3603,32 @@ class UiTests : public QObject {
         Modes::setHost(host);
         Modes::addSettings(
             rows, QJsonObject{{"history", QJsonObject{{"enabled", true}, {"max_entries", 300}}}});
+        // Each mode has a switch in its heading row, named after the mode, instead of an
+        // "Enable %1" sentence; the object names and saved keys stay the same.
+        for (const auto &id : {"screen_translate", "visual_search", "dictate"}) {
+            auto *toggle = page.findChild<QCheckBox *>(QString("modeEnabled_%1").arg(id));
+            QVERIFY2(toggle && toggle->isChecked(), id);
+            QVERIFY(dynamic_cast<GlassSwitch *>(toggle));
+            QVERIFY(toggle->text().isEmpty());
+            QCOMPARE(toggle->accessibleName(), Modes::title(id));
+            QVERIFY(page.findChild<QWidget *>(QString("modeHeading_%1").arg(id))
+                        ->isAncestorOf(toggle));
+        }
+        for (auto *box : page.findChildren<QCheckBox *>())
+            QVERIFY2(!box->text().startsWith("Enable"), qPrintable(box->text()));
+        page.findChild<QCheckBox *>("modeEnabled_visual_search")->setChecked(false);
+        // Automatic dictation needs no setup: the engine-specific fields stay hidden.
+        page.show();
+        QVERIFY(page.findChild<QComboBox *>("dictateEngine")->isVisible());
+        QVERIFY(!page.findChild<QLineEdit *>("dictateModel")->isVisible());
+        QVERIFY(!page.findChild<QLineEdit *>("dictateCommand")->isVisible());
+        QVERIFY(!page.findChild<QPushButton *>("dictateCheck")->isVisible());
+        auto *engine = page.findChild<QComboBox *>("dictateEngine");
+        engine->setCurrentIndex(engine->findData("whisper-cpp"));
+        QVERIFY(page.findChild<QLineEdit *>("dictateModel")->isVisible());
+        QVERIFY(page.findChild<QPushButton *>("dictateCheck")->isVisible());
+        engine->setCurrentIndex(engine->findData("auto"));
+        page.hide();
         auto *keep = page.findChild<QCheckBox *>("historyEnabled");
         auto *clear = page.findChild<QPushButton *>("historyClear");
         QVERIFY(keep && clear && keep->isChecked());
@@ -3603,9 +3638,15 @@ class UiTests : public QObject {
             collect(candidate);
         QCOMPARE(candidate["history"].toObject()["enabled"].toBool(), false);
         QCOMPARE(candidate["history"].toObject()["max_entries"].toInt(), 300);
-        // Clearing takes a second, deliberate press.
+        const auto modes = candidate["modes"].toObject();
+        QCOMPARE(modes["visual_search"].toObject()["enabled"].toBool(), false);
+        QCOMPARE(modes["dictate"].toObject()["enabled"].toBool(), true);
+        QCOMPARE(modes["dictate"].toObject()["language"].toString(), QString("auto"));
+        // Clearing takes a second, deliberate press; the armed button turns red.
+        QVERIFY(clear->property("role").toString().isEmpty());
         clear->click();
         QVERIFY(sentByPage.isEmpty());
+        QCOMPARE(clear->property("role").toString(), QString("destructive"));
         clear->click();
         QCOMPARE(sentByPage.size(), 1);
         QCOMPARE(sentByPage[0]["type"].toString(), "history_clear");
@@ -3635,8 +3676,11 @@ class UiTests : public QObject {
             named(panel, "Clear all")->click();
             historyReply(historyItems(), {}, false);
             Design::preview(&window).save(prefix + "confirm-off-" + theme + ".png");
-            window.resize(980, 720);
+            window.resize(1280, 720);
             QCoreApplication::processEvents();
+            // A wide window keeps a readable, centred column.
+            QVERIFY2(panel->width() <= 800, qPrintable(QString::number(panel->width())));
+            QVERIFY(qAbs(panel->geometry().center().x() - window.rect().center().x()) <= 2);
             Design::preview(&window).save(prefix + "wide-" + theme + ".png");
         }
         // The panel's glyphs, drawn and from the desktop theme, among the others.

@@ -1,9 +1,11 @@
 #include "modes.hpp"
 #include "actions.hpp"
+#include "design.hpp"
 #include "history.hpp"
 #include "i18n.hpp"
 
 #include <QCheckBox>
+#include <QHBoxLayout>
 #include <QLabel>
 
 namespace Modes {
@@ -54,20 +56,36 @@ bool receive(const QJsonObject &message) {
 }
 void addSettings(const SettingsPage &page, const QJsonObject &config) {
     const auto modes = config["modes"].toObject();
+    // What each tool does, in plain words, before how it works.
     const QList<QPair<QString, QString>> list{
         {"screen_translate",
-         UiText::tr("Capture the screen and paint translations over every block of text, "
-                    "like Google Lens. Languages are detected per block.")},
-        {"visual_search", UiText::tr("Select an area and search it with an image search "
-                                     "engine in your browser, like Circle to Search.")},
-        {"dictate", UiText::tr("Speak instead of typing in the translator, using a local "
-                               "speech-to-text engine.")}};
+         UiText::tr("Translates all the text on your screen at once and shows each translation "
+                    "over the original. The language of each block is detected on its own.")},
+        {"visual_search",
+         UiText::tr("Select part of the screen to look it up: search the picture, or the text "
+                    "in it, in your web browser.")},
+        {"dictate", UiText::tr("Speak instead of typing: your words appear in the translator. "
+                               "Speech is recognized on this computer.")}};
     for (const auto &[id, description] : list) {
-        page.addWidget(page.heading(title(id)));
-        auto *toggle = new QCheckBox(UiText::tr("Enable %1").arg(title(id)));
+        // The mode's name and its switch share one heading row, so no sentence has to wrap the
+        // name ("Enable …" cannot be translated with the right grammatical case).
+        auto *row = new QWidget;
+        row->setObjectName(QString("modeHeading_%1").arg(id));
+        auto *rowLayout = new QHBoxLayout(row);
+        rowLayout->setContentsMargins(0, 0, 0, 0);
+        rowLayout->setSpacing(12);
+        auto *heading = page.heading(title(id));
+        heading->setIndent(0);
+        rowLayout->addWidget(heading, 1);
+        auto *toggle = new GlassSwitch;
         toggle->setObjectName(QString("modeEnabled_%1").arg(id));
+        toggle->setAccessibleName(title(id));
+        toggle->setToolTip(UiText::tr("Turn this tool on or off"));
         toggle->setChecked(modes[id].toObject()["enabled"].toBool(true));
-        page.addWidget(toggle);
+        // The heading's padding sits above its text; keep the switch on the text's line.
+        rowLayout->addWidget(toggle, 0, Qt::AlignBottom);
+        heading->setBuddy(toggle);
+        page.addWidget(row);
         page.addWidget(page.help(description));
         const auto options = modes[id].toObject();
         if (id == "screen_translate")
@@ -84,7 +102,7 @@ void addSettings(const SettingsPage &page, const QJsonObject &config) {
             candidate["modes"] = modes;
         });
     }
-    // Translation history is not a mode, but its privacy switch belongs with these options.
+    // Translation history is not a mode; it has its own "History & privacy" heading here.
     History::addSettings(page, config);
 }
 } // namespace Modes

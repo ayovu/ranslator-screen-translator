@@ -102,3 +102,38 @@ class GlassDialog : public QDialog {
   public:
     explicit GlassDialog(QWidget *parent = nullptr);
 };
+
+namespace Design {
+// The colour for errors: failed-state dots, destructive actions and error text accents.
+QColor errorColor();
+} // namespace Design
+
+// A button whose action deletes or discards something, such as "Clear all". While destructive
+// (the default) it is filled with the error colour; otherwise it is an ordinary GlassButton, so a
+// two-step control can arm itself. Its "role" property reads "destructive" while armed.
+class DestructiveButton : public GlassButton {
+  protected:
+    void paintEvent(QPaintEvent *) override;
+
+  public:
+    explicit DestructiveButton(const QString &text = {}, QWidget *parent = nullptr);
+    void setDestructive(bool destructive);
+    bool isDestructive() const;
+};
+
+// An on/off switch: a capsule track with a sliding knob, in the accent colour when on. It stays a
+// QCheckBox, so `toggled`, `isChecked` and accessibility keep their meaning. Give it an
+// accessible name: it draws no text.
+class GlassSwitch : public QCheckBox {
+    QVariantAnimation knob;
+    qreal position = 0;
+
+  protected:
+    void paintEvent(QPaintEvent *) override;
+    bool hitButton(const QPoint &) const override { return true; }
+
+  public:
+    explicit GlassSwitch(QWidget *parent = nullptr);
+    QSize sizeHint() const override { return {44, 26}; }
+    QSize minimumSizeHint() const override { return sizeHint(); }
+};

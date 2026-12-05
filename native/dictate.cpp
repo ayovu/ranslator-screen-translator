@@ -7,6 +7,7 @@
 #include "dictate.hpp"
 #include "design.hpp"
 #include "i18n.hpp"
+#include "language_picker.hpp"
 #include "modes.hpp"
 
 #include <QtWidgets>
@@ -78,10 +79,12 @@ class Recorder : public QObject {
                 data(bytes.constData(), bytes.size());
         });
         connect(process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+            // The program and the system's reason go to the details, not the headline.
             if (error == QProcess::FailedToStart && failed)
-                failed(UiText::tr("The microphone recorder %1 could not start.")
-                           .arg(process->program()),
-                       process->errorString());
+                failed(UiText::tr("No microphone recorder was found. Install PipeWire's "
+                                  "pw-record (pipewire), parecord (pulseaudio-utils) or arecord "
+                                  "(alsa-utils)."),
+                       QString("%1: %2").arg(process->program(), process->errorString()));
         });
         connect(process, &QProcess::finished, this, [this](int code, QProcess::ExitStatus) {
             if (!stopping && failed) {
@@ -90,7 +93,8 @@ class Recorder : public QObject {
                                         .section('\n', -1);
                 qWarning("Ranslator: the microphone recorder %s stopped with code %d: %s",
                          qPrintable(process->program()), code, qPrintable(detail));
-                failed(recorderFailure(detail, code), detail);
+                failed(recorderFailure(detail, code),
+                       detail.isEmpty() ? UiText::tr("Exit code %1").arg(code) : detail);
             }
         });
         process->start();
@@ -287,6 +291,10 @@ class Dot : public QWidget {
     Dot() { setFixedSize(26, 26); }
 };
 
+// Shows recording, transcription and failure. It is docked inside the Ranslator window that owns
+// the dictation (translator or quick popup), over the bottom of the text being dictated into:
+// a child widget is placed the same way on every platform, while Wayland ignores move() for
+// toplevel windows and would centre a separate pill over the user's other applications.
 class Pill : public GlassWindow {
   protected:
     void keyPressEvent(QKeyEvent *event) override {
@@ -295,26 +303,56 @@ class Pill : public GlassWindow {
         else
             GlassWindow::keyPressEvent(event);
     }
+    void paintEvent(QPaintEvent *event) override {
+        if (isWindow()) {
+            GlassWindow::paintEvent(event);
+            return;
+        }
+        // Docked: an opaque raised sheet, like the history panel. The window material would
+        // clear the pixels underneath and punch a hole through the translucent window.
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const auto &t = Design::theme();
+        const qreal inset = Design::windowInset;
+        const QRectF body = QRectF(rect()).adjusted(inset, inset, -inset, -inset);
+        const qreal radius = std::min<qreal>(Design::windowRadius, body.height() / 2);
+        p.setPen(Qt::NoPen);
+        for (int i = 12; i > 0; --i) {
+            p.setBrush(QColor(0, 0, 0, t.dark ? 8 : 5));
+            p.drawRoundedRect(body.adjusted(-i, -i * .6, i, i).translated(0, 3), radius + i,
+                              radius + i);
+        }
+        p.setBrush(t.dark ? QColor("#2a2a2e") : QColor("#fbfbfd"));
+        p.setPen(QPen(t.highContrast ? t.ink()
+                      : t.dark       ? QColor(255, 255, 255, 30)
+                                     : QColor(0, 0, 0, 26),
+                      1));
+        p.drawRoundedRect(body.adjusted(.5, .5, -.5, -.5), radius, radius);
+    }
 
   public:
+    enum class Look { Listening, Transcribing, Failed };
+    Look look = Look::Listening;
     Dot *dot;
     QLabel *title, *hint, *elapsed;
     LevelMeter *meter;
-    QPushButton *stopButton, *cancelButton;
-    std::function<void()> stop, cancel;
+    QWidget *actions;
+    QPushButton *stopButton, *cancelButton, *retryButton, *settingsButton;
+    std::function<void()> stop, cancel, retry, settings;
 
     explicit Pill(QWidget *owner) : GlassWindow(owner) {
         setObjectName("dictationPill");
-        setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
         setAttribute(Qt::WA_ShowWithoutActivating);
         setWindowTitle(UiText::tr("Dictation"));
         setAccessibleName(UiText::tr("Dictation"));
+        // Around the rounded body: the 20 px shadow canvas plus the body's own padding.
+        const int inset = int(Design::windowInset);
         auto *layout = new QHBoxLayout(this);
-        layout->setContentsMargins(36, 30, 32, 30);
+        layout->setContentsMargins(inset + 14, inset + 9, inset + 10, inset + 9);
         layout->setSizeConstraint(QLayout::SetFixedSize);
-        layout->setSpacing(12);
+        layout->setSpacing(10);
         dot = new Dot;
-        layout->addWidget(dot);
+        layout->addWidget(dot, 0, Qt::AlignTop);
         auto *text = new QVBoxLayout;
         text->setSpacing(0);
         title = new QLabel;
@@ -326,6 +364,23 @@ class Pill : public GlassWindow {
         hint->setObjectName("muted");
         text->addWidget(title);
         text->addWidget(hint);
+        actions = new QWidget;
+        actions->setObjectName("dictationActions");
+        auto *actionRow = new QHBoxLayout(actions);
+        actionRow->setContentsMargins(0, 8, 0, 2);
+        actionRow->setSpacing(6);
+        retryButton = new GlassButton(UiText::tr("Try again"));
+        retryButton->setObjectName("dictationRetry");
+        retryButton->setFixedHeight(30);
+        settingsButton = new GlassButton(UiText::tr("Open settings"));
+        settingsButton->setObjectName("dictationSettings");
+        settingsButton->setAccessibleName(UiText::tr("Open dictation settings"));
+        settingsButton->setFixedHeight(30);
+        actionRow->addWidget(retryButton);
+        actionRow->addWidget(settingsButton);
+        actionRow->addStretch();
+        actions->hide();
+        text->addWidget(actions);
         layout->addLayout(text, 1);
         meter = new LevelMeter;
         layout->addWidget(meter);
@@ -336,33 +391,37 @@ class Pill : public GlassWindow {
         layout->addWidget(elapsed);
         stopButton = new GlassButton(UiText::tr("Stop"));
         stopButton->setObjectName("primary");
-        stopButton->setCursor(Qt::PointingHandCursor);
         stopButton->setAccessibleName(UiText::tr("Stop and transcribe"));
         layout->addWidget(stopButton);
         cancelButton = new GlassButton;
         cancelButton->setProperty("glyph", "close");
         cancelButton->setProperty("quiet", true);
         cancelButton->setFixedSize(34, 34);
-        cancelButton->setCursor(Qt::PointingHandCursor);
         cancelButton->setAccessibleName(UiText::tr("Cancel dictation"));
         cancelButton->setToolTip(UiText::tr("Cancel dictation"));
-        layout->addWidget(cancelButton);
-        connect(stopButton, &QPushButton::clicked, this, [this] {
-            if (stop)
-                stop();
-        });
-        connect(cancelButton, &QPushButton::clicked, this, [this] {
-            if (cancel)
-                cancel();
-        });
+        layout->addWidget(cancelButton, 0, Qt::AlignTop);
+        // A click must not move focus out of the text being dictated into; Tab still reaches
+        // the buttons.
+        for (auto *button : findChildren<QPushButton *>()) {
+            button->setFocusPolicy(Qt::TabFocus);
+            button->setCursor(Qt::PointingHandCursor);
+        }
+        const auto call = [](std::function<void()> *action) {
+            return [action] {
+                if (*action)
+                    (*action)();
+            };
+        };
+        connect(stopButton, &QPushButton::clicked, this, call(&stop));
+        connect(cancelButton, &QPushButton::clicked, this, call(&cancel));
+        connect(retryButton, &QPushButton::clicked, this, call(&retry));
+        connect(settingsButton, &QPushButton::clicked, this, call(&settings));
     }
     // `escape`: Esc reaches Ranslator, because one of its windows is active. Started from a
     // global shortcut in another app, Esc belongs to that app and only × cancels.
     void listening(bool stopOnSilence, bool escape) {
+        look = Look::Listening;
         title->setText(UiText::tr("Listening…"));
-        hint->setWordWrap(false);
-        hint->setFixedWidth(QWIDGETSIZE_MAX);
-        hint->setMinimumWidth(0);
         hint->setToolTip({});
         if (escape)
             hint->setText(stopOnSilence ? UiText::tr("Pause to finish · Esc to cancel")
@@ -372,45 +431,109 @@ class Pill : public GlassWindow {
                                         : UiText::tr("Press Stop when done"));
         dot->color = recordingColor;
         meter->active = true;
-        meter->show();
-        elapsed->show();
-        stopButton->show();
+        actions->hide();
         stopButton->setEnabled(true);
-        adjustSize();
+        place();
     }
     void transcribing(const QString &engine) {
+        look = Look::Transcribing;
         title->setText(UiText::tr("Transcribing…"));
         hint->setText(engine);
+        hint->setToolTip({});
         dot->color = Design::theme().accent;
         meter->active = false;
-        elapsed->hide();
-        stopButton->hide();
-        adjustSize();
+        actions->hide();
+        place();
     }
+    // `message` is a sentence for people; `detail` is the engine's or recorder's own words,
+    // which help with support but are never the headline.
     void failed(const QString &message, const QString &detail) {
+        look = Look::Failed;
         title->setText(UiText::tr("Dictation failed"));
-        hint->setWordWrap(true);
-        hint->setFixedWidth(340);
         hint->setText(message);
-        // The recorder's own words help with support, but are not the headline.
         hint->setToolTip(detail);
-        dot->color = Design::theme().secondary();
+        dot->color = Design::errorColor();
         dot->pulse = 0;
         dot->update();
-        meter->hide();
-        elapsed->hide();
-        stopButton->hide();
+        settingsButton->setVisible(bool(Modes::host().openSettings));
+        actions->show();
+        place();
+    }
+    // Shows the parts of the current look, shrinking them until the pill is at most `maximum`
+    // wide: first the level meter and timer, then by wrapping the hint.
+    void fit(int maximum) {
+        const bool listening = look == Look::Listening, failure = look == Look::Failed;
+        meter->setVisible(!failure);
+        meter->setFixedWidth(112);
+        elapsed->setVisible(listening);
+        stopButton->setVisible(listening);
+        hint->setWordWrap(failure);
+        hint->setMinimumWidth(0);
+        hint->setMaximumWidth(QWIDGETSIZE_MAX);
+        if (failure)
+            hint->setFixedWidth(320);
+        const auto measure = [this] {
+            layout()->invalidate();
+            layout()->activate();
+            return sizeHint().width();
+        };
+        int width = measure();
+        if (width > maximum && !failure) {
+            meter->setFixedWidth(56);
+            elapsed->hide();
+            width = measure();
+        }
+        if (width > maximum) {
+            const int text = failure ? 320 : hint->sizeHint().width();
+            hint->setWordWrap(true);
+            hint->setFixedWidth(std::max(110, text - (width - maximum)));
+            measure();
+        }
         adjustSize();
     }
+    // Docked: centred over the bottom of the source text (translator) or of the window
+    // (quick popup). Floating (no window to dock in): bottom centre of the screen.
     void place() {
-        auto *screen = QGuiApplication::screenAt(QCursor::pos());
-        if (!screen)
-            screen = QGuiApplication::primaryScreen();
-        if (!screen)
+        const int inset = int(Design::windowInset);
+        if (isWindow()) {
+            auto *screen = QGuiApplication::screenAt(QCursor::pos());
+            if (!screen)
+                screen = QGuiApplication::primaryScreen();
+            if (!screen)
+                return;
+            const auto area = screen->availableGeometry();
+            fit(std::min(area.width(), 640));
+            move(area.center().x() - width() / 2, area.bottom() - height() - 40);
             return;
-        const auto area = screen->availableGeometry();
-        adjustSize();
-        move(area.center().x() - width() / 2, area.bottom() - height() - 40);
+        }
+        auto *owner = parentWidget();
+        if (!owner)
+            return;
+        QRect anchor = owner->rect().adjusted(inset, inset, -inset, -inset);
+        if (auto *surface = owner->findChild<QWidget *>("sourceEditorSurface");
+            surface && surface->isVisible())
+            anchor = QRect(surface->mapTo(owner, QPoint()), surface->size());
+        else if (auto *source = owner->findChild<QPlainTextEdit *>("sourceText");
+                 source && source->isVisible())
+            anchor = QRect(source->mapTo(owner, QPoint()), source->size());
+        // The body keeps 8 px from the anchor's sides; the shadow canvas may overlap them.
+        fit(std::max(260, anchor.width() - 16 + 2 * inset));
+        const int x = anchor.center().x() + 1 - width() / 2;
+        const int y = anchor.bottom() + 1 - 10 - (height() - inset);
+        move(std::clamp(x, 0, std::max(0, owner->width() - width())),
+             std::clamp(y, 0, std::max(0, owner->height() - height())));
+        raise();
+    }
+    // Moves the pill into `owner` as a child, or out as a floating tool window (owner null).
+    void dock(QWidget *owner, QWidget *fallbackParent) {
+        const bool floating = !owner;
+        if (floating && (!isWindow() || parentWidget() != fallbackParent))
+            setParent(fallbackParent,
+                      Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
+        else if (!floating && (isWindow() || parentWidget() != owner))
+            setParent(owner, Qt::Widget);
+        setAttribute(Qt::WA_ShowWithoutActivating);
+        place();
     }
 };
 
@@ -431,6 +554,8 @@ struct Session : QObject {
     int request = 0;
     QString path;
     QPointer<QLabel> engineStatus;
+    // The window whose microphone button started the dictation, and the one the pill is in.
+    QPointer<QWidget> origin, dockedIn;
 
     Session() {
         tick.setInterval(50);
@@ -441,8 +566,28 @@ struct Session : QObject {
     }
     bool eventFilter(QObject *watched, QEvent *event) override {
         const auto type = event->type();
+        if (watched == dockedIn && pill && pill->isVisible() && !pill->isWindow()) {
+            // Follow the window the pill is docked in.
+            if (type == QEvent::Resize || type == QEvent::LayoutRequest)
+                QTimer::singleShot(0, pill, [this] {
+                    if (pill)
+                        pill->place();
+                });
+            else if (type == QEvent::Hide)
+                QTimer::singleShot(0, this, [this] {
+                    if (state == State::Failed)
+                        reset();
+                    else if (state != State::Idle)
+                        showPill(false);
+                });
+        }
         if ((type != QEvent::ShortcutOverride && type != QEvent::KeyPress) ||
-            (state != State::Recording && state != State::Transcribing))
+            state == State::Idle)
+            return QObject::eventFilter(watched, event);
+        // A failure only takes Esc in the window that shows it.
+        auto *widget = qobject_cast<QWidget *>(watched);
+        if (state == State::Failed &&
+            (!pill || !pill->isVisible() || !widget || widget->window() != pill->window()))
             return QObject::eventFilter(watched, event);
         const auto *key = static_cast<QKeyEvent *>(event);
         // Menus, combo box lists and dialogs keep their own Esc.
@@ -461,10 +606,89 @@ struct Session : QObject {
     Pill *ensurePill() {
         if (!pill) {
             pill = new Pill(Modes::host().window);
+            pill->hide();
             pill->stop = [this] { finish(); };
             pill->cancel = [this] { cancel(); };
+            pill->retry = [this] {
+                reset();
+                begin();
+            };
+            pill->settings = [this] {
+                reset();
+                openSettings();
+            };
         }
         return pill;
+    }
+    // The visible Ranslator window to dock the pill in: the one whose microphone was pressed,
+    // the active one, the translator, or any other window with a microphone (quick popup).
+    QWidget *ownerWindow() const {
+        const auto usable = [this](QWidget *window) {
+            return window && window->isVisible() && !window->isMinimized() && window != pill;
+        };
+        const auto hasMicrophone = [](QWidget *window) {
+            for (const auto &button : std::as_const(buttons))
+                if (button && button->window() == window)
+                    return true;
+            return false;
+        };
+        auto *translator = Modes::host().window;
+        if (usable(origin))
+            return origin;
+        if (auto *active = QApplication::activeWindow();
+            usable(active) && (active == translator || hasMicrophone(active)))
+            return active;
+        if (usable(translator))
+            return translator;
+        for (const auto &button : std::as_const(buttons))
+            if (button && usable(button->window()))
+                return button->window();
+        return nullptr;
+    }
+    // Shows the pill docked in its owner. With no Ranslator window open (a global shortcut),
+    // it floats at the bottom of the screen where windows can be placed; on Wayland, which
+    // would centre a floating pill over other apps, the translator opens and holds it instead,
+    // as it will hold the dictated text.
+    void showPill(bool mayOpenTranslator) {
+        ensurePill();
+        auto *translator = Modes::host().window;
+        auto *owner = ownerWindow();
+        if (!owner && mayOpenTranslator && translator &&
+            QGuiApplication::platformName().startsWith("wayland")) {
+            translator->show();
+            translator->raise();
+            owner = translator;
+        }
+        dockedIn = owner;
+        pill->dock(owner, translator);
+        pill->show();
+        pill->raise();
+    }
+    // Settings, turned to the dictation options on the Modes page.
+    static void openSettings() {
+        const auto &host = Modes::host();
+        if (!host.openSettings)
+            return;
+        host.openSettings();
+        for (auto *top : QApplication::topLevelWidgets()) {
+            auto *pages = top->findChild<QStackedWidget *>("settingsPages");
+            auto *section = top->findChild<QWidget *>("modeHeading_dictate");
+            if (!pages || !section || !top->isVisible())
+                continue;
+            for (int i = 0; i < pages->count(); ++i) {
+                if (!pages->widget(i)->isAncestorOf(section))
+                    continue;
+                for (auto *group : top->findChildren<QButtonGroup *>())
+                    if (auto *nav = group->button(i); nav && nav->property("navigation").toBool())
+                        nav->click();
+                if (auto *scroll = qobject_cast<QScrollArea *>(pages->widget(i)))
+                    QTimer::singleShot(0, scroll, [scroll, section] {
+                        scroll->verticalScrollBar()->setValue(
+                            section->mapTo(scroll->widget(), QPoint()).y() - 8);
+                    });
+                break;
+            }
+        }
     }
     void setButtons() {
         for (const auto &button : std::as_const(buttons))
@@ -493,11 +717,10 @@ struct Session : QObject {
                 fail(message, detail);
         };
         state = State::Recording;
-        ensurePill()->listening(stopOnSilence, QApplication::activeWindow() != nullptr);
+        const bool escape = QApplication::activeWindow() != nullptr;
+        showPill(true);
         pill->elapsed->setText("0:00");
-        pill->place();
-        pill->show();
-        pill->raise();
+        pill->listening(stopOnSilence, escape);
         clock.start();
         tick.start();
         setButtons();
@@ -619,16 +842,19 @@ struct Session : QObject {
         state = State::Failed;
         tick.stop();
         setButtons();
-        ensurePill()->failed(message, detail);
-        if (!pill->isVisible()) {
-            pill->place();
-            pill->show();
-        }
+        if (!ensurePill()->isVisible())
+            showPill(false);
+        pill->failed(message, detail);
         if (Modes::host().status)
             Modes::host().status(message);
+        // Docked in a window, the failure waits for Try again, Open settings, Esc or ×. A
+        // floating pill over other apps goes away on its own.
+        if (!pill->isWindow())
+            return;
         const int failedRequest = request;
-        QTimer::singleShot(6000, this, [this, failedRequest] {
-            if (state == State::Failed && request == failedRequest)
+        QTimer::singleShot(12000, this, [this, failedRequest] {
+            if (state == State::Failed && request == failedRequest && pill &&
+                !pill->underMouse())
                 reset();
         });
     }
@@ -721,9 +947,29 @@ QString recorderFailure(const QString &detail, int exitCode) {
                   "no source", "no capture"}))
         return UiText::tr("No microphone was found. Connect one, or choose an input device in "
                           "your sound settings.");
-    return detail.isEmpty()
-               ? UiText::tr("The microphone recorder stopped (exit code %1).").arg(exitCode)
-               : UiText::tr("The microphone recorder stopped: %1").arg(detail);
+    // Anything else: the raw line is shown as the details (tooltip), not here.
+    Q_UNUSED(exitCode);
+    return UiText::tr("The microphone stopped unexpectedly. Check your sound settings, then try "
+                      "again.");
+}
+
+QString engineFailure(const QString &detail) {
+    const auto text = detail.toLower();
+    if (text.contains("no speech was recognized"))
+        return UiText::tr("No speech was recognized. Speak closer to the microphone and try "
+                          "again.");
+    if (text.contains("no whisper.cpp model"))
+        return UiText::tr("No whisper.cpp model was found. Choose a model file in settings.");
+    if (text.contains("no speech-to-text engine") || text.contains("was not found") ||
+        text.contains("custom dictation command") || text.contains("dictation language") ||
+        text.contains("model path"))
+        return UiText::tr("Speech to text is not set up yet. Open settings to choose an "
+                          "engine, or install Voxtype or whisper.cpp.");
+    if (text.contains("could not transcribe") || text.contains("ffmpeg"))
+        return UiText::tr("The speech-to-text engine could not transcribe the recording. Try "
+                          "again, or choose another engine in settings.");
+    return UiText::tr("Dictation could not finish. Try again, or check the speech-to-text "
+                      "settings.");
 }
 
 QByteArray wav(const QByteArray &pcm) {
@@ -815,7 +1061,8 @@ bool receive(const QJsonObject &message) {
     if (type == "dictate_error") {
         if (!stale) {
             QFile::remove(current.path);
-            current.fail(message["text"].toString());
+            const auto detail = message["text"].toString();
+            current.fail(engineFailure(detail), detail);
         }
         return true;
     }
@@ -826,7 +1073,12 @@ void attachButton(QBoxLayout *layout, int index) {
     auto *button = new MicButton;
     layout->insertWidget(index, button);
     buttons.append(button);
-    QObject::connect(button, &QPushButton::clicked, button, [] { start(); });
+    QObject::connect(button, &QPushButton::clicked, button, [button] {
+        // The pill docks in the window whose microphone was pressed.
+        if (session().state == State::Idle || session().state == State::Failed)
+            session().origin = button->window();
+        start();
+    });
     // Follow the saved setting each time the translator or popup appears or is reactivated.
     struct Visibility : QObject {
         QPointer<QWidget> target;
@@ -895,27 +1147,19 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &options) {
     command->setPlaceholderText("my-stt --input {wav} --language {language}");
     page.addField(UiText::tr("Custom command"), command);
 
-    auto *language = new QLineEdit(options["language"].toString("auto"));
-    language->setObjectName("dictateLanguage");
-    language->setPlaceholderText("auto");
-    language->setToolTip(UiText::tr("auto, or a language code such as en, de or ja"));
-    page.addField(UiText::tr("Spoken language"), language);
-
-    auto *translate = new QCheckBox(UiText::tr("Translate after dictation"));
-    translate->setObjectName("dictateAutoTranslate");
-    translate->setChecked(options["auto_translate"].toBool(true));
-    page.addWidget(translate);
-    auto *silence = new QCheckBox(UiText::tr("Stop listening after a pause"));
-    silence->setObjectName("dictateStopOnSilence");
-    silence->setChecked(options["stop_on_silence"].toBool(true));
-    page.addWidget(silence);
-    page.addWidget(page.help(
+    auto *commandHelp = page.help(
         UiText::tr("The custom command is run without a shell: {wav} is replaced by a 16 kHz "
-                   "mono WAV file and {language} by the spoken language. It prints the text.")));
+                   "mono WAV file and {language} by the spoken language. It prints the text."));
+    page.addWidget(commandHelp);
 
+    auto *checkRow = new QWidget;
+    auto *checkLayout = new QHBoxLayout(checkRow);
+    checkLayout->setContentsMargins(0, 4, 0, 0);
     auto *check = new GlassButton(UiText::tr("Check engines"));
     check->setObjectName("dictateCheck");
-    page.addWidget(check);
+    checkLayout->addWidget(check);
+    checkLayout->addStretch();
+    page.addWidget(checkRow);
     auto *status = page.help(UiText::tr("Checks the saved settings for installed engines."));
     status->setObjectName("dictateEngineStatus");
     status->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -927,10 +1171,31 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &options) {
             Modes::host().send({{"type", "dictate_engines"}});
     });
 
+    // The same searchable picker as the translator; its "Detect language" entry saves "auto".
+    auto *language = new LanguagePicker(true);
+    language->setObjectName("dictateLanguage");
+    language->setAccessibleName(UiText::tr("Spoken language"));
+    language->setToolTip(UiText::tr("Type to search by name or ISO code, or choose from the list."));
+    language->setValue(options["language"].toString("auto"));
+    page.addField(UiText::tr("Spoken language"), language);
+
+    auto *translate = new QCheckBox(UiText::tr("Translate after dictation"));
+    translate->setObjectName("dictateAutoTranslate");
+    translate->setChecked(options["auto_translate"].toBool(true));
+    page.addWidget(translate);
+    auto *silence = new QCheckBox(UiText::tr("Stop listening after a pause"));
+    silence->setObjectName("dictateStopOnSilence");
+    silence->setChecked(options["stop_on_silence"].toBool(true));
+    page.addWidget(silence);
+
+    // Automatic needs no setup; the engine-specific fields appear once one is chosen.
     auto update = [=] {
         const auto id = engine->currentData().toString();
-        page.setRowVisible(model, id == "auto" || id == "whisper-cpp");
-        page.setRowVisible(command, id == "auto" || id == "custom");
+        page.setRowVisible(model, id == "whisper-cpp");
+        page.setRowVisible(command, id == "custom");
+        page.setRowVisible(commandHelp, id == "custom");
+        page.setRowVisible(checkRow, id != "auto");
+        page.setRowVisible(status, id != "auto");
     };
     QObject::connect(engine, &QComboBox::currentIndexChanged, model, update);
     update();
@@ -944,7 +1209,7 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &options) {
         for (const auto &argument : splitCommand(command->text().trimmed()))
             argv.append(argument);
         mode["custom_command"] = argv;
-        const auto spoken = language->text().trimmed();
+        const auto spoken = language->value().trimmed();
         mode["language"] = spoken.isEmpty() ? QString("auto") : spoken;
         mode["auto_translate"] = translate->isChecked();
         mode["stop_on_silence"] = silence->isChecked();

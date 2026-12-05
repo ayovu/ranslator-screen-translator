@@ -12,6 +12,8 @@ void setRecorderCommand(const QStringList &argv);
 // An actionable sentence for a recorder's last error line (no audio server, no microphone,
 // no permission), or the raw line when it is not recognized.
 QString recorderFailure(const QString &detail, int exitCode);
+// A sentence for a speech-to-text error from the controller; the original text becomes details.
+QString engineFailure(const QString &detail);
 // Raw 16 kHz mono s16le PCM as a WAV file.
 QByteArray wav(const QByteArray &pcm);
 // Inserts `text` into `existing` at `position` with separating spaces. Returns the new text and
