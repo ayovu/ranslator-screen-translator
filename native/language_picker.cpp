@@ -225,6 +225,15 @@ QString fold(const QString &text) {
     }
     return result;
 }
+QString automaticTarget(const QString &resolved) {
+    if (resolved.trimmed().isEmpty() || resolved == "auto")
+        return UiText::tr("Auto · preferred language");
+    // Named in the current interface language, as the language list names it.
+    const auto *entry = find(resolved);
+    return UiText::tr("Auto · %1")
+        .arg(entry ? QCoreApplication::translate("Languages", entry->english.toUtf8().constData())
+                   : resolved.toUpper());
+}
 QString resolve(const QString &text) {
     const auto query = fold(text);
     if (query.isEmpty())
@@ -481,7 +490,7 @@ class LanguageList : public QFrame {
         const int autoIndex = picker->findData("auto");
         const QString autoKeys = Languages::fold(
             picker->itemText(std::max(0, autoIndex)) + " auto detect automatic " +
-            (picker->source ? UiText::tr("Detect language") : UiText::tr("Automatic target")));
+            (picker->source ? UiText::tr("Detect language") : Languages::automaticTarget({})));
         if (folded.isEmpty()) {
             QStandardItem *automatic = autoIndex >= 0 ? addLanguage(autoIndex, {}) : nullptr;
             if (automatic && current == autoIndex)
@@ -582,7 +591,7 @@ LanguagePicker::LanguagePicker(bool isSource, QWidget *parent)
     // The default inline completer rewrites what people type; the list below replaces it.
     setCompleter(nullptr);
     setMaxVisibleItems(12);
-    addItem(source ? UiText::tr("Detect language") : UiText::tr("Automatic target"), "auto");
+    addItem(source ? UiText::tr("Detect language") : Languages::automaticTarget({}), "auto");
     for (const auto &entry : Languages::catalog())
         addItem(entry.localized, entry.code);
     committed = "auto";

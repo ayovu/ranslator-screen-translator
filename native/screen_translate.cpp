@@ -7,6 +7,7 @@
 #include "capture.hpp"
 #include "design.hpp"
 #include "i18n.hpp"
+#include "language_picker.hpp"
 #include "modes.hpp"
 
 #include <QtWidgets>
@@ -20,12 +21,16 @@
 
 namespace {
 
-// Same codes as the translator's language menus; any other code can be typed.
-QComboBox *languageBox(const QString &automatic) {
+// Same codes as the translator's language menus; any other code can be typed. The automatic
+// entry is named as everywhere else, after the preferred language: "Auto · English".
+QComboBox *languageBox() {
     auto *box = new GlassComboBox;
     box->setEditable(true);
     box->setInsertPolicy(QComboBox::NoInsert);
-    box->addItem(automatic, "auto");
+    const auto &host = Modes::host();
+    box->addItem(Languages::automaticTarget(
+                     host.config ? host.config()["preferred_language"].toString() : QString()),
+                 "auto");
     const QList<QPair<QString, QString>> list = {{"English", "en"},
                                                  {"Español", "es"},
                                                  {"Русский", "ru"},
@@ -1242,7 +1247,7 @@ class ScreenTranslateView : public QWidget {
         retry->hide();
         row->addWidget(retry);
         row->addWidget(Design::overlayDivider());
-        language = languageBox(UiText::tr("Preferred language"));
+        language = languageBox();
         language->setObjectName("screenTranslateTarget");
         Design::styleOverlayChip(language);
         language->setAccessibleName(UiText::tr("Translate the screen into"));
@@ -1511,14 +1516,15 @@ bool receive(const QJsonObject &message) {
     return true;
 }
 void addSettings(const Modes::SettingsPage &page, const QJsonObject &options) {
-    auto *target = languageBox(UiText::tr("Preferred language"));
+    auto *target = languageBox();
     target->setObjectName("screenTranslateTargetSetting");
     target->setAccessibleName(UiText::tr("Translate the screen into"));
     setBoxValue(target, options["target"].toString("auto"));
     page.addField(UiText::tr("Translate into"), target);
-    page.addWidget(page.help(
-        UiText::tr("With the preferred language, text already in it stays as it is; a screen "
-                   "entirely in your preferred language is translated into the fallback.")));
+    page.addWidget(
+        page.help(UiText::tr("With Auto, text already in your preferred language stays as it is; a "
+                             "screen entirely in your preferred language is translated into the "
+                             "fallback.")));
     auto *hover = new QCheckBox(UiText::tr("Show the original text when hovering a block"));
     hover->setObjectName("screenTranslateHover");
     hover->setChecked(options["show_original_on_hover"].toBool(false));
