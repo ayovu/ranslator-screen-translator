@@ -9,6 +9,9 @@ namespace Dictation {
 // Replaces the microphone recorder with a command that writes raw 16 kHz mono s16le PCM to
 // stdout. An empty list restores automatic selection.
 void setRecorderCommand(const QStringList &argv);
+// An actionable sentence for a recorder's last error line (no audio server, no microphone,
+// no permission), or the raw line when it is not recognized.
+QString recorderFailure(const QString &detail, int exitCode);
 // Raw 16 kHz mono s16le PCM as a WAV file.
 QByteArray wav(const QByteArray &pcm);
 // Inserts `text` into `existing` at `position` with separating spaces. Returns the new text and

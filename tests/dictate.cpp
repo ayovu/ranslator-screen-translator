@@ -248,6 +248,42 @@ class DictationTests : public QObject {
         QVERIFY(!Dictation::isBusy());
     }
 
+    void recorder_failures_are_explained_with_the_raw_message_as_detail() {
+        // Common failures of pw-record, parecord and arecord.
+        QVERIFY(Dictation::recorderFailure("error: pw_context_connect() failed: Host is down", 1)
+                    .contains("can't reach the audio server"));
+        QVERIFY(Dictation::recorderFailure("Connection failure: Connection refused", 1)
+                    .contains("can't reach the audio server"));
+        QVERIFY(Dictation::recorderFailure(
+                    "arecord: main:831: audio open error: No such file or directory", 1)
+                    .contains("No microphone was found"));
+        QVERIFY(Dictation::recorderFailure("audio open error: Permission denied", 1)
+                    .contains("not allowed to use the microphone"));
+        QVERIFY(Dictation::recorderFailure("audio open error: Device or resource busy", 1)
+                    .contains("in use by another application"));
+        QCOMPARE(Dictation::recorderFailure("something unusual", 3),
+                 QString("The microphone recorder stopped: something unusual"));
+        QCOMPARE(Dictation::recorderFailure("", 3),
+                 QString("The microphone recorder stopped (exit code 3)."));
+
+        Dictation::setRecorderCommand(
+            {"/bin/sh", "-c", "echo 'error: pw_context_connect() failed: Host is down' >&2; exit 1"});
+        Dictation::start();
+        QTRY_VERIFY(!statuses.isEmpty());
+        QVERIFY2(statuses.last().startsWith("Ranslator can't reach the audio server"),
+                 qPrintable(statuses.last()));
+        QLabel *hint = nullptr;
+        for (auto *label : Dictation::pill()->findChildren<QLabel *>())
+            if (label->text() == statuses.last())
+                hint = label;
+        QVERIFY(hint);
+        QCOMPARE(hint->toolTip(), QString("error: pw_context_connect() failed: Host is down"));
+        for (auto *button : Dictation::pill()->findChildren<QPushButton *>())
+            if (button->accessibleName() == "Cancel dictation")
+                button->click();
+        QVERIFY(!Dictation::isBusy());
+    }
+
     void microphone_button_follows_the_mode_setting() {
         auto *host = new QWidget(&window, Qt::Window);
         auto *layout = new QHBoxLayout(host);

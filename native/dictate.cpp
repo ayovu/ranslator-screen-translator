@@ -10,6 +10,7 @@
 #include "modes.hpp"
 
 #include <QtWidgets>
+#include <algorithm>
 #include <cmath>
 #include <memory>
 
@@ -55,7 +56,8 @@ qreal rms(const char *data, qsizetype bytes) {
 class Recorder : public QObject {
   public:
     std::function<void(const char *, qsizetype)> data;
-    std::function<void(QString)> failed;
+    // A sentence for the user, and the recorder's own message (if any) for details and logs.
+    std::function<void(QString message, QString detail)> failed;
 
     QString start() {
 #ifdef HAVE_QT_MULTIMEDIA
@@ -78,16 +80,17 @@ class Recorder : public QObject {
         connect(process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
             if (error == QProcess::FailedToStart && failed)
                 failed(UiText::tr("The microphone recorder %1 could not start.")
-                           .arg(process->program()));
+                           .arg(process->program()),
+                       process->errorString());
         });
         connect(process, &QProcess::finished, this, [this](int code, QProcess::ExitStatus) {
             if (!stopping && failed) {
                 const auto detail = QString::fromLocal8Bit(process->readAllStandardError())
                                         .trimmed()
                                         .section('\n', -1);
-                failed(detail.isEmpty()
-                           ? UiText::tr("The microphone recorder stopped (exit code %1).").arg(code)
-                           : UiText::tr("The microphone recorder stopped: %1").arg(detail));
+                qWarning("Ranslator: the microphone recorder %s stopped with code %d: %s",
+                         qPrintable(process->program()), code, qPrintable(detail));
+                failed(recorderFailure(detail, code), detail);
             }
         });
         process->start();
@@ -358,6 +361,7 @@ class Pill : public GlassWindow {
         hint->setWordWrap(false);
         hint->setFixedWidth(QWIDGETSIZE_MAX);
         hint->setMinimumWidth(0);
+        hint->setToolTip({});
         hint->setText(stopOnSilence ? UiText::tr("Pause to finish · Esc to cancel")
                                     : UiText::tr("Press Stop when done · Esc to cancel"));
         dot->color = recordingColor;
@@ -377,11 +381,13 @@ class Pill : public GlassWindow {
         stopButton->hide();
         adjustSize();
     }
-    void failed(const QString &message) {
+    void failed(const QString &message, const QString &detail) {
         title->setText(UiText::tr("Dictation failed"));
         hint->setWordWrap(true);
         hint->setFixedWidth(340);
         hint->setText(message);
+        // The recorder's own words help with support, but are not the headline.
+        hint->setToolTip(detail);
         dot->color = Design::theme().secondary();
         dot->pulse = 0;
         dot->update();
@@ -455,9 +461,9 @@ struct Session : QObject {
         peak = 0;
         recorder = std::make_unique<Recorder>();
         recorder->data = [this](const char *data, qsizetype size) { consume(data, size); };
-        recorder->failed = [this](QString message) {
+        recorder->failed = [this](QString message, QString detail) {
             if (state == State::Recording)
-                fail(message);
+                fail(message, detail);
         };
         state = State::Recording;
         ensurePill()->listening(stopOnSilence);
@@ -581,12 +587,12 @@ struct Session : QObject {
             pill->hide();
         setButtons();
     }
-    void fail(const QString &message) {
+    void fail(const QString &message, const QString &detail = {}) {
         dropRecorder();
         state = State::Failed;
         tick.stop();
         setButtons();
-        ensurePill()->failed(message);
+        ensurePill()->failed(message, detail);
         if (!pill->isVisible()) {
             pill->place();
             pill->show();
@@ -667,6 +673,31 @@ QString engineSummary(const QJsonObject &message) {
 // ----- Public API ------------------------------------------------------------------------
 
 void setRecorderCommand(const QStringList &argv) { recorderOverride = argv; }
+
+QString recorderFailure(const QString &detail, int exitCode) {
+    const auto text = detail.toLower();
+    const auto mentions = [&text](std::initializer_list<const char *> needles) {
+        return std::any_of(needles.begin(), needles.end(),
+                           [&text](const char *needle) { return text.contains(needle); });
+    };
+    if (mentions({"pw_context_connect", "pa_context_connect", "connection refused",
+                  "connection failure", "host is down", "daemon not running"}))
+        return UiText::tr("Ranslator can't reach the audio server (PipeWire or PulseAudio). "
+                          "Check that sound is running, then try again.");
+    if (mentions({"permission denied", "access denied", "not authorized", "not permitted"}))
+        return UiText::tr("Ranslator is not allowed to use the microphone. Allow microphone "
+                          "access in your system settings, then try again.");
+    if (mentions({"device or resource busy"}))
+        return UiText::tr("The microphone is in use by another application. Close it, then "
+                          "try again.");
+    if (mentions({"no such device", "no such entity", "audio open error", "no target",
+                  "no source", "no capture"}))
+        return UiText::tr("No microphone was found. Connect one, or choose an input device in "
+                          "your sound settings.");
+    return detail.isEmpty()
+               ? UiText::tr("The microphone recorder stopped (exit code %1).").arg(exitCode)
+               : UiText::tr("The microphone recorder stopped: %1").arg(detail);
+}
 
 QByteArray wav(const QByteArray &pcm) {
     QByteArray bytes;
