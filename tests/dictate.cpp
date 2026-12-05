@@ -1,7 +1,8 @@
 // Dictation regression tests. The microphone is replaced by a recorder command that plays
 // synthetic PCM; no real audio device is opened.
-#include "design.hpp"
 #include "dictate.hpp"
+#include "design.hpp"
+#include "language_picker.hpp"
 #include "modes.hpp"
 
 #include <QtTest>
@@ -9,6 +10,7 @@
 
 static QList<QJsonObject> sentMessages;
 static QStringList statuses, translated;
+static int settingsOpened = 0;
 static QJsonObject testConfig;
 
 // 16 kHz mono s16le: `toneMs` of a 220 Hz tone, then `silenceMs` of near silence.
@@ -63,6 +65,8 @@ class DictationTests : public QObject {
         QVERIFY(temporary.isValid());
         source = new QPlainTextEdit(&window);
         source->setObjectName("sourceText");
+        (new QVBoxLayout(&window))->addWidget(source);
+        window.resize(640, 420);
         Modes::Host host;
         host.window = &window;
         host.config = [] { return testConfig; };
@@ -73,6 +77,7 @@ class DictationTests : public QObject {
             source->setPlainText(text);
         };
         host.temporaryDirectory = [this] { return temporary.path(); };
+        host.openSettings = [] { ++settingsOpened; };
         Modes::setHost(host);
     }
     void init() {
@@ -128,6 +133,16 @@ class DictationTests : public QObject {
         Dictation::start();
         QVERIFY(Dictation::isRecording());
         QVERIFY(Dictation::pill() && Dictation::pill()->isVisible());
+        // Docked in the translator over the bottom of the source text, not a separate window
+        // (Wayland would ignore its position and centre it over other apps).
+        auto *pill = Dictation::pill();
+        QVERIFY(!pill->isWindow());
+        QCOMPARE(pill->parentWidget(), &window);
+        QVERIFY(window.rect().contains(pill->geometry()));
+        const QRect sourceRect(source->mapTo(&window, QPoint()), source->size());
+        QVERIFY(pill->geometry().center().y() > sourceRect.center().y());
+        QVERIFY(qAbs(pill->geometry().center().x() - sourceRect.center().x()) <= 2);
+        screenshot(&window, "dictation-docked");
         QTRY_VERIFY_WITH_TIMEOUT(!lastOfType("dictate_transcribe").isEmpty(), 5000);
         QVERIFY(!Dictation::isRecording());
         QVERIFY(Dictation::isBusy());
@@ -226,8 +241,14 @@ class DictationTests : public QObject {
         Dictation::setRecorderCommand({"/nonexistent/ranslator-recorder"});
         Dictation::start();
         QTRY_VERIFY(!statuses.isEmpty());
-        QVERIFY(statuses.last().contains("could not start"));
+        // A sentence for people; the program and the system's reason only in the details.
+        QVERIFY2(statuses.last().startsWith("No microphone recorder was found"),
+                 qPrintable(statuses.last()));
+        QVERIFY(!statuses.last().contains("/nonexistent"));
         QVERIFY(Dictation::pill()->isVisible());
+        auto *message = Dictation::pill()->findChild<QLabel *>("muted");
+        QCOMPARE(message->text(), statuses.last());
+        QVERIFY(message->toolTip().contains("/nonexistent/ranslator-recorder"));
         screenshot(Dictation::pill(), "dictation-error");
         // Pressing again retries rather than leaving the error up.
         const auto raw = writeRaw("again.raw", synthetic(600, 1800));
@@ -236,8 +257,11 @@ class DictationTests : public QObject {
         QVERIFY(Dictation::isRecording());
         QTRY_VERIFY_WITH_TIMEOUT(!lastOfType("dictate_transcribe").isEmpty(), 5000);
         const auto id = lastOfType("dictate_transcribe")["id"];
-        Modes::receive({{"type", "dictate_error"}, {"id", id}, {"text", "Voxtype could not transcribe the recording."}});
-        QCOMPARE(statuses.last(), QString("Voxtype could not transcribe the recording."));
+        Modes::receive({{"type", "dictate_error"},
+                        {"id", id},
+                        {"text", "Voxtype could not transcribe the recording: exit status 1"}});
+        QVERIFY2(statuses.last().startsWith("The speech-to-text engine could not transcribe"),
+                 qPrintable(statuses.last()));
         QVERIFY(translated.isEmpty());
         Dictation::start(); // Dismisses the error and listens again.
         QVERIFY(Dictation::isRecording());
@@ -271,8 +295,9 @@ class DictationTests : public QObject {
         QVERIFY(Dictation::isRecording());
         auto *hint = Dictation::pill()->findChild<QLabel *>("muted");
         QVERIFY(hint && hint->text().contains("Esc"));
-        // The pill is never activated; Esc pressed in the translator cancels the recording.
-        QVERIFY(!Dictation::pill()->isActiveWindow());
+        // The pill is docked and never takes focus; Esc in the translator cancels the recording.
+        QVERIFY(!Dictation::pill()->isWindow());
+        QCOMPARE(QApplication::focusWidget(), source);
         QTest::keyClick(source, Qt::Key_Escape);
         QVERIFY(!Dictation::isBusy());
         QCOMPARE(windowEscapes, 1);
@@ -293,10 +318,34 @@ class DictationTests : public QObject {
         QTRY_VERIFY(!QApplication::activeWindow());
         Dictation::start();
         QVERIFY(!hint->text().contains("Esc"));
+        // With no Ranslator window open (and outside Wayland), the pill floats on its own.
+        QVERIFY(Dictation::pill()->isWindow());
         for (auto *button : Dictation::pill()->findChildren<QPushButton *>())
             if (button->accessibleName() == "Cancel dictation")
                 button->click();
         QVERIFY(!Dictation::isBusy());
+    }
+
+    void without_a_window_on_wayland_the_translator_opens_to_hold_the_pill() {
+        // A separate pill window would be centred over other apps by the compositor.
+        Dictation::setToplevelPlacement(0);
+        const auto restore = qScopeGuard([] { Dictation::setToplevelPlacement(-1); });
+        window.hide();
+        QTRY_VERIFY(!window.isVisible());
+        setOptions({{"stop_on_silence", false}});
+        const auto raw = writeRaw("wayland.raw", synthetic(100, 0));
+        Dictation::setRecorderCommand(
+            {"/bin/sh", "-c", "while :; do cat \"$1\"; sleep 0.1; done", "fake", raw});
+        Dictation::start();
+        QVERIFY(Dictation::isRecording());
+        QVERIFY(window.isVisible());
+        QVERIFY(!Dictation::pill()->isWindow());
+        QCOMPARE(Dictation::pill()->parentWidget(), &window);
+        for (auto *button : Dictation::pill()->findChildren<QPushButton *>())
+            if (button->accessibleName() == "Cancel dictation")
+                button->click();
+        QVERIFY(!Dictation::isBusy());
+        window.hide();
     }
 
     void recorder_failures_are_explained_with_the_raw_message_as_detail() {
@@ -312,10 +361,17 @@ class DictationTests : public QObject {
                     .contains("not allowed to use the microphone"));
         QVERIFY(Dictation::recorderFailure("audio open error: Device or resource busy", 1)
                     .contains("in use by another application"));
-        QCOMPARE(Dictation::recorderFailure("something unusual", 3),
-                 QString("The microphone recorder stopped: something unusual"));
-        QCOMPARE(Dictation::recorderFailure("", 3),
-                 QString("The microphone recorder stopped (exit code 3)."));
+        // Unknown lines stay out of the sentence; they are shown as details.
+        QVERIFY(!Dictation::recorderFailure("something unusual", 3).contains("something unusual"));
+        QVERIFY(Dictation::recorderFailure("", 3).startsWith("The microphone stopped"));
+        QVERIFY(Dictation::engineFailure("No speech-to-text engine was found. Install voxtype")
+                    .startsWith("Speech to text is not set up"));
+        QVERIFY(Dictation::engineFailure("No whisper.cpp model was found. Choose a ggml model")
+                    .contains("model file"));
+        QVERIFY(Dictation::engineFailure("No speech was recognized. Speak closer")
+                    .startsWith("No speech was recognized"));
+        QVERIFY(
+            Dictation::engineFailure("thread panicked").startsWith("Dictation could not finish"));
 
         Dictation::setRecorderCommand(
             {"/bin/sh", "-c", "echo 'error: pw_context_connect() failed: Host is down' >&2; exit 1"});
@@ -360,6 +416,63 @@ class DictationTests : public QObject {
         delete host;
     }
 
+    void failed_dictation_offers_try_again_and_settings_in_the_window() {
+        window.show();
+        Dictation::setRecorderCommand(
+            {"/bin/sh", "-c",
+             "echo 'error: pw_context_connect() failed: Host is down' >&2; exit 1"});
+        Dictation::start();
+        QTRY_VERIFY(!statuses.isEmpty());
+        auto *pill = Dictation::pill();
+        QVERIFY(pill->isVisible());
+        QCOMPARE(pill->parentWidget(), &window);
+        QVERIFY(window.rect().contains(pill->geometry()));
+        auto *message = pill->findChild<QLabel *>("muted");
+        QVERIFY(message->text().startsWith("Ranslator can't reach the audio server"));
+        QVERIFY(!message->text().contains("pw_context_connect"));
+        QVERIFY(message->toolTip().contains("pw_context_connect"));
+        auto *retry = pill->findChild<QPushButton *>("dictationRetry");
+        auto *settings = pill->findChild<QPushButton *>("dictationSettings");
+        QVERIFY(retry && retry->isVisible());
+        QVERIFY(settings && settings->isVisible());
+        QVERIFY(pill->findChild<QPushButton *>("primary")->isHidden());
+        screenshot(&window, "dictation-error-docked");
+        screenshot(pill, "dictation-error-actions");
+        // The failure stays until it is acted on, and Esc in the window dismisses it.
+        QTest::qWait(50);
+        QVERIFY(Dictation::isBusy());
+        QTest::keyClick(source, Qt::Key_Escape);
+        QVERIFY(!Dictation::isBusy());
+        QVERIFY(!pill->isVisible());
+
+        // Try again listens again.
+        statuses.clear();
+        Dictation::start();
+        QTRY_VERIFY(!statuses.isEmpty());
+        const auto raw = writeRaw("retry.raw", synthetic(100, 0));
+        Dictation::setRecorderCommand(
+            {"/bin/sh", "-c", "while :; do cat \"$1\"; sleep 0.1; done", "fake", raw});
+        retry->click();
+        QVERIFY(Dictation::isRecording());
+        QVERIFY(!retry->isVisible());
+        QTest::qWait(400);
+        Dictation::pill()->findChild<QPushButton *>("primary")->click();
+        QVERIFY(!Dictation::isRecording());
+        QTRY_VERIFY(!lastOfType("dictate_transcribe").isEmpty());
+        Modes::receive({{"type", "dictate_error"},
+                        {"id", lastOfType("dictate_transcribe")["id"]},
+                        {"text", "No speech-to-text engine was found. Install voxtype."}});
+        QVERIFY(message->text().startsWith("Speech to text is not set up"));
+        QCOMPARE(message->toolTip(),
+                 QString("No speech-to-text engine was found. Install voxtype."));
+        // Open settings opens Settings and dismisses the failure.
+        const int opened = settingsOpened;
+        settings->click();
+        QCOMPARE(settingsOpened, opened + 1);
+        QVERIFY(!Dictation::isBusy());
+        window.hide();
+    }
+
     void settings_collect_engine_options() {
         QWidget page;
         auto *form = new QFormLayout(&page);
@@ -378,7 +491,11 @@ class DictationTests : public QObject {
         QCOMPARE(engine->currentData().toString(), QString("custom"));
         auto *command = page.findChild<QLineEdit *>("dictateCommand");
         QCOMPARE(command->text(), QString("\"/opt/my stt\" {wav}"));
-        page.findChild<QLineEdit *>("dictateLanguage")->setText("ja");
+        // The spoken language is the searchable language picker; "auto" is its first entry.
+        auto *spoken = page.findChild<LanguagePicker *>("dictateLanguage");
+        QVERIFY(spoken);
+        QCOMPARE(spoken->value(), QString("auto"));
+        spoken->setValue("ja");
         page.findChild<QLineEdit *>("dictateModel")->setText("/models/ggml-small.bin");
         page.findChild<QCheckBox *>("dictateStopOnSilence")->setChecked(false);
         QJsonObject candidate{{"modes", QJsonObject{{"dictate", QJsonObject{{"enabled", true}}}}}};

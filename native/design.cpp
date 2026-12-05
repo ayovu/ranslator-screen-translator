@@ -1692,3 +1692,123 @@ void OverlayHint::place(QRect bar) {
     move(std::clamp(x, 8, std::max(8, view->width() - width() - 8)),
          std::clamp(y, 8, std::max(8, view->height() - height() - 8)));
 }
+
+QColor Design::errorColor() {
+    if (current.highContrast)
+        return current.dark ? QColor("#ff8a80") : QColor("#b00020");
+    return current.dark ? QColor("#ff6b6b") : QColor("#d70015");
+}
+
+DestructiveButton::DestructiveButton(const QString &text, QWidget *parent)
+    : GlassButton(text, parent) {
+    setDestructive(true);
+}
+void DestructiveButton::setDestructive(bool destructive) {
+    setProperty("role", destructive ? QStringLiteral("destructive") : QString());
+    update();
+}
+bool DestructiveButton::isDestructive() const {
+    return property("role").toString() == QLatin1String("destructive");
+}
+void DestructiveButton::paintEvent(QPaintEvent *event) {
+    if (!isDestructive()) {
+        GlassButton::paintEvent(event);
+        return;
+    }
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const auto &t = Design::theme();
+    const QRectF r = QRectF(rect()).adjusted(1, 1, -1, -1);
+    if (!isEnabled())
+        p.setOpacity(.35);
+    if (isDown()) {
+        p.translate(r.center());
+        p.scale(.97, .97);
+        p.translate(-r.center());
+    }
+    const qreal radius = r.height() / 2;
+    // A solid red fill with white text reads as "this deletes" in both themes.
+    QColor fill = t.dark ? QColor("#e5484d") : QColor("#d70015");
+    if (underMouse())
+        fill = fill.lighter(108);
+    if (isDown())
+        fill = fill.darker(110);
+    p.setPen(Qt::NoPen);
+    p.setBrush(fill);
+    p.drawRoundedRect(r, radius, radius);
+    if (hasFocus() && window()->testAttribute(Qt::WA_KeyboardFocusChange)) {
+        QColor ring = fill;
+        ring.setAlpha(150);
+        p.setPen(QPen(ring, 2));
+        p.setBrush(Qt::NoBrush);
+        p.drawRoundedRect(r.adjusted(-1, -1, 1, 1), radius + 1, radius + 1);
+    }
+    QFont font = this->font();
+    font.setWeight(QFont::Medium);
+    p.setFont(font);
+    p.setPen(Qt::white);
+    p.drawText(rect(), Qt::AlignCenter, text());
+}
+
+GlassSwitch::GlassSwitch(QWidget *parent) : QCheckBox(parent) {
+    setCursor(Qt::PointingHandCursor);
+    setAttribute(Qt::WA_Hover);
+    setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    knob.setDuration(180);
+    knob.setEasingCurve(QEasingCurve::OutCubic);
+    connect(&knob, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
+        position = value.toReal();
+        update();
+    });
+    connect(this, &QCheckBox::toggled, this, [this](bool on) {
+        knob.stop();
+        if (Design::theme().reducedMotion || !isVisible()) {
+            position = on ? 1 : 0;
+            update();
+            return;
+        }
+        knob.setStartValue(position);
+        knob.setEndValue(on ? 1.0 : 0.0);
+        knob.start();
+    });
+}
+void GlassSwitch::paintEvent(QPaintEvent *) {
+    if (knob.state() != QAbstractAnimation::Running)
+        position = isChecked() ? 1 : 0;
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const auto &t = Design::theme();
+    if (!isEnabled())
+        p.setOpacity(.35);
+    const QSizeF size(40, 24);
+    const QRectF track(QPointF((width() - size.width()) / 2, (height() - size.height()) / 2), size);
+    QColor off = t.dark ? QColor(255, 255, 255, 46) : QColor(0, 0, 0, 38);
+    if (t.highContrast)
+        off = t.secondary();
+    const auto mix = [](QColor a, QColor b, qreal k) {
+        return QColor::fromRgbF(
+            a.redF() + (b.redF() - a.redF()) * k, a.greenF() + (b.greenF() - a.greenF()) * k,
+            a.blueF() + (b.blueF() - a.blueF()) * k, a.alphaF() + (b.alphaF() - a.alphaF()) * k);
+    };
+    QColor fill = mix(off, t.accent, position);
+    if (underMouse())
+        fill = fill.lighter(106);
+    p.setPen(Qt::NoPen);
+    p.setBrush(fill);
+    p.drawRoundedRect(track, track.height() / 2, track.height() / 2);
+    const qreal diameter = track.height() - 4;
+    const QRectF dot(track.left() + 2 + (track.width() - diameter - 4) * position, track.top() + 2,
+                     diameter, diameter);
+    p.setBrush(QColor(0, 0, 0, 40));
+    p.drawEllipse(dot.translated(0, .8));
+    p.setBrush(Qt::white);
+    p.drawEllipse(dot);
+    if (hasFocus() && window()->testAttribute(Qt::WA_KeyboardFocusChange)) {
+        QColor ring = t.accent;
+        ring.setAlpha(150);
+        p.setPen(QPen(ring, 2));
+        p.setBrush(Qt::NoBrush);
+        p.drawRoundedRect(track.adjusted(-2, -2, 2, 2), track.height() / 2 + 2,
+                          track.height() / 2 + 2);
+    }
+}
