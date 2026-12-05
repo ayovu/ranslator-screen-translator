@@ -2598,22 +2598,100 @@ class Window : public GlassWindow {
     }
 
     // A capture mode (Snapshot, Translate screen, Search area, or a Snapshot of an opened image)
-    // hides the translator so that it is not in the screenshot. It returns when the mode ends,
-    // whatever ended it, with its size, state, text and focus; one that was not open stays
-    // closed. Switching from one capture mode to another is still the same absence.
-    struct ModeReturn {
-        bool pending = false, minimized = false, active = false;
+    // hides every Ranslator window (the translator, Settings and the dialogs opened from them) so
+    // that none is in the screenshot. They return when the mode ends, whatever ended it, in their
+    // previous stacking order, with their size, state and focus, the one that was active on top;
+    // one that was not open stays closed. Switching from one capture mode to another is still
+    // the same absence.
+    struct HiddenWindow {
+        QPointer<QWidget> widget;
         Qt::WindowStates state;
         QRect geometry;
         QPointer<QWidget> focus;
+    };
+    struct ModeReturn {
+        // Lowest first; with `active`, the last one was the active window.
+        QList<HiddenWindow> windows;
+        bool active = false;
+        bool pending() const { return !windows.isEmpty(); }
     } modeReturn;
+    // Windows of a return under way, shown one after another (lowest first) so the compositor
+    // stacks them in that order.
+    ModeReturn returning;
     QTimer *modeReturnTimer = nullptr;
-    // Called before a capture mode hides the translator.
+    // Ranslator's windows, least recently active first, for the stacking order above.
+    QList<QPointer<QWidget>> activationOrder;
+    void noteActivated(QWidget *widget) {
+        activationOrder.removeIf(
+            [widget](const auto &window) { return !window || window == widget; });
+        activationOrder.append(widget);
+    }
+    // The translator and the dialogs it opened (Settings, its packs and questions, Welcome).
+    bool ownWindow(QWidget *widget) const {
+        if (widget == this)
+            return true;
+        if (!widget || !widget->isWindow() || !qobject_cast<QDialog *>(widget))
+            return false;
+        for (auto *parent = widget->parentWidget(); parent; parent = parent->parentWidget())
+            if (parent == this)
+                return true;
+        return false;
+    }
+    QList<QWidget *> openOwnWindows() const {
+        QList<QWidget *> open;
+        const auto windows = QApplication::topLevelWidgets();
+        for (auto *widget : windows)
+            if (ownWindow(widget) && widget->isVisible() &&
+                (widget == this || !widget->isMinimized()))
+                open.append(widget);
+        return open;
+    }
+    static bool holds(const QList<HiddenWindow> &windows, const QWidget *widget) {
+        return std::any_of(windows.begin(), windows.end(),
+                           [widget](const auto &window) { return window.widget == widget; });
+    }
+    // Whether the translator, hidden for a capture mode, returns open (not minimized) after it.
+    bool translatorReturns() const {
+        for (const auto *pending : {&modeReturn, &returning})
+            for (const auto &window : pending->windows)
+                if (window.widget == this && !(window.state & Qt::WindowMinimized))
+                    return true;
+        return false;
+    }
+    // Called before a capture mode hides the windows. Windows opened while a mode runs, and
+    // those of a return still under way, join the ones already waiting.
     void noteModeStart() {
-        if (modeReturn.pending || !isVisible())
-            return;
-        modeReturn = {true,          isMinimized(), isActiveWindow(),
-                      windowState(), geometry(),    focusWidget()};
+        auto open = openOwnWindows();
+        open.removeIf([this](QWidget *widget) { return holds(modeReturn.windows, widget); });
+        const auto rank = [this](QWidget *widget) { return int(activationOrder.indexOf(widget)); };
+        std::stable_sort(open.begin(), open.end(),
+                         [&rank](QWidget *a, QWidget *b) { return rank(a) < rank(b); });
+        auto *active = QApplication::activeWindow();
+        const bool openActive = active && open.removeOne(active);
+        if (openActive)
+            open.append(active);
+        auto next = std::exchange(modeReturn, {});
+        for (auto *widget : open)
+            next.windows.append(
+                {widget, widget->windowState(), widget->geometry(), widget->focusWidget()});
+        if (openActive)
+            next.active = true;
+        auto rest = std::exchange(returning, {});
+        rest.windows.removeIf([&next](const auto &window) {
+            return !window.widget || holds(next.windows, window.widget);
+        });
+        if (!rest.windows.isEmpty()) {
+            next.windows.append(rest.windows);
+            next.active = rest.active;
+        }
+        modeReturn = next;
+    }
+    // Hides the windows noted by noteModeStart(), topmost first.
+    void hideForMode() {
+        for (auto it = modeReturn.windows.crbegin(); it != modeReturn.windows.crend(); ++it)
+            if (it->widget && it->widget != this)
+                it->widget->hide();
+        hide();
     }
     bool snapshotOpen() const {
         return std::any_of(snapshotViews.begin(), snapshotViews.end(),
@@ -2629,32 +2707,66 @@ class Window : public GlassWindow {
     // After anything that may end a capture mode; the check runs once the event that ended it
     // is handled, so a mode handing over to another one does not bring the translator back.
     void scheduleModeReturn() {
-        if (modeReturn.pending && modeReturnTimer)
+        if (modeReturn.pending() && modeReturnTimer)
             modeReturnTimer->start();
     }
     void returnAfterMode() {
-        if (!modeReturn.pending || captureInFlight || snapshotOpen() ||
+        if (!modeReturn.pending() || captureInFlight || snapshotOpen() ||
             Modes::open("screen_translate") || Modes::open("visual_search"))
             return;
-        const auto was = std::exchange(modeReturn, {});
-        if (isVisible() && !isMinimized())
-            return; // Already back, such as a result opened in the translator.
-        if (was.minimized) {
-            showMinimized();
+        returning = std::exchange(modeReturn, {});
+        returnNextWindow();
+    }
+    // Shows the lowest window still waiting, then the next one once the compositor has mapped
+    // it: shown together, the compositor may stack or activate them out of order.
+    void returnNextWindow() {
+        while (returning.pending()) {
+            const auto next = returning.windows.takeFirst();
+            auto *widget = next.widget.data();
+            // Closed meanwhile, or already back, such as a result opened in the translator.
+            if (!widget || (widget->isVisible() && !widget->isMinimized()))
+                continue;
+            const bool last = !returning.pending(), activate = last && returning.active;
+            if (last)
+                returning = {};
+            if (next.state & Qt::WindowMinimized) {
+                widget->showMinimized();
+                continue;
+            }
+            if (!(next.state & (Qt::WindowMaximized | Qt::WindowFullScreen)))
+                widget->setGeometry(next.geometry);
+            if (activate)
+                Activation::bringToFront(widget);
+            else
+                widget->show();
+            const QPointer<QWidget> focus =
+                next.focus ? next.focus : QPointer<QWidget>(widget == this ? sourceText : nullptr);
+            if (focus) {
+                focus->setFocus(Qt::OtherFocusReason);
+                QTimer::singleShot(0, widget, [widget, focus] {
+                    if (focus && widget->isVisible() && QApplication::activeWindow() == widget)
+                        focus->setFocus(Qt::OtherFocusReason);
+                });
+            }
+            if (last)
+                return;
+            // Waits until the window is on screen (at most 400 ms), then one more frame.
+            auto waited = std::make_shared<QElapsedTimer>();
+            waited->start();
+            auto *poll = new QTimer(this);
+            poll->setInterval(15);
+            connect(poll, &QTimer::timeout, this, [this, poll, waited, guard = QPointer(widget)] {
+                const bool exposed =
+                    guard && guard->windowHandle() && guard->windowHandle()->isExposed();
+                if (!exposed && guard && waited->elapsed() < 400)
+                    return;
+                poll->stop();
+                poll->deleteLater();
+                QTimer::singleShot(exposed ? 30 : 0, this, [this] { returnNextWindow(); });
+            });
+            poll->start();
             return;
         }
-        if (!(was.state & (Qt::WindowMaximized | Qt::WindowFullScreen)))
-            setGeometry(was.geometry);
-        if (was.active)
-            Activation::bringToFront(this);
-        else
-            show();
-        const auto focus = was.focus ? was.focus : QPointer<QWidget>(sourceText);
-        focus->setFocus(Qt::OtherFocusReason);
-        QTimer::singleShot(0, this, [this, focus] {
-            if (focus && isVisible() && QApplication::activeWindow() == this)
-                focus->setFocus(Qt::OtherFocusReason);
-        });
     }
     // A capture mode's button, tray entry or shortcut pressed while that mode runs ends it.
     void endCaptureMode(const QString &id) {
@@ -3540,7 +3652,7 @@ class Window : public GlassWindow {
             }
             noteModeStart();
             closeSnapshots();
-            hide();
+            hideForMode();
             Modes::captured(purpose, shot, screen);
             // A mode that could not open its view (such as an empty image) has ended.
             scheduleModeReturn();
@@ -3566,7 +3678,7 @@ class Window : public GlassWindow {
         // Open image… hides the translator as a capture does.
         noteModeStart();
         closeSnapshots();
-        hide();
+        hideForMode();
         const auto screenshotPath =
             shots.filePath(QUuid::createUuid().toString(QUuid::Id128) + ".png");
         if (!ensureShots() || !QFile::copy(path, screenshotPath)) {
@@ -3742,7 +3854,7 @@ class Window : public GlassWindow {
         captureInFlight = true;
         captureStarted.start();
         // Open mode overlays (Translate screen, Search screen area) must not be in the new shot.
-        captureNeedsFrameDelay = Modes::closeOverlays() || isVisible() ||
+        captureNeedsFrameDelay = Modes::closeOverlays() || !openOwnWindows().isEmpty() ||
                                  (quick && quick->isVisible()) || (overlay && overlay->isVisible());
         ++quickPlacementGeneration;
         quickPending = false;
@@ -3793,8 +3905,8 @@ class Window : public GlassWindow {
         });
     }
     void captureOnScreen(unsigned generation, int gnomeMonitor = -1) {
-        const bool wasVisible = isVisible() || captureNeedsFrameDelay;
-        hide();
+        const bool wasVisible = !openOwnWindows().isEmpty() || captureNeedsFrameDelay;
+        hideForMode();
         if (quick)
             quick->hide();
         closeSnapshots();
@@ -5291,6 +5403,9 @@ class Window : public GlassWindow {
             fitActionBar();
         if (event->type() == QEvent::WindowDeactivate && watched == this)
             lastDeactivated.start();
+        if (event->type() == QEvent::WindowActivate)
+            if (auto *widget = qobject_cast<QWidget *>(watched); widget && ownWindow(widget))
+                noteActivated(widget);
         if (event->type() == QEvent::WindowDeactivate) {
             if (auto *recorder = ShortcutRecorder::active();
                 recorder && watched == recorder->window())
@@ -5318,7 +5433,7 @@ class Window : public GlassWindow {
         GlassWindow::showEvent(e);
         // Opened while a capture mode runs (from the tray, or with a result): it is back, and
         // hiding it again before the mode ends is the user's choice.
-        modeReturn = {};
+        modeReturn.windows.removeIf([this](const auto &window) { return window.widget == this; });
         // Text that arrived while the window was hidden, such as a selection shown in the
         // popup, is fitted once it opens.
         if (fitTimer)
@@ -6019,7 +6134,7 @@ class Window : public GlassWindow {
         modeHost.status = [this](QString text) {
             setStatus(text);
             // A translator hidden for a capture mode returns and shows it in its status line.
-            if (!isVisible() && !modeReturn.pending && tray && !smokeMode)
+            if (!isVisible() && !translatorReturns() && tray && !smokeMode)
                 tray->showMessage(QStringLiteral("Ranslator"), text, QSystemTrayIcon::Information,
                                   5000);
         };
@@ -6306,7 +6421,7 @@ class Window : public GlassWindow {
             // An open translator shows the selection itself; the compact popup is for when it
             // is closed. One that a capture mode hid for its screenshot counts as open.
             const bool shown = isVisible() && !isMinimized();
-            const bool windowOpen = shown || (modeReturn.pending && !modeReturn.minimized);
+            const bool windowOpen = shown || translatorReturns();
             quickSession = config["popup_mode"].toBool(true) && !windowOpen;
             if (quickSession) {
                 hide();

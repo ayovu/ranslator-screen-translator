@@ -3994,6 +3994,122 @@ class UiTests : public QObject {
         QSKIP("Spectacle is a Linux capture backend.");
 #endif
     }
+    // Settings open with the translator: a capture mode hides both before the screenshot, and
+    // they return in their stacking order, the one that was active last (on top) with its focus.
+    // Settings open alone returns alone.
+    void capture_modes_hide_settings_and_return_it_on_top() {
+#ifdef Q_OS_LINUX
+        QTemporaryDir temporary;
+        const auto imagePath = temporary.filePath("screen.png");
+        QVERIFY(visualSearchScreen({800, 600}).save(imagePath));
+        QFile script(temporary.filePath("spectacle"));
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        // A fake Spectacle that writes the picture shortly after it is asked.
+        script.write("#!/bin/sh\n"
+                     "out=; while [ \"$#\" -gt 0 ]; do [ \"$1\" = --output ] && out=$2; shift; "
+                     "done\n(sleep 0.1; cp -- \"$RANSLATOR_TEST_IMAGE\" \"$out\") &\nexit 0\n");
+        script.close();
+        QVERIFY(script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        const auto oldPath = qgetenv("PATH"), oldDesktop = qgetenv("XDG_CURRENT_DESKTOP");
+        qputenv("PATH", temporary.path().toUtf8() + ":" + oldPath);
+        qputenv("XDG_CURRENT_DESKTOP", "KDE");
+        qputenv("RANSLATOR_TEST_IMAGE", imagePath.toUtf8());
+        const auto restore = qScopeGuard([=] {
+            qputenv("PATH", oldPath);
+            qputenv("XDG_CURRENT_DESKTOP", oldDesktop);
+            qunsetenv("RANSLATOR_TEST_IMAGE");
+        });
+        auto config = defaults();
+        config["capture_mode"] = "region";
+        Window window(config, true);
+        window.launch({{ "_window", true }});
+        QTRY_VERIFY(window.isVisible());
+        QPointer<QDialog> dialog = openSettingsDialog(window);
+        QVERIFY(dialog);
+        auto *typing = dialog->findChild<QCheckBox *>("translateAsYouType");
+        QVERIFY(typing);
+        // The order in which the windows are shown again.
+        struct Watcher : QObject {
+            QWidget *translator, *settings;
+            QStringList shown;
+            Watcher(QWidget *translator, QWidget *settings)
+                : translator(translator), settings(settings) {}
+            bool eventFilter(QObject *watched, QEvent *event) override {
+                if (event->type() == QEvent::Show && watched == translator)
+                    shown.append("translator");
+                if (event->type() == QEvent::Show && watched == settings)
+                    shown.append("settings");
+                return false;
+            }
+        } watcher(&window, dialog);
+        window.installEventFilter(&watcher);
+        dialog->installEventFilter(&watcher);
+        const auto view = []() -> QWidget * {
+            for (auto *widget : QApplication::topLevelWidgets())
+                if (widget->isVisible() && (dynamic_cast<SnapshotView *>(widget) ||
+                                            widget->objectName() == "screenTranslateOverlay" ||
+                                            widget->objectName() == "visualSearchOverlay"))
+                    return widget;
+            return nullptr;
+        };
+        const auto press = [&](const QString &mode) {
+            window.receive(mode == "snapshot" ? QJsonObject{{"type", "capture"}}
+                                              : QJsonObject{{"type", "mode"},
+                                                            { "mode",
+                                                              mode }});
+        };
+        // Offscreen windows are not activated by the platform: activate them in this order.
+        const auto activate = [&](QList<QWidget *> order) {
+            for (auto *widget : order) {
+                QApplication::setActiveWindow(widget);
+                QTRY_COMPARE(QApplication::activeWindow(), widget);
+            }
+        };
+        for (const QString mode : {"snapshot", "screen_translate", "visual_search"}) {
+            const QByteArray name = mode.toUtf8();
+            const char *what = name.constData();
+            // Settings active over the translator, its checkbox focused.
+            activate({&window, dialog});
+            typing->setFocus();
+            QTRY_VERIFY(typing->hasFocus());
+            press(mode);
+            QTRY_VERIFY2(view(), what);
+            QVERIFY2(!window.isVisible() && !dialog->isVisible(), what);
+            watcher.shown.clear();
+            QTest::keyClick(view(), Qt::Key_Escape);
+            QTRY_VERIFY2(window.isVisible() && dialog->isVisible(), what);
+            QCOMPARE(watcher.shown, QStringList({"translator", "settings"}));
+            QCOMPARE(dialog->focusWidget(), typing);
+            // The translator active over Settings comes back last.
+            activate({dialog, &window});
+            press(mode);
+            QTRY_VERIFY2(view(), what);
+            QVERIFY2(!window.isVisible() && !dialog->isVisible(), what);
+            watcher.shown.clear();
+            QTest::keyClick(view(), Qt::Key_Escape);
+            QTRY_VERIFY2(window.isVisible() && dialog->isVisible(), what);
+            QCOMPARE(watcher.shown, QStringList({"settings", "translator"}));
+            // Settings open, the translator closed: only Settings returns.
+            window.hide();
+            activate({dialog});
+            press(mode);
+            QTRY_VERIFY2(view(), what);
+            QVERIFY2(!dialog->isVisible(), what);
+            watcher.shown.clear();
+            QTest::keyClick(view(), Qt::Key_Escape);
+            QTRY_VERIFY2(dialog->isVisible(), what);
+            QTest::qWait(50);
+            QVERIFY2(!window.isVisible(), what);
+            QCOMPARE(watcher.shown, QStringList({"settings"}));
+            window.launch({{ "_window", true }});
+            QTRY_VERIFY(window.isVisible());
+        }
+        dialog->removeEventFilter(&watcher);
+        window.removeEventFilter(&watcher);
+#else
+        QSKIP("Spectacle is a Linux capture backend.");
+#endif
+    }
     void snapshot_reader_preserves_other_cards_and_shift_selection() {
         QImage image(800, 600, QImage::Format_RGB32);
         image.fill(Qt::white);
