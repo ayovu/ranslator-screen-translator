@@ -2295,10 +2295,13 @@ class Window : public GlassWindow {
         auto *provider = new GlassComboBox;
         provider->setObjectName("providerSelect");
         for (auto item : QList<QPair<QString, QString>>{
-                 {UiText::tr("Automatic · local Ollama, otherwise MyMemory"), "auto"},
+                 {UiText::tr("Automatic · local Ollama, otherwise Google, then MyMemory"), "auto"},
                  {UiText::tr("Ollama · local models"), "ollama"},
+                 {UiText::tr("Google Translate · free online, no account"), "google"},
+                 {UiText::tr("DeepL · API key (Free or Pro)"), "deepl"},
                  {UiText::tr("Compatible LLM API"), "compatible"},
                  {"LibreTranslate", "libretranslate"},
+                 {UiText::tr("Lingva · Google through a Lingva instance"), "lingva"},
                  {UiText::tr("MyMemory · free online service"), "mymemory"},
                  {UiText::tr("Local command / runtime"), "cli"}})
             provider->addItem(item.first, item.second);
@@ -2335,6 +2338,18 @@ class Window : public GlassWindow {
         auto *keyEnv = new QLineEdit(config["api_key_env"].toString());
         keyEnv->setObjectName("providerKeyEnv");
         providers->addRow(UiText::tr("Or environment variable"), keyEnv);
+        auto *formality = new GlassComboBox;
+        formality->setObjectName("providerFormality");
+        formality->addItem(UiText::tr("Default"), "");
+        formality->addItem(UiText::tr("More formal"), "prefer_more");
+        formality->addItem(UiText::tr("Less formal"), "prefer_less");
+        formality->setCurrentIndex(
+            std::max(0, formality->findData(config["formality"].toString())));
+        providers->addRow(UiText::tr("Formality"), formality);
+        auto *email = new QLineEdit(config["email"].toString());
+        email->setObjectName("providerEmail");
+        email->setPlaceholderText(UiText::tr("Optional · raises the free daily limit"));
+        providers->addRow(UiText::tr("Email for MyMemory"), email);
         auto *runtime = new GlassComboBox;
         runtime->setAccessibleName(UiText::tr("CLI runtime"));
         runtime->setObjectName("runtimeSelect");
@@ -2400,7 +2415,9 @@ class Window : public GlassWindow {
                                  ? QJsonValue(document.array())
                                  : QJsonValue(args->text())},
                 {"cli_free_only", freeOnly->isChecked()},
-                {"timeout_seconds", timeout->value()}};
+                {"timeout_seconds", timeout->value()},
+                {"formality", formality->currentData().toString()},
+                {"email", email->text().trimmed()}};
         };
         profiles->insert(*activeProfile, readProfile());
         auto canListModels = [=] {
@@ -2454,15 +2471,19 @@ class Window : public GlassWindow {
         connect(refresh, &QPushButton::clicked, dialog, refreshModels);
         auto updateProvider = [=] {
             const auto id = provider->currentData().toString();
-            endpoint->setPlaceholderText(id == "ollama"
-                                             ? UiText::tr("http://127.0.0.1:11434 (default)")
-                                             : "https://server/v1");
-            endpoint->setEnabled(id == "ollama" || id == "compatible" || id == "libretranslate");
+            endpoint->setPlaceholderText(
+                id == "ollama"   ? UiText::tr("http://127.0.0.1:11434 (default)")
+                : id == "lingva" ? UiText::tr("https://lingva.ml (default)")
+                : id == "deepl"  ? UiText::tr("Automatic from the key (api-free or api.deepl.com)")
+                                 : "https://server/v1");
+            endpoint->setEnabled(id == "ollama" || id == "compatible" || id == "libretranslate" ||
+                                 id == "lingva" || id == "deepl");
             model->setEnabled(id == "auto" || id == "ollama" || id == "compatible" ||
                               (id == "cli" && runtime->currentData().toString() != "custom"));
             refresh->setEnabled(canListModels() && !*loading);
-            key->setEnabled(id == "compatible" || id == "libretranslate");
+            key->setEnabled(id == "compatible" || id == "libretranslate" || id == "deepl");
             keyEnv->setEnabled(key->isEnabled());
+            formality->setEnabled(id == "deepl");
             cli->setEnabled(id == "cli");
             args->setEnabled(id == "cli");
             providers->setRowVisible(runtimeRow, id == "cli");
@@ -2474,17 +2495,38 @@ class Window : public GlassWindow {
             providers->setRowVisible(modelStatus, model->isEnabled());
             providers->setRowVisible(key, key->isEnabled());
             providers->setRowVisible(keyEnv, keyEnv->isEnabled());
+            providers->setRowVisible(formality, formality->isEnabled());
+            email->setEnabled(id == "mymemory");
+            providers->setRowVisible(email, email->isEnabled());
             providers->setRowVisible(cli, cli->isEnabled());
             providers->setRowVisible(args, args->isEnabled());
             providers->setRowVisible(timeout, id != "auto" && id != "mymemory");
             privacy->setText(
                 id == "auto"
                     ? UiText::tr(
-                          "Uses a local Ollama model when available. Otherwise, selected text "
-                          "is sent to MyMemory online.")
+                          "Uses a local Ollama model when available. Otherwise, or if it fails, "
+                          "selected text is sent online to Google Translate, then MyMemory. "
+                          "The widget shows which provider answered.")
                 : id == "ollama"
                     ? UiText::tr("Models run on your Ollama server. Use localhost to keep your "
                                  "words on this device.")
+                : id == "google"
+                    ? UiText::tr("Selected text is sent to Google without an account; Google's "
+                                 "terms and privacy policy apply. Long text is sent in parts. "
+                                 "Screenshots are processed on your device.")
+                : id == "deepl"
+                    ? UiText::tr("Selected text is sent to DeepL with your API key. Keys ending "
+                                 "in :fx use DeepL API Free automatically. Formality applies to "
+                                 "languages that support it.")
+                : id == "lingva"
+                    ? UiText::tr("Selected text is sent to the Lingva instance you enter, which "
+                                 "forwards it to Google. Public instances are often unavailable; "
+                                 "use one you host or trust.")
+                : id == "mymemory"
+                    ? UiText::tr("Selected text is sent to MyMemory online in pieces of up to "
+                                 "500 bytes. Its free daily quota is small; an email address, "
+                                 "sent with each request, raises it. Google Translate is usually "
+                                 "more reliable.")
                 : id == "cli"
                     ? UiText::tr(
                           "Custom: raw text on stdin, translation on stdout. Presets add a "
@@ -2534,6 +2576,9 @@ class Window : public GlassWindow {
                                                       .toJson(QJsonDocument::Compact)));
             freeOnly->setChecked(draft["cli_free_only"].toBool(true));
             timeout->setValue(draft["timeout_seconds"].toInt(90));
+            formality->setCurrentIndex(
+                std::max(0, formality->findData(draft["formality"].toString())));
+            email->setText(draft["email"].toString());
             *restoring = false;
             invalidateModels();
             updateProvider();
@@ -2880,6 +2925,8 @@ class Window : public GlassWindow {
                 }
             candidate["cli_args"] = parsed.array();
             candidate["timeout_seconds"] = timeout->value();
+            candidate["formality"] = formality->currentData().toString();
+            candidate["email"] = email->text().trimmed();
             profiles->insert(*activeProfile, readProfile());
             for (auto it = profiles->begin(); it != profiles->end(); ++it) {
                 const auto arguments = it.value().toObject()["cli_args"];
@@ -3415,6 +3462,10 @@ class Window : public GlassWindow {
             copyButton->setEnabled(true);
             route->setText(value["source"].toString().toUpper() + " → " +
                            value["target"].toString().toUpper());
+            // Automatic mode may answer with a fallback; name the provider that produced it.
+            const auto answered = value["provider"].toString();
+            if (!answered.isEmpty() && !providerLabel->text().startsWith(answered))
+                providerLabel->setText(answered);
             setStatus(UiText::tr("Ready · Change the target language to translate again."));
         } else if (type == "error") {
             if (value.contains("request_id") &&

@@ -711,6 +711,40 @@ class UiTests : public QObject {
         QVERIFY(key->text().isEmpty());
         dialog->close();
     }
+    void online_providers_show_only_their_own_fields() {
+        auto config = defaults();
+        config["provider"] = "deepl";
+        config["api_key"] = "test-only-token:fx";
+        config["formality"] = "prefer_less";
+        Window window(config, true);
+        named(&window, "Open settings")->click();
+        auto *dialog = window.findChild<QDialog *>();
+        auto *provider = dialog->findChild<QComboBox *>("providerSelect");
+        auto *endpoint = dialog->findChild<QLineEdit *>("providerEndpoint");
+        auto *key = dialog->findChild<QLineEdit *>("providerKey");
+        auto *formality = dialog->findChild<QComboBox *>("providerFormality");
+        auto *email = dialog->findChild<QLineEdit *>("providerEmail");
+        auto *model = dialog->findChild<QComboBox *>("providerModel");
+        named(dialog, "Translation")->click();
+        // Settings rows wrap their fields; a hidden row hides the field from the dialog.
+        auto shown = [dialog](QWidget *field) { return field->isVisibleTo(dialog); };
+        QCOMPARE(provider->currentData().toString(), QString("deepl"));
+        QVERIFY(shown(key) && shown(formality) && shown(endpoint) && !shown(email));
+        QCOMPARE(formality->currentData().toString(), QString("prefer_less"));
+        provider->setCurrentIndex(provider->findData("google"));
+        QVERIFY(!shown(endpoint) && !shown(key) && !shown(formality) && !shown(email) &&
+                !shown(model));
+        provider->setCurrentIndex(provider->findData("lingva"));
+        QVERIFY(shown(endpoint) && !shown(key));
+        provider->setCurrentIndex(provider->findData("mymemory"));
+        QVERIFY(shown(email) && !shown(key));
+        QVERIFY(email->text().isEmpty());
+        email->setText("someone@example.org");
+        provider->setCurrentIndex(provider->findData("deepl"));
+        QCOMPARE(key->text(), "test-only-token:fx");
+        QCOMPARE(formality->currentData().toString(), QString("prefer_less"));
+        dialog->close();
+    }
     void editing_endpoint_or_reopening_settings_invalidates_inflight_model_lists() {
         auto config = defaults();
         config["provider"] = "ollama";
