@@ -10,6 +10,7 @@
 #include "i18n.hpp"
 #include "language_picker.hpp"
 #include "modes.hpp"
+#include "placement.hpp"
 #include "portal.hpp"
 #include "reader.hpp"
 #include "shortcut_recorder.hpp"
@@ -39,6 +40,13 @@ static void send(QJsonObject value) {
         callback(bytes.constData());
 }
 static void action(const QString &id) { send({{"type", "action"}, {"action", id}}); }
+// Quitting closes every window; Settings must not ask about unsaved edits then, or the prompt
+// would cancel the quit after the controller has already stopped.
+static bool quitting = false;
+static void quitApplication() {
+    quitting = true;
+    qApp->quit();
+}
 static QLabel *label(const QString &text, const QString &name = {}) {
     auto *l = new QLabel(text);
     l->setObjectName(name);
@@ -132,6 +140,27 @@ static QString translatedRoute(QComboBox *source, const QJsonObject &value) {
     return (automatic && known ? UiText::tr("Detected %1 → %2") : UiText::tr("%1 → %2"))
         .arg(known ? detected.toUpper() : UiText::tr("Auto"), value["target"].toString().toUpper());
 }
+
+// Settings is its own top-level window: a transient of the (often hidden) translator would make
+// KWin raise the translator together with it. Closing with unsaved edits asks first.
+class SettingsDialog : public GlassDialog {
+  protected:
+    void showEvent(QShowEvent *event) override {
+        if (auto *handle = windowHandle())
+            handle->setTransientParent(nullptr);
+        GlassDialog::showEvent(event);
+    }
+
+  public:
+    using GlassDialog::GlassDialog;
+    // Returns false to keep the dialog open.
+    std::function<bool()> confirmClose;
+    void reject() override {
+        if (!quitting && confirmClose && !confirmClose())
+            return;
+        GlassDialog::reject();
+    }
+};
 
 class NumberField : public QSpinBox {
     void insetText() { lineEdit()->setTextMargins(12, 0, 2, 0); }
@@ -359,6 +388,8 @@ class SnapshotCard : public GlassSurface {
         for (auto *child : findChildren<QWidget *>())
             child->installEventFilter(this);
         new ReaderKeyFilter(this, [this] { return reading; }, [this] { setReading(false); });
+        // Plasma Wayland: a layer-shell overlay can be placed at the pointer; see placement.hpp.
+        Placement::useLayerShell(this);
     }
     bool isReading() const { return reading; }
     void focusReadingText() { result->setFocus(); }
@@ -1782,6 +1813,9 @@ class QuickPopup : public GlassWindow {
     QString requestedSource = "auto", requestedTarget = "auto";
     bool opening = false, reading = false, userSized = false, programmaticSize = false;
     QRect compactGeometry;
+    // Where showPrepared() put the popup: layer-shell surfaces do not report their position.
+    QPointer<QScreen> placedOn;
+    QPoint placedAt;
     std::function<void()> dismissed;
 
   protected:
@@ -1922,7 +1956,12 @@ class QuickPopup : public GlassWindow {
                                           : UiText::tr("Read translation full screen"));
         reader->setToolTip(reader->accessibleName());
         if (reading) {
-            Capture::showOnScreen(this, screen(), true);
+            if (!Placement::fill(this, placedOn ? placedOn.data() : screen()))
+                Capture::showOnScreen(this, screen(), true);
+        } else if (Placement::isLayerShell(this)) {
+            resize(compactGeometry.size());
+            if (wasVisible)
+                Placement::showAt(this, placedOn, placedAt);
         } else {
             setWindowState(Qt::WindowNoState);
             setGeometry(compactGeometry);
@@ -1944,29 +1983,42 @@ class QuickPopup : public GlassWindow {
         copy->setEnabled(false);
         retry->hide();
         caption->setText(UiText::tr("TRANSLATION"));
-        requestedSource = requestedTarget = "auto";
+        requestedSource = "auto";
+        // A target chosen by hand earlier stays chosen; see Window::rememberTarget().
+        requestedTarget = config["last_target"].toString("auto");
+        if (requestedTarget.isEmpty())
+            requestedTarget = "auto";
         source->setItemText(0, UiText::tr("Auto"));
         source->setToolTip(UiText::tr("Detect the source language, or choose it yourself."));
         setLanguage(source, "auto");
-        setLanguage(target, "auto");
         target->setItemText(0, UiText::tr("Auto · %1 / %2")
                                    .arg(config["preferred_language"].toString().toUpper(),
                                         config["fallback_language"].toString().toUpper()));
+        setLanguage(target, requestedTarget);
+        // Wayland reports the pointer only over this app's own windows, such as Snapshot.
+        const bool pointerKnown =
+            targetScreen || !QGuiApplication::platformName().startsWith("wayland");
         if (reveal)
-            showPrepared(targetScreen, QCursor::pos());
+            showPrepared(targetScreen, QCursor::pos(), pointerKnown);
         else
             hide();
     }
-    void showPrepared(QScreen *targetScreen, QPoint cursor) {
+    // Shows the popup next to `cursor` (global logical coordinates) on `targetScreen`, or in
+    // the upper middle of the screen when the pointer position is unknown.
+    void showPrepared(QScreen *targetScreen, QPoint cursor, bool cursorKnown = true) {
         opening = true;
         auto *screen = targetScreen ? targetScreen : Capture::fallbackScreen();
-        setScreen(screen);
-        winId();
-        windowHandle()->setScreen(screen);
+        if (!Placement::isLayerShell(this)) {
+            setScreen(screen);
+            winId();
+            windowHandle()->setScreen(screen);
+        }
         if (screen) {
             const auto area = screen->availableGeometry();
-            move(qBound(area.left(), cursor.x() + 18, area.right() - width()),
-                 qBound(area.top(), cursor.y() + 20, area.bottom() - height()));
+            placedOn = screen;
+            placedAt = cursorKnown ? Placement::popupPosition(area, size(), cursor)
+                                   : Placement::fallbackPosition(area, size());
+            Placement::showAt(this, screen, placedAt);
         }
         Activation::bringToFront(this);
         QTimer::singleShot(120, this, [this] { opening = false; });
@@ -2049,6 +2101,14 @@ class Window : public GlassWindow {
     QLabel *characterCount = nullptr;
     QPushButton *swapButton = nullptr, *clearButton = nullptr;
     QPushButton *listenSource = nullptr, *listenResult = nullptr;
+    // One-click target languages under the language bar (recent hand-picked targets).
+    QHBoxLayout *chipRow = nullptr;
+    QList<QPointer<QPushButton>> chips;
+    // When the translator last lost activation: a tray click may arrive just after.
+    QElapsedTimer lastDeactivated;
+    QPointer<QDialog> welcome;
+    bool closeSettingsAfterSave = false;
+    std::function<void()> settingsSaved;
     // Text panes stack vertically and sit side by side in a wide window.
     QBoxLayout *panes = nullptr;
     QTemporaryDir shots{Capture::temporaryDirectoryTemplate()};
@@ -2101,8 +2161,9 @@ class Window : public GlassWindow {
         syncAutostart();
     }
     void updateLanguageHint() {
-        Languages::seedRecent(
-            {config["preferred_language"].toString(), config["fallback_language"].toString()});
+        Languages::seedRecent(recentTargets() +
+                              QStringList{config["preferred_language"].toString(),
+                                          config["fallback_language"].toString()});
         const QSignalBlocker blocker(targetLanguage);
         targetLanguage->setItemText(0, UiText::tr("Auto · %1 / %2")
                                            .arg(config["preferred_language"].toString().toUpper(),
@@ -2226,12 +2287,319 @@ class Window : public GlassWindow {
         if (quick)
             quick->hide();
         Activation::bringToFront(this, {}, true);
+        if (welcomeDue() && !welcome && !smokeMode)
+            QTimer::singleShot(0, this, [this] { showWelcome(); });
         sourceText->setFocus(Qt::OtherFocusReason);
         QTimer::singleShot(0, this, [this] {
             if (isVisible() && QApplication::activeWindow() == this)
                 sourceText->setFocus(Qt::OtherFocusReason);
         });
     }
+
+  public:
+    // Tray icon: a click toggles the translator (Plasma convention), a middle click starts
+    // Snapshot.
+    void trayActivated(QSystemTrayIcon::ActivationReason reason) {
+        if (reason == QSystemTrayIcon::Trigger) {
+            const bool inFront = isVisible() && !isMinimized() &&
+                                 (isActiveWindow() ||
+                                  (lastDeactivated.isValid() && lastDeactivated.elapsed() < 400));
+            if (inFront)
+                hide();
+            else
+                showCard();
+        } else if (reason == QSystemTrayIcon::MiddleClick) {
+            action("snapshot");
+        }
+    }
+    void translateClipboard() {
+        showCard();
+        // Wayland offers the clipboard to the focused client, so read it once the translator
+        // is in front.
+        QTimer::singleShot(QGuiApplication::platformName().startsWith("wayland") ? 200 : 0, this,
+                           [this] {
+                               const auto text = QApplication::clipboard()->text();
+                               if (text.trimmed().isEmpty()) {
+                                   setStatus(UiText::tr("The clipboard has no text to translate."));
+                                   return;
+                               }
+                               setSourceText(text);
+                               translate();
+                           });
+    }
+    void openImage() {
+        QString path = QFileDialog::getOpenFileName(
+            this, UiText::tr("Translate text in an image"), {},
+            UiText::tr("Images") + " (*.png *.jpg *.jpeg *.webp *.bmp)");
+        if (!path.isEmpty())
+            loadImage(path);
+    }
+    QString rememberedTarget() const {
+        const auto target = config["last_target"].toString("auto");
+        return target.isEmpty() ? QString("auto") : target;
+    }
+    QStringList recentTargets() const {
+        QStringList codes;
+        for (const auto &code : config["recent_targets"].toArray())
+            if (!code.toString().isEmpty() && code.toString() != "auto")
+                codes.append(code.toString());
+        return codes;
+    }
+    // A target language chosen by hand (picker, popup or chip) is used for later selections
+    // too, and across restarts. A language already among the chips keeps its place, so the
+    // chips do not jump around under the pointer.
+    void rememberTarget(const QString &code) {
+        if (code.isEmpty())
+            return;
+        auto recent = recentTargets();
+        if (code != "auto" && !chipTargets().contains(code)) {
+            recent.prepend(code);
+            while (recent.size() > 3)
+                recent.removeLast();
+        }
+        if (code == rememberedTarget() && recent == recentTargets())
+            return;
+        config["last_target"] = code;
+        config["recent_targets"] = QJsonArray::fromStringList(recent);
+        send({{"type", "ui_state"},
+              {"last_target", code},
+              {"recent_targets", config["recent_targets"]}});
+        updateTargetChips();
+    }
+    // Up to three chips: recent targets first, then the preferred and fallback languages.
+    QStringList chipTargets() const {
+        auto codes = recentTargets();
+        for (const auto &code :
+             {config["preferred_language"].toString(), config["fallback_language"].toString()})
+            if (codes.size() < 3 && !code.isEmpty() && !codes.contains(code))
+                codes.append(code);
+        return codes.mid(0, 3);
+    }
+    void updateTargetChips() {
+        if (!chipRow)
+            return;
+        for (auto &chip : chips)
+            if (chip) {
+                chipRow->removeWidget(chip);
+                chip->hide();
+                chip->deleteLater();
+            }
+        chips.clear();
+        const auto current = languageValue(targetLanguage);
+        int index = 0;
+        for (const auto &code : chipTargets()) {
+            const auto *entry = Languages::find(code);
+            const auto name = entry ? entry->localized : code;
+            auto *chip = button(entry ? entry->native : code.toUpper(), "targetChip");
+            chip->setProperty("quiet", true);
+            chip->setProperty("chip", true);
+            chip->setProperty("language", code);
+            chip->setCheckable(true);
+            chip->setChecked(code == current);
+            chip->setFixedHeight(28);
+            chip->setFocusPolicy(Qt::TabFocus);
+            chip->setAccessibleName(UiText::tr("Translate into %1").arg(name));
+            chip->setToolTip(UiText::tr("Translate into %1 · %2")
+                                 .arg(name, QKeySequence(Qt::ALT | (Qt::Key_1 + index))
+                                                .toString(QKeySequence::NativeText)));
+            connect(chip, &QPushButton::clicked, this, [this, code] { chooseTarget(code); });
+            chipRow->addWidget(chip);
+            chip->show(); // Widgets added to a visible window stay hidden otherwise.
+            chips.append(chip);
+            ++index;
+        }
+    }
+    void syncTargetChips() {
+        const auto current = languageValue(targetLanguage);
+        for (auto &chip : chips)
+            if (chip)
+                chip->setChecked(chip->property("language").toString() == current);
+    }
+    void chooseTarget(const QString &code) {
+        setLanguage(targetLanguage, code);
+        rememberTarget(code);
+        syncTargetChips();
+        if (!sourceText->toPlainText().trimmed().isEmpty())
+            translate(true);
+    }
+    // Esc in the translator: first leave the text or language field, then hide the window.
+    void escapePressed() {
+        if (auto *popup = QApplication::activePopupWidget()) {
+            popup->close();
+            return;
+        }
+        if (auto *picker = LanguagePicker::active()) {
+            picker->hidePopup();
+            return;
+        }
+        auto *focus = focusWidget();
+        const bool editingText =
+            focus == sourceText && !sourceText->toPlainText().trimmed().isEmpty();
+        if (focus && (editingText || qobject_cast<QLineEdit *>(focus))) {
+            focus->clearFocus();
+            setStatus(UiText::tr("Press Esc again to hide the translator."));
+            return;
+        }
+        hide();
+    }
+    QString privacyNote() const {
+        const auto provider = config["provider"].toString("auto");
+        if (provider == "auto")
+            return UiText::tr("Automatic mode translates on this computer with Ollama when it is "
+                              "installed. Otherwise the text you translate is sent to Google "
+                              "Translate or MyMemory.");
+        if (provider == "ollama")
+            return UiText::tr("Translations stay on this computer with Ollama.");
+        if (provider == "cli")
+            return UiText::tr("Translations run through your local command, which may contact "
+                              "its own online service.");
+        const QHash<QString, QString> names{{"google", "Google Translate"},
+                                            {"deepl", "DeepL"},
+                                            {"lingva", "Lingva"},
+                                            {"mymemory", "MyMemory"}};
+        const auto host = QUrl(config["endpoint"].toString()).host();
+        const auto name = names.value(provider, host.isEmpty() ? provider : host);
+        return UiText::tr("The text you translate is sent to %1.").arg(name);
+    }
+    // First launch: what the shortcuts do and where text goes. Any way of closing it counts as
+    // seen, so it never comes back.
+    void showWelcome() {
+        if (welcome) {
+            Activation::bringToFront(welcome);
+            return;
+        }
+        auto *card = new GlassDialog(this);
+        welcome = card;
+        card->setObjectName("welcome");
+        card->setAttribute(Qt::WA_DeleteOnClose);
+        card->setWindowTitle(UiText::tr("Welcome to Ranslator"));
+        card->setMinimumWidth(580);
+        auto *layout = new QVBoxLayout(card);
+        layout->setContentsMargins(46, 40, 46, 38);
+        layout->setSpacing(10);
+        auto *top = new QHBoxLayout;
+        top->addWidget(label(UiText::tr("WELCOME"), "eyebrow"));
+        top->addStretch();
+        auto *close = iconButton("close", UiText::tr("Close welcome"));
+        top->addWidget(close);
+        layout->addLayout(top);
+        auto *title = label(UiText::tr("Translate anything you can select or see."), "heading");
+        title->setWordWrap(true);
+        layout->addWidget(title);
+        auto *intro =
+            label(UiText::tr("Ranslator waits in the system tray. Use these shortcuts in any app:"),
+                  "muted");
+        intro->setWordWrap(true);
+        layout->addWidget(intro);
+        layout->addSpacing(4);
+        auto *list = new GlassSurface;
+        list->setObjectName("welcomeShortcuts");
+        auto *rows = new QVBoxLayout(list);
+        rows->setContentsMargins(16, 6, 16, 6);
+        rows->setSpacing(0);
+        const bool selectionKey =
+            !config["translate_selection"].toObject()["sequence"].toString().isEmpty();
+        struct Row {
+            QString id, glyph, title, detail;
+        };
+        const QList<Row> entries{
+            {selectionKey ? "translate_selection" : "once", "select",
+             UiText::tr("Translate selection"),
+             UiText::tr("Select text in any app, then press the shortcut.")},
+            {"snapshot", "scan", UiText::tr("Snapshot"),
+             UiText::tr("Drag over text on the screen to translate it.")},
+            {"screen_translate", "language", Modes::title("screen_translate"),
+             UiText::tr("Translate everything on the screen in place.")},
+            {"visual_search", "search", Modes::title("visual_search"),
+             UiText::tr("Circle part of the screen to search the web for it.")},
+            {"dictate", "mic", Modes::title("dictate"),
+             UiText::tr("Speak instead of typing into the translator.")}};
+        bool first = true;
+        for (const auto &entry : entries) {
+            if (Modes::title(entry.id) != entry.id && !Modes::enabled(config, entry.id))
+                continue;
+            if (!first) {
+                auto *rule = new QFrame;
+                rule->setObjectName("welcomeRule");
+                rule->setFixedHeight(1);
+                rows->addWidget(rule);
+            }
+            first = false;
+            auto *row = new QHBoxLayout;
+            row->setContentsMargins(0, 10, 0, 10);
+            row->setSpacing(14);
+            auto *icon = new QLabel;
+            icon->setFixedSize(22, 22);
+            const qreal ratio = qMax<qreal>(2, card->devicePixelRatioF());
+            QPixmap glyph(QSize(22, 22) * ratio);
+            glyph.setDevicePixelRatio(ratio);
+            glyph.fill(Qt::transparent);
+            {
+                QPainter painter(&glyph);
+                Design::drawGlyph(painter, entry.glyph, QRectF(1, 1, 20, 20),
+                                  Design::theme().accent, false);
+            }
+            icon->setPixmap(glyph);
+            row->addWidget(icon, 0, Qt::AlignVCenter);
+            auto *text = new QVBoxLayout;
+            text->setSpacing(2);
+            text->addWidget(label(entry.title, "rowTitle"));
+            auto *detail = label(entry.detail, "muted");
+            detail->setWordWrap(true);
+            text->addWidget(detail);
+            row->addLayout(text, 1);
+            const auto keys = bindingDescription(entry.id.toUtf8().constData());
+            auto *keycap = label(keys.isEmpty() ? UiText::tr("Not set") : keys, "keycap");
+            keycap->setProperty("unset", keys.isEmpty());
+            if (keys.isEmpty())
+                keycap->setToolTip(UiText::tr(
+                    "Choose a shortcut in Settings → Shortcuts, or start it from the tray menu."));
+            row->addWidget(keycap, 0, Qt::AlignVCenter);
+            rows->addLayout(row);
+        }
+        layout->addWidget(list);
+        layout->addSpacing(6);
+        auto *privacy = label(privacyNote(), "muted");
+        privacy->setObjectName("welcomePrivacy");
+        privacy->setProperty("muted", true);
+        privacy->setWordWrap(true);
+        layout->addWidget(privacy);
+        layout->addSpacing(10);
+        auto *buttons = new QHBoxLayout;
+        buttons->setSpacing(10);
+        auto *engine = button(UiText::tr("Translation settings"));
+        engine->setObjectName("welcomeEngine");
+        engine->setProperty("glyph", "settings");
+        engine->setFixedHeight(36);
+        buttons->addWidget(engine);
+        buttons->addStretch();
+        auto *done = button(UiText::tr("Got it"), "primary");
+        done->setMinimumWidth(120);
+        done->setFixedHeight(36);
+        done->setDefault(true);
+        buttons->addWidget(done);
+        layout->addLayout(buttons);
+        connect(close, &QPushButton::clicked, card, &QDialog::reject);
+        connect(done, &QPushButton::clicked, card, &QDialog::accept);
+        connect(engine, &QPushButton::clicked, this, [this, card] {
+            card->accept();
+            openSettings();
+            if (settings)
+                namedPreviewPage(settings, UiText::tr("Translation"));
+        });
+        connect(card, &QDialog::finished, this, [this] {
+            if (config["welcome_shown"].toBool(false))
+                return;
+            config["welcome_shown"] = true;
+            send({{"type", "ui_state"}, {"welcome_shown", true}});
+        });
+        card->adjustSize();
+        if (!smokeMode)
+            Activation::bringToFront(card);
+    }
+    bool welcomeDue() const { return !config["welcome_shown"].toBool(true); }
+
+  private:
     static QKeySequence translateKeys() {
         // Command-Return on a Mac (Meta is Command with AA_MacDontSwapCtrlAndMeta); Ctrl+Return
         // elsewhere.
@@ -3098,7 +3466,7 @@ class Window : public GlassWindow {
             Activation::bringToFront(settings, {}, true);
             return;
         }
-        auto *dialog = new GlassDialog(this);
+        auto *dialog = new SettingsDialog(this);
         settings = dialog;
         dialog->setAttribute(Qt::WA_DeleteOnClose);
         dialog->setWindowTitle(UiText::tr("Ranslator Settings"));
@@ -3150,10 +3518,9 @@ class Window : public GlassWindow {
             auto *nav = button(title);
             nav->setProperty("navigation", true);
             nav->setProperty("quiet", true);
-            nav->setProperty(
-                "glyph",
-                QStringList{"language", "spark", "keyboard", "scan", "appearance", "power", "select"}
-                    .value(index));
+            nav->setProperty("glyph", QStringList{"language", "spark", "keyboard", "scan",
+                                                  "appearance", "power", "modes"}
+                                          .value(index));
             nav->setMinimumHeight(42);
             nav->setCheckable(true);
             group->addButton(nav, index);
@@ -3831,6 +4198,8 @@ class Window : public GlassWindow {
         modeRows.heading = [](const QString &text) { return label(text, "sectionHeading"); };
         modeRows.help = [](const QString &text) {
             auto *help = label(text, "muted");
+            // Modes may rename a hint to find it again; the property keeps it muted.
+            help->setProperty("muted", true);
             help->setWordWrap(true);
             return help;
         };
@@ -3846,9 +4215,10 @@ class Window : public GlassWindow {
         buttons->addButton(button(UiText::tr("Close")), QDialogButtonBox::RejectRole);
         layout->addWidget(buttons);
         connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
-        connect(buttons, &QDialogButtonBox::accepted, dialog, [=, this] {
-            error->setStyleSheet("");
-            auto candidate = config;
+        // Builds the settings to save from the form; returns a problem to show instead.
+        const std::function<QString(QJsonObject &)> collectSettings =
+            [=, this](QJsonObject &candidate) -> QString {
+            candidate = config;
             for (const auto &collect : *modeCollectors)
                 collect(candidate);
             candidate["ui_language"] = interfaceLanguage->currentData().toString();
@@ -3868,13 +4238,11 @@ class Window : public GlassWindow {
             QJsonParseError parse;
             auto parsed = QJsonDocument::fromJson(args->text().toUtf8(), &parse);
             if (parse.error != QJsonParseError::NoError || !parsed.isArray()) {
-                error->setText(UiText::tr("CLI arguments must be a JSON array of strings."));
-                return;
+                return UiText::tr("CLI arguments must be a JSON array of strings.");
             }
             for (auto value : parsed.array())
                 if (!value.isString()) {
-                    error->setText(UiText::tr("Every CLI argument must be a string."));
-                    return;
+                    return UiText::tr("Every CLI argument must be a string.");
                 }
             candidate["cli_args"] = parsed.array();
             candidate["timeout_seconds"] = timeout->value();
@@ -3887,9 +4255,8 @@ class Window : public GlassWindow {
                 for (const auto &argument : arguments.toArray())
                     valid = valid && argument.isString();
                 if (!valid) {
-                    error->setText(UiText::tr("Fix the CLI argument array in %1 before saving.")
-                                       .arg(it.key()));
-                    return;
+                    return UiText::tr("Fix the CLI argument array in %1 before saving.")
+                        .arg(it.key());
                 }
             }
             candidate["provider_profiles"] = *profiles;
@@ -3914,16 +4281,89 @@ class Window : public GlassWindow {
             }
             auto problem = validateShortcuts(candidate);
             if (!problem.isEmpty()) {
+                return problem;
+            }
+            return {};
+        };
+        auto saveSettings = [=, this] {
+            error->setStyleSheet("");
+            QJsonObject candidate;
+            const auto problem = collectSettings(candidate);
+            if (!problem.isEmpty()) {
                 error->setText(problem);
-                return;
+                return false;
             }
             send({{"type", "save_config"}, {"config", candidate}});
-        });
+            return true;
+        };
+        connect(buttons, &QDialogButtonBox::accepted, dialog, [saveSettings] { saveSettings(); });
+        // Unsaved edits: the form compared with what it showed when it opened or last saved.
+        // Remembered interface state (target language, welcome card) is not a settings edit.
+        auto settled = [](QJsonObject values) {
+            for (const auto *key : {"last_target", "recent_targets", "welcome_shown"})
+                values.remove(key);
+            return values;
+        };
+        const auto baseline = std::make_shared<QJsonObject>();
+        collectSettings(*baseline);
+        // A model list that fills in the model field is not an edit: an unedited form stays
+        // unedited.
+        onModels = [=, this, modelsArrived = onModels,
+                    open = QPointer<SettingsDialog>(dialog)](QJsonObject value) {
+            QJsonObject before;
+            const bool clean =
+                open && collectSettings(before).isEmpty() && settled(before) == settled(*baseline);
+            modelsArrived(value);
+            if (clean && open) {
+                *baseline = {};
+                collectSettings(*baseline);
+            }
+        };
+        closeSettingsAfterSave = false;
+        settingsSaved = [=, this, guard = QPointer<SettingsDialog>(dialog)] {
+            if (!guard)
+                return;
+            *baseline = {};
+            collectSettings(*baseline);
+            if (std::exchange(closeSettingsAfterSave, false))
+                guard->reject();
+        };
+        // Asks without a nested event loop; the choice closes, saves or keeps the dialog.
+        const auto discarding = std::make_shared<bool>(false);
+        dialog->confirmClose = [=, this]() -> bool {
+            QJsonObject current;
+            const auto problem = collectSettings(current);
+            if (*discarding || (problem.isEmpty() && settled(current) == settled(*baseline)))
+                return true;
+            if (dialog->findChild<QMessageBox *>("unsavedSettings"))
+                return false;
+            auto *box = new QMessageBox(
+                QMessageBox::Question, UiText::tr("Unsaved changes"),
+                UiText::tr("Save your changes before closing Settings?"),
+                QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, dialog);
+            box->setObjectName("unsavedSettings");
+            box->setAttribute(Qt::WA_DeleteOnClose);
+            box->setDefaultButton(QMessageBox::Save);
+            box->setWindowModality(Qt::WindowModal);
+            connect(box, &QMessageBox::finished, dialog, [=, this] {
+                const auto choice = box->standardButton(box->clickedButton());
+                if (choice == QMessageBox::Discard) {
+                    *discarding = true;
+                    dialog->reject();
+                } else if (choice == QMessageBox::Save && saveSettings()) {
+                    closeSettingsAfterSave = true; // Closes once the settings are saved.
+                }
+            });
+            box->open();
+            return false;
+        };
         Activation::bringToFront(dialog);
     }
 
   protected:
     bool eventFilter(QObject *watched, QEvent *event) override {
+        if (event->type() == QEvent::WindowDeactivate && watched == this)
+            lastDeactivated.start();
         if (event->type() == QEvent::WindowDeactivate) {
             if (auto *recorder = ShortcutRecorder::active();
                 recorder && watched == recorder->window())
@@ -3947,7 +4387,7 @@ class Window : public GlassWindow {
             e->ignore();
         } else {
             send({{"type", "quit"}});
-            qApp->quit();
+            quitApplication();
         }
     }
 
@@ -3993,6 +4433,7 @@ class Window : public GlassWindow {
         sourceLanguage->setMinimumWidth(140);
         targetLanguage->setMinimumWidth(140);
         updateLanguageHint();
+        setLanguage(targetLanguage, rememberedTarget());
         langs->addWidget(sourceLanguage, 1);
         swapButton = iconButton("swap", UiText::tr("Swap languages"));
         swapButton->setToolTip(UiText::tr("Swap languages and texts · %1")
@@ -4018,6 +4459,23 @@ class Window : public GlassWindow {
                 translate();
         });
         layout->addWidget(languageSurface);
+        chipRow = new QHBoxLayout;
+        chipRow->setContentsMargins(0, 0, 4, 0);
+        chipRow->setSpacing(4);
+        chipRow->addStretch(1);
+        layout->addLayout(chipRow);
+        updateTargetChips();
+        connect(targetLanguage, &QComboBox::currentIndexChanged, this,
+                [this] { syncTargetChips(); });
+        connect(targetLanguage->lineEdit(), &QLineEdit::textChanged, this,
+                [this] { syncTargetChips(); });
+        for (int index = 0; index < 3; ++index) {
+            auto *keys = new QShortcut(QKeySequence(Qt::ALT | (Qt::Key_1 + index)), this);
+            connect(keys, &QShortcut::activated, this, [this, index] {
+                if (index < chips.size() && chips[index])
+                    chips[index]->click();
+            });
+        }
         auto *sourceSurface = new GlassSurface;
         sourceSurface->setObjectName("sourceEditorSurface");
         sourceSurface->setProperty("pane", "input");
@@ -4141,12 +4599,15 @@ class Window : public GlassWindow {
         connect(stopButton, &QPushButton::clicked, this, [] { send({{"type", "cancel"}}); });
         connect(translateButton, &QPushButton::clicked, this, [this] { translate(); });
         setupTypingConveniences();
+        // Actions, not a segmented control: Select once and Snapshot start something, Auto
+        // translate is a toggle that reads "Auto: on" while active, and ⋯ holds the other ways in.
         auto *modeSurface = new GlassSurface;
+        modeSurface->setObjectName("actionBar");
         modeSurface->setProperty("radius", 26);
         auto *modes = new QHBoxLayout(modeSurface);
-        modes->setContentsMargins(5, 5, 5, 5);
-        modes->setSpacing(3);
-        onceButton = button(UiText::tr("Select"));
+        modes->setContentsMargins(6, 5, 6, 5);
+        modes->setSpacing(4);
+        onceButton = button(UiText::tr("Select once"));
         onceButton->setAccessibleName(UiText::tr("Select text"));
         onceButton->setProperty("glyph", "select");
         onceButton->setCheckable(true);
@@ -4154,14 +4615,45 @@ class Window : public GlassWindow {
         continuousButton->setAccessibleName(UiText::tr("Keep listening"));
         continuousButton->setProperty("glyph", "loop");
         continuousButton->setCheckable(true);
-        auto *snapshot = button(UiText::tr("Screen"));
+        auto *snapshot = button(UiText::tr("Snapshot"));
         snapshot->setAccessibleName(UiText::tr("Snapshot"));
         snapshot->setProperty("glyph", "scan");
         for (auto *b : {onceButton, continuousButton, snapshot}) {
             b->setProperty("quiet", true);
+            b->setFixedHeight(36);
             modes->addWidget(b, 1);
         }
-        modeSurface->setSegments({onceButton, continuousButton, snapshot});
+        auto *more = iconButton("more", UiText::tr("More ways to translate"));
+        more->setObjectName("moreActions");
+        more->setFixedSize(36, 36);
+        modes->addWidget(more);
+        auto *moreMenu = new QMenu(more);
+        moreMenu->setObjectName("moreActionsMenu");
+        QList<QPair<QString, QAction *>> modeEntries;
+        for (const QString id : {"screen_translate", "visual_search", "dictate"}) {
+            auto *entry = moreMenu->addAction(Modes::title(id), this, [id] { action(id); });
+            entry->setObjectName(QString("moreMode_%1").arg(id));
+            modeEntries.append({id, entry});
+        }
+        moreMenu->addSeparator();
+        moreMenu
+            ->addAction(UiText::tr("Translate clipboard"), this, [this] { translateClipboard(); })
+            ->setObjectName("moreClipboard");
+        moreMenu->addAction(UiText::tr("Open image…"), this, [this] { openImage(); });
+        connect(moreMenu, &QMenu::aboutToShow, this, [this, modeEntries] {
+            // Shortcuts may change in Settings; disabled modes are not offered.
+            for (const auto &[id, entry] : modeEntries) {
+                const auto keys = bindingDescription(id.toUtf8().constData());
+                entry->setText(Modes::title(id) + (keys.isEmpty() ? QString() : "\t" + keys));
+                entry->setVisible(Modes::enabled(config, id));
+            }
+        });
+        connect(more, &QPushButton::clicked, this, [more, moreMenu] {
+            moreMenu->adjustSize();
+            const auto size = moreMenu->sizeHint();
+            moreMenu->popup(
+                more->mapToGlobal(QPoint(more->width() - size.width(), -size.height() - 6)));
+        });
         onceButton->setToolTip(UiText::tr("Select text once · %1").arg(bindingDescription("once")));
         continuousButton->setToolTip(
             UiText::tr("Translate each new text selection in other apps; click again to stop · %1")
@@ -4172,6 +4664,7 @@ class Window : public GlassWindow {
         connect(continuousButton, &QPushButton::clicked, this, [] { action("continuous"); });
         connect(snapshot, &QPushButton::clicked, this, [] { action("snapshot"); });
         layout->addWidget(modeSurface);
+
         status = label(readyHint(), "status");
         status->setAlignment(Qt::AlignCenter);
         status->setWordWrap(true);
@@ -4179,7 +4672,9 @@ class Window : public GlassWindow {
         auto *shortcut = new QShortcut(translateKeys(), this);
         connect(shortcut, &QShortcut::activated, this, [this] { translate(); });
         auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), this);
-        connect(escape, &QShortcut::activated, this, [this] { hide(); });
+        connect(escape, &QShortcut::activated, this, [this] { escapePressed(); });
+        connect(targetLanguage, &QComboBox::activated, this,
+                [this](int) { rememberTarget(languageValue(targetLanguage)); });
         for (auto *language : {sourceLanguage, targetLanguage}) {
             // A changed language translates the current text again, once.
             connect(language, &QComboBox::activated, this, [this](int) {
@@ -4240,19 +4735,15 @@ class Window : public GlassWindow {
         menu->addAction(UiText::tr("Toggle continuous translation"), this,
                         [] { action("continuous"); });
         menu->addAction(UiText::tr("Snapshot"), this, [] { action("snapshot"); });
-        for (const QString id : {"screen_translate", "visual_search"}) {
+        for (const QString id : {"screen_translate", "visual_search", "dictate"}) {
             auto *entry = menu->addAction(Modes::title(id), this, [id] { action(id); });
             entry->setObjectName(QString("trayMode_%1").arg(id));
             connect(menu, &QMenu::aboutToShow, entry,
                     [this, entry, id] { entry->setVisible(Modes::enabled(config, id)); });
         }
-        menu->addAction(UiText::tr("Open image…"), this, [this] {
-            QString path = QFileDialog::getOpenFileName(
-                this, UiText::tr("Translate text in an image"), {},
-                UiText::tr("Images") + " (*.png *.jpg *.jpeg *.webp *.bmp)");
-            if (!path.isEmpty())
-                loadImage(path);
-        });
+        menu->addAction(UiText::tr("Translate clipboard"), this, [this] { translateClipboard(); })
+            ->setObjectName("trayClipboard");
+        menu->addAction(UiText::tr("Open image…"), this, [this] { openImage(); });
         menu->addSeparator();
         autostartAction = menu->addAction(UiText::tr("Start at login"));
         autostartAction->setObjectName("autostartAction");
@@ -4278,7 +4769,7 @@ class Window : public GlassWindow {
         menu->addAction(UiText::tr("Settings"), this, [this] { openSettings(); });
         menu->addAction(UiText::tr("Quit"), this, [] {
             send({{"type", "quit"}});
-            qApp->quit();
+            quitApplication();
         });
         tray->setContextMenu(menu);
         // Clicking a recent "Snapshot failed" notification tries the same capture again.
@@ -4289,17 +4780,17 @@ class Window : public GlassWindow {
             }
         });
         connect(tray, &QSystemTrayIcon::activated, this,
-                [this](QSystemTrayIcon::ActivationReason reason) {
-                    if (reason == QSystemTrayIcon::Trigger)
-                        showCard();
-                });
+                [this](QSystemTrayIcon::ActivationReason reason) { trayActivated(reason); });
         if (!smokeMode)
             tray->show();
         quick = new QuickPopup(
             this, [this] { showCard(); },
             [this](QString source, QString target) {
+                if (target != languageValue(targetLanguage))
+                    rememberTarget(target);
                 setLanguage(sourceLanguage, source);
                 setLanguage(targetLanguage, target);
+                syncTargetChips();
                 quick->busy();
                 translate();
             },
@@ -4363,7 +4854,7 @@ class Window : public GlassWindow {
             openSettings();
         else if (command["_quit"].toBool()) {
             send({{"type", "quit"}});
-            qApp->quit();
+            quitApplication();
         } else if (!command["_action"].toString().isEmpty()) {
             if (auto *recorder = ShortcutRecorder::active())
                 recorder->interceptedShortcut();
@@ -4387,6 +4878,7 @@ class Window : public GlassWindow {
         };
         config["preferred_language"] = "en";
         config["fallback_language"] = "zh";
+        config["recent_targets"] = QJsonArray{"de"};
         updateLanguageHint();
         setLanguage(sourceLanguage, "zh");
         sourceText->setPlainText("在时间存在之前，在任何事物存在之前，什么都没有。");
@@ -4394,6 +4886,7 @@ class Window : public GlassWindow {
             "Before there was time, before there was anything, there was nothing");
         copyButton->setEnabled(true);
         setLanguage(targetLanguage, "en");
+        updateTargetChips();
         route->setText("CHINESE  →  ENGLISH");
         providerLabel->setText("●  On-device · Ollama");
         status->setText(readyHint());
@@ -4456,11 +4949,22 @@ class Window : public GlassWindow {
              {"target", "en"}});
         save(quick, "quick-light");
         quick->hide();
+        // The first-run welcome card. Deleted, not closed: a preview must not mark it as seen.
+        showWelcome();
+        if (welcome) {
+            save(welcome, "welcome-light");
+            config["appearance"] = "dark";
+            Design::configure(config);
+            save(welcome, "welcome-dark");
+            config["appearance"] = "light";
+            Design::configure(config);
+            delete welcome.data();
+        }
         Design::glyphSheet().save(directory + "/glyphs.png");
         openSettings();
         QTimer::singleShot(180, this, [this, directory] {
             if (!settings) {
-                qApp->quit();
+                quitApplication();
                 return;
             }
             Design::preview(settings).save(directory + "/settings-light.png");
@@ -4476,7 +4980,7 @@ class Window : public GlassWindow {
             Design::configure(config);
             Design::preview(settings).save(directory + "/settings-dark.png");
             Design::preview(settings).save(directory + "/settings-dark.jpg", "JPG", 88);
-            qApp->quit();
+            quitApplication();
         });
     }
     void receive(const QJsonObject &value) {
@@ -4535,7 +5039,7 @@ class Window : public GlassWindow {
             translated->clear();
             copyButton->setEnabled(false);
             setLanguage(sourceLanguage, "auto");
-            setLanguage(targetLanguage, "auto");
+            setLanguage(targetLanguage, rememberedTarget());
             // The controller already translates this selection; typing must not repeat it.
             if (typingTimer)
                 typingTimer->stop();
@@ -4555,6 +5059,22 @@ class Window : public GlassWindow {
                                 ? QCursor::pos()
                                 : QPoint(context["cursor_x"].toInt(), context["cursor_y"].toInt());
                         quick->showPrepared(GnomeDesktop::screenForContext(context), cursor);
+                    });
+                } else if (Placement::pointerQueryAvailable() &&
+                           !(overlay && overlay->isVisible())) {
+                    // Plasma Wayland: KWin reports the pointer, so the popup opens beside the
+                    // selection instead of wherever the compositor would place a new window.
+                    quickPending = true;
+                    quick->begin(config, nullptr, false);
+                    Placement::queryPointer(this, [this, placement](bool found, QPoint pointer,
+                                                                    QString output) {
+                        if (!quickSession || !quickPending || placement != quickPlacementGeneration)
+                            return;
+                        quickPending = false;
+                        QScreen *screen = found ? QGuiApplication::screenAt(pointer) : nullptr;
+                        if (!screen)
+                            screen = Capture::screenNamed(output);
+                        quick->showPrepared(screen, pointer, found && screen);
                     });
                 } else
                     quick->begin(config,
@@ -4692,9 +5212,13 @@ class Window : public GlassWindow {
             }
             registerShortcuts();
             updateLanguageHint();
+            updateTargetChips();
             setStatus(UiText::tr("Settings saved."));
             working(false);
+            if (settings && settingsSaved)
+                settingsSaved();
         } else if (type == "config_error") {
+            closeSettingsAfterSave = false;
             if (settingsError)
                 settingsError->setText(value["text"].toString());
         } else if (type == "capability") {
@@ -4828,7 +5352,7 @@ extern "C" int ranslator_ui_run(const char *settings, Callback cb, bool backgrou
         QString output = QString::fromUtf8(smokePath);
         const auto preview =
             QJsonDocument::fromJson(settings).object()["_design_preview"].toString();
-        QTimer::singleShot(300, window, [output, app, preview] {
+        QTimer::singleShot(300, window, [output, preview] {
             if (!preview.isEmpty())
                 window->renderDesignPreview(preview);
             else {
@@ -4847,19 +5371,24 @@ extern "C" int ranslator_ui_run(const char *settings, Callback cb, bool backgrou
                              window->testAttribute(Qt::WA_TranslucentBackground)}})
                         .toJson(QJsonDocument::Compact);
                 fprintf(stdout, "%s\n", report.constData());
-                app->quit();
+                quitApplication();
             }
         });
     } else {
         auto startup = QJsonDocument::fromJson(settings).object();
         for (auto it = launchContext.begin(); it != launchContext.end(); ++it)
             startup.insert(it.key(), it.value());
-        QTimer::singleShot(0, window, [startup] {
+        QTimer::singleShot(0, window, [startup, background] {
             send({{"type", "ready"}});
             if (startup.contains("_image") || startup.contains("_quit") ||
                 startup.contains("_settings") || startup.contains("_window") ||
                 startup.contains("_action"))
                 window->launch(startup);
+            // First launch from a menu or terminal: explain the shortcuts. A login start or a
+            // shortcut command waits until the translator is opened for the first time.
+            if (window && window->welcomeDue() && !background && !startup.contains("_action") &&
+                !startup.contains("_quit") && !startup.contains("_image"))
+                window->showWelcome();
         });
     }
     int result = app->exec();

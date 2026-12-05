@@ -817,6 +817,10 @@ class UiTests : public QObject {
         named(dialog, "Refresh available models")->click();
         const QJsonValue closingId = sent["id"];
         dialog->close();
+        // The endpoint was edited, so closing asks first; Discard closes.
+        auto *unsaved = dialog->findChild<QMessageBox *>("unsavedSettings");
+        QVERIFY(unsaved);
+        unsaved->button(QMessageBox::Discard)->click();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         named(&window, "Open settings")->click();
         dialog = window.findChild<QDialog *>();
@@ -1686,6 +1690,240 @@ class UiTests : public QObject {
         QVERIFY(dismissed);
         QVERIFY(!popup.isVisible());
     }
+    void quick_popup_opens_beside_the_pointer_and_inside_the_screen() {
+        const QRect area(0, 0, 1920, 1080);
+        const QSize size(490, 280);
+        // Room below: below and right of the pointer.
+        auto position = Placement::popupPosition(area, size, {400, 300});
+        QVERIFY(position.x() > 400 && position.y() > 300);
+        // Near the bottom: above the pointer, so the selection stays visible.
+        position = Placement::popupPosition(area, size, {400, 1000});
+        QVERIFY(position.y() + size.height() <= 1000);
+        // Near the right edge and on a second output: clamped to that output.
+        const QRect second(1920, 0, 1280, 1024);
+        position = Placement::popupPosition(second, size, {3190, 10});
+        QVERIFY(second.contains(QRect(position, size)));
+        position = Placement::fallbackPosition(second, size);
+        QVERIFY(second.contains(QRect(position, size)));
+        // The KWin script reports the pointer and output to this process's bus name.
+        const auto script = Placement::pointerScript(":1.42", 7);
+        QVERIFY(script.startsWith("callDBus(\":1.42\", \"/io/github/ranslator/Pointer\""));
+        QVERIFY(script.contains("\"position\", 7, workspace.cursorPos.x, workspace.cursorPos.y"));
+        QVERIFY(script.contains("workspace.activeScreen.name"));
+        // Outside Plasma Wayland nothing is queried and the answer comes at once.
+        bool answered = false, found = true;
+        Placement::queryPointer(qApp, [&](bool ok, QPoint, QString) {
+            answered = true;
+            found = ok;
+        });
+        QVERIFY(answered);
+        QVERIFY(!found);
+        QuickPopup popup(nullptr, [] {}, [](QString, QString) {}, [] {});
+        QVERIFY(!Placement::isLayerShell(&popup));
+    }
+    void tray_click_toggles_the_translator_and_middle_click_starts_snapshot() {
+        Window window(defaults(), true);
+        QVERIFY(!window.isVisible());
+        window.trayActivated(QSystemTrayIcon::Trigger);
+        QVERIFY(window.isVisible());
+        if (QGuiApplication::platformName() == "offscreen")
+            QApplication::setActiveWindow(&window);
+        QTRY_VERIFY(window.isActiveWindow());
+        window.trayActivated(QSystemTrayIcon::Trigger);
+        QVERIFY(!window.isVisible());
+        window.trayActivated(QSystemTrayIcon::Trigger);
+        QVERIFY(window.isVisible());
+        window.trayActivated(QSystemTrayIcon::MiddleClick);
+        QCOMPARE(sent["type"].toString(), QString("action"));
+        QCOMPARE(sent["action"].toString(), QString("snapshot"));
+        // The tray menu offers the clipboard and every enabled mode.
+        auto *tray = window.findChild<QSystemTrayIcon *>();
+        QVERIFY(tray && tray->contextMenu());
+        QVERIFY(tray->contextMenu()->findChild<QAction *>("trayClipboard"));
+        QVERIFY(tray->contextMenu()->findChild<QAction *>("trayMode_dictate"));
+        // The action bar is a row of actions with an overflow menu for the other modes.
+        auto *more = window.findChild<QPushButton *>("moreActions");
+        QVERIFY(more);
+        auto *menu = more->findChild<QMenu *>("moreActionsMenu");
+        QVERIFY(menu);
+        auto config = defaults();
+        auto modes = config["modes"].toObject();
+        modes["visual_search"] = QJsonObject{{"enabled", false}};
+        config["modes"] = modes;
+        window.receive({{"type", "config_saved"}, {"config", config}});
+        emit menu->aboutToShow();
+        QVERIFY(menu->findChild<QAction *>("moreMode_screen_translate")->isVisible());
+        QVERIFY(!menu->findChild<QAction *>("moreMode_visual_search")->isVisible());
+        QVERIFY(menu->findChild<QAction *>("moreClipboard"));
+        auto *snapshot = named(&window, "Snapshot");
+        QVERIFY(snapshot && !snapshot->property("segment").toBool());
+    }
+    void welcome_card_lists_shortcuts_and_is_remembered_once_dismissed() {
+        auto config = defaults();
+        // A settings file without the flag belongs to an existing user.
+        QVERIFY(!Window(config, true).welcomeDue());
+        config["welcome_shown"] = false;
+        config["snapshot"] = QJsonObject{{"sequence", "Ctrl+Alt+O"}, {"taps", 1}};
+        config["dictate"] = QJsonObject{{"sequence", ""}, {"taps", 1}};
+        config["provider"] = "auto";
+        Window window(config, true);
+        QVERIFY(window.welcomeDue());
+        window.showWelcome();
+        auto *card = window.findChild<QDialog *>("welcome");
+        QVERIFY(card);
+        QStringList keys;
+        for (auto *keycap : card->findChildren<QLabel *>("keycap"))
+            keys.append(keycap->text());
+        QVERIFY(keys.contains(shortcutLabel("Ctrl+Alt+O")));
+        QVERIFY(keys.contains("Not set")); // Dictate has no default shortcut.
+        QCOMPARE(keys.size(), 5);
+        auto *privacy = card->findChild<QLabel *>("welcomePrivacy");
+        QVERIFY(privacy && privacy->text().contains("MyMemory"));
+        const auto start = messages.size();
+        named(card, "Got it")->click();
+        QVERIFY(!window.welcomeDue());
+        bool remembered = false;
+        for (const auto &message : messages.mid(start))
+            remembered |= message["type"] == "ui_state" && message["welcome_shown"].toBool();
+        QVERIFY(remembered);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(!window.findChild<QDialog *>("welcome"));
+        // "Translation settings" opens Settings on the Translation page.
+        config["welcome_shown"] = false;
+        Window other(config, true);
+        other.showWelcome();
+        named(other.findChild<QDialog *>("welcome"), "Translation settings")->click();
+        auto *pages = other.findChild<QStackedWidget *>("settingsPages");
+        QVERIFY(pages);
+        QCOMPARE(pages->currentIndex(), 1);
+    }
+    void hand_picked_target_is_remembered_for_selections_and_offered_as_chips() {
+        auto config = defaults();
+        config["preferred_language"] = "en";
+        config["fallback_language"] = "es";
+        Window window(config, true);
+        auto *target = window.findChildren<QComboBox *>("language").value(1);
+        QVERIFY(target);
+        QCOMPARE(languageValue(target), QString("auto"));
+        auto chipCodes = [&] {
+            QStringList codes;
+            for (auto *chip : window.findChildren<QPushButton *>("targetChip"))
+                if (chip->isVisible() || !window.isVisible())
+                    codes.append(chip->property("language").toString());
+            return codes;
+        };
+        QCOMPARE(chipCodes(), QStringList({"en", "es"}));
+        // Choosing in the picker is remembered, sent to the controller and offered as a chip.
+        auto *picker = qobject_cast<LanguagePicker *>(target);
+        picker->setValue("de");
+        emit picker->activated(picker->currentIndex());
+        QCOMPARE(sent["type"].toString(), QString("ui_state"));
+        QCOMPARE(sent["last_target"].toString(), QString("de"));
+        QCOMPARE(sent["recent_targets"].toArray().first().toString(), QString("de"));
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCOMPARE(chipCodes(), QStringList({"de", "en", "es"}));
+        // A new selection keeps the chosen target instead of resetting to Auto.
+        window.receive({{"type", "selected"}, {"text", "Synthetic"}, {"request_id", "s1"}});
+        QCOMPARE(languageValue(target), QString("de"));
+        // A chip translates into its language at once and stays in place.
+        auto *source = window.findChild<QPlainTextEdit *>("sourceText");
+        source->setPlainText("Synthetic text");
+        QPushButton *spanish = nullptr;
+        for (auto *chip : window.findChildren<QPushButton *>("targetChip"))
+            if (chip->property("language") == "es")
+                spanish = chip;
+        QVERIFY(spanish);
+        spanish->click();
+        QCOMPARE(languageValue(target), QString("es"));
+        QCOMPARE(sent["type"].toString(), QString("translate"));
+        QCOMPARE(sent["target"].toString(), QString("es"));
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCOMPARE(chipCodes(), QStringList({"de", "en", "es"}));
+        // After a restart the remembered target and chips come back from the settings.
+        config["last_target"] = "es";
+        config["recent_targets"] = QJsonArray{"de", "fr"};
+        Window restarted(config, true);
+        QCOMPARE(languageValue(restarted.findChildren<QComboBox *>("language").value(1)),
+                 QString("es"));
+        QStringList restored;
+        for (auto *chip : restarted.findChildren<QPushButton *>("targetChip"))
+            restored.append(chip->property("language").toString());
+        QCOMPARE(restored, QStringList({"de", "fr", "en"}));
+        // The quick popup opens with the remembered target too.
+        QuickPopup popup(nullptr, [] {}, [](QString, QString) {}, [] {});
+        popup.begin(config, nullptr, false);
+        QCOMPARE(languageValue(popup.findChild<QComboBox *>("quickTargetLanguage")), QString("es"));
+    }
+    void escape_leaves_the_text_field_before_hiding_the_translator() {
+        Window window(defaults(), true);
+        window.launch({{"_window", true}});
+        if (QGuiApplication::platformName() == "offscreen")
+            QApplication::setActiveWindow(&window);
+        auto *source = window.findChild<QPlainTextEdit *>("sourceText");
+        QTRY_VERIFY(source->hasFocus());
+        source->setPlainText("Unsent synthetic text");
+        QTest::keyClick(source, Qt::Key_Escape);
+        QVERIFY(window.isVisible());
+        QVERIFY(!source->hasFocus());
+        QCOMPARE(source->toPlainText(), QString("Unsent synthetic text"));
+        QTest::keyClick(&window, Qt::Key_Escape);
+        QVERIFY(!window.isVisible());
+        // An empty editor has nothing to lose: Esc hides at once.
+        window.launch({{"_window", true}});
+        if (QGuiApplication::platformName() == "offscreen")
+            QApplication::setActiveWindow(&window);
+        source->clear();
+        QTRY_VERIFY(source->hasFocus());
+        QTest::keyClick(source, Qt::Key_Escape);
+        QVERIFY(!window.isVisible());
+    }
+    void settings_close_asks_before_discarding_unsaved_changes() {
+        Window window(defaults(), true);
+        named(&window, "Open settings")->click();
+        QPointer<QDialog> dialog = window.findChild<QDialog *>();
+        QVERIFY(dialog);
+        QTRY_VERIFY(dialog->isVisible());
+        // A free top-level: raising Settings must not raise the translator with it.
+        QVERIFY(dialog->windowHandle() && !dialog->windowHandle()->transientParent());
+        auto answer = [&dialog](QMessageBox::StandardButton choice) {
+            auto *box = dialog->findChild<QMessageBox *>("unsavedSettings");
+            QVERIFY(box);
+            box->button(choice)->click();
+        };
+        auto *typing = dialog->findChild<QCheckBox *>("translateAsYouType");
+        QVERIFY(typing);
+        // Unchanged: closes without asking.
+        typing->toggle();
+        typing->toggle();
+        dialog->reject();
+        QTRY_VERIFY(!dialog);
+        named(&window, "Open settings")->click();
+        dialog = window.findChild<QDialog *>();
+        QVERIFY(dialog);
+        typing = dialog->findChild<QCheckBox *>("translateAsYouType");
+        typing->toggle();
+        dialog->reject();
+        answer(QMessageBox::Cancel);
+        QVERIFY(dialog && dialog->isVisible());
+        const auto start = messages.size();
+        dialog->reject();
+        answer(QMessageBox::Save);
+        QVERIFY(dialog && dialog->isVisible());
+        QCOMPARE(sent["type"].toString(), QString("save_config"));
+        QVERIFY(messages.size() > start);
+        window.receive({{"type", "config_saved"}, {"config", sent["config"]}});
+        QTRY_VERIFY(!dialog || !dialog->isVisible());
+        named(&window, "Open settings")->click();
+        dialog = window.findChild<QDialog *>();
+        typing = dialog->findChild<QCheckBox *>("translateAsYouType");
+        typing->toggle();
+        const auto beforeDiscard = messages.size();
+        dialog->reject();
+        answer(QMessageBox::Discard);
+        QTRY_VERIFY(!dialog || !dialog->isVisible());
+        for (const auto &message : messages.mid(beforeDiscard))
+            QVERIFY(message["type"] != "save_config");
+    }
     void snapshot_source_override_is_per_card_and_ignores_old_results() {
         QImage image(800, 600, QImage::Format_RGB32);
         image.fill(Qt::white);
@@ -1805,11 +2043,12 @@ class UiTests : public QObject {
                         {"request_id", corrected["request_id"]}});
         QCOMPARE(result->toPlainText(), QString("Репозиторий"));
         QCOMPARE(languageValue(source), "en");
-        // A new independent selection always starts in automatic mode.
+        // A new independent selection detects its source again but keeps the target chosen
+        // by hand.
         window.receive(
             {{"type", "selected"}, {"text", "Another phrase"}, {"request_id", "next-selection"}});
         QCOMPARE(languageValue(source), "auto");
-        QCOMPARE(languageValue(target), "auto");
+        QCOMPARE(languageValue(target), "ru");
         window.receive({{"type", "translation"},
                         {"text", "Old selection"},
                         {"source", "en"},
