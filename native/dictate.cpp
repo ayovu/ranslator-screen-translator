@@ -314,6 +314,11 @@ class Pill : public GlassWindow {
         else
             GlassWindow::keyPressEvent(event);
     }
+    void leaveEvent(QEvent *event) override {
+        GlassWindow::leaveEvent(event);
+        if (left)
+            left();
+    }
     void paintEvent(QPaintEvent *event) override {
         if (isWindow()) {
             GlassWindow::paintEvent(event);
@@ -349,7 +354,7 @@ class Pill : public GlassWindow {
     LevelMeter *meter;
     QWidget *actions;
     QPushButton *stopButton, *cancelButton, *retryButton, *settingsButton;
-    std::function<void()> stop, cancel, retry, settings;
+    std::function<void()> stop, cancel, retry, settings, left;
 
     explicit Pill(QWidget *owner) : GlassWindow(owner) {
         setObjectName("dictationPill");
@@ -593,6 +598,8 @@ struct Session : QObject {
     bool heardSpeech = false, stopOnSilence = true, stopQueued = false;
     qreal floor = 1, smoothed = 0, peak = 0;
     int request = 0;
+    // A floating failure whose time ran out under the pointer; it goes once the pointer leaves.
+    int lingering = -1;
     QString path;
     QPointer<QLabel> engineStatus;
     // The window whose microphone button started the dictation, and the one the pill is in.
@@ -621,6 +628,13 @@ struct Session : QObject {
                     else if (state != State::Idle)
                         showPill(false);
                 });
+        }
+        // A click on a floating failure activates it, so Esc reaches it as well as ×.
+        if (type == QEvent::MouseButtonPress && state == State::Failed && pill &&
+            pill->isWindow() && pill->isVisible()) {
+            if (auto *widget = qobject_cast<QWidget *>(watched);
+                widget && widget->window() == pill && !pill->isActiveWindow())
+                pill->activateWindow();
         }
         if ((type != QEvent::ShortcutOverride && type != QEvent::KeyPress) || state == State::Idle)
             return QObject::eventFilter(watched, event);
@@ -656,6 +670,12 @@ struct Session : QObject {
             pill->settings = [this] {
                 reset();
                 openSettings();
+            };
+            pill->left = [this] {
+                if (state == State::Failed && lingering == request) {
+                    lingering = -1;
+                    expireFailure(request, 3000);
+                }
             };
         }
         return pill;
@@ -888,9 +908,16 @@ struct Session : QObject {
         // floating pill over other apps goes away on its own.
         if (!pill->isWindow())
             return;
-        const int failedRequest = request;
-        QTimer::singleShot(12000, this, [this, failedRequest] {
-            if (state == State::Failed && request == failedRequest && pill && !pill->underMouse())
+        expireFailure(request, 12000);
+    }
+    // A floating failure goes after `ms`, or as soon as the pointer leaves it after that.
+    void expireFailure(int failedRequest, int ms) {
+        QTimer::singleShot(ms, this, [this, failedRequest] {
+            if (state != State::Failed || request != failedRequest || !pill)
+                return;
+            if (pill->underMouse())
+                lingering = failedRequest;
+            else
                 reset();
         });
     }
