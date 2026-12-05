@@ -115,7 +115,7 @@ struct FakeSearchView final : SearchPanel::View {
     QStringList scripts, socs;
     QUrl current;
     bool history = false;
-    int backs = 0, reloads = 0;
+    int backs = 0, reloads = 0, historyCleared = 0;
     // The probe's findings for the current page; the fill script reports "filled".
     QJsonObject probe;
     FakeSearchView(QWidget *parent, Registry *owner) : registry(owner), page(new QWidget(parent)) {
@@ -150,6 +150,10 @@ struct FakeSearchView final : SearchPanel::View {
     bool canGoBack() const override { return history; }
     void back() override { ++backs; }
     void reload() override { ++reloads; }
+    void clearHistory() override {
+        ++historyCleared;
+        history = false;
+    }
     QStringList cookieDomains(const QString &name) const override {
         return name == "SOCS" ? socs : QStringList();
     }
@@ -4319,6 +4323,10 @@ class UiTests : public QObject {
         decision = route("google", "https://www.google.com/url?q=javascript:alert(1)");
         QCOMPARE(decision.route, Route::Browser);
         QCOMPARE(decision.url.host(), "www.google.com");
+        // Its /goto redirector carries a token, not a URL: the browser follows it.
+        decision = route("google", "https://www.google.com/goto?url=CAESAgoA");
+        QCOMPARE(decision.route, Route::Browser);
+        QCOMPARE(decision.url, QUrl("https://www.google.com/goto?url=CAESAgoA"));
         // Frames inside the page stay, wherever they come from (a Cloudflare check).
         QCOMPARE(route("tineye", "https://challenges.cloudflare.com/cdn-cgi/x", false).route,
                  Route::Stay);
@@ -4376,6 +4384,9 @@ class UiTests : public QObject {
         QCOMPARE(blocker("bing", QUrl("https://www.bing.com/sorry/")), Blocker::None);
         // The page scripts only read the page, and the fill script carries the image.
         QVERIFY(SearchPanel::probeScript().contains("input[type=file]"));
+        // Google's cookie dialog is read from its buttons, and only while it shows.
+        QVERIFY(SearchPanel::probeScript().contains("#W0wltc"));
+        QVERIFY(SearchPanel::probeScript().contains("getClientRects"));
         QVERIFY(!SearchPanel::probeScript().contains(".click("));
         const auto fill = SearchPanel::fillScript(png);
         QVERIFY(fill.contains(QString::fromLatin1(png.toBase64())));
@@ -4431,10 +4442,11 @@ class UiTests : public QObject {
         QVERIFY(view->posts.isEmpty());
         for (const auto &script : view->scripts)
             QVERIFY(!script.contains(".click("));
-        // Decided: the dialog closes with a cookie and no new page; the search goes on.
+        // Decided: the dialog closes without a new page; the window sees it and goes on.
+        QCOMPARE(view->historyCleared, 1); // Google's page starts this search's history.
         view->probe = {};
-        view->cookieAdded("SOCS", ".google.com");
         QTRY_COMPARE(view->posts.size(), 1);
+        QCOMPARE(hint->text(), UiText::tr("Searching with %1…").arg("Google Lens"));
         const auto posted = view->posts.first();
         QVERIFY(posted.url.toString().startsWith("https://lens.google.com/upload?ep=ccm&s=&st="));
         QVERIFY(posted.contentType.startsWith("multipart/form-data; boundary="));
@@ -4462,6 +4474,7 @@ class UiTests : public QObject {
         QVERIFY(!view->navigationRequested(QUrl("https://example.com/flag"), true));
         QVERIFY(!view->navigationRequested(
             QUrl("https://www.google.com/url?q=https://example.org/japan&sa=U"), true));
+        QVERIFY(!view->navigationRequested(QUrl("https://www.google.com/goto?url=CAESAg"), true));
         QVERIFY(view->navigationRequested(QUrl("https://www.google.com/search?q=x"), true));
         QVERIFY(view->navigationRequested(QUrl("https://www.gstatic.com/frame"), false));
         view->newWindowRequested(QUrl("https://example.net/new"));
@@ -4469,9 +4482,10 @@ class UiTests : public QObject {
         QCOMPARE(
             host.opened,
             (QList<QUrl>{QUrl("https://example.com/flag"), QUrl("https://example.org/japan"),
+                         QUrl("https://www.google.com/goto?url=CAESAg"),
                          QUrl("https://example.net/new"), QUrl("https://example.net/file.zip")}));
 
-        // A stored consent choice: the next search posts at once.
+        // Google has been visited (its SOCS cookie): the next search posts at once.
         view->socs = {".google.com"};
         window->findChild<QPushButton *>("searchPanelReload")->click();
         QCOMPARE(view->reloads, 1);
@@ -4551,6 +4565,7 @@ class UiTests : public QObject {
                                 {"url", results}}));
         QCOMPARE(view->loads.last(), QUrl(results));
         view->arrive(QUrl(results));
+        QCOMPARE(view->historyCleared, 1); // Back stays with this search's engine.
         host.opened.clear();
         auto *browser = window->findChild<QPushButton *>("searchPanelBrowser");
         QCOMPARE(browser->toolTip(), UiText::tr("Open these results in your browser"));
@@ -4562,6 +4577,8 @@ class UiTests : public QObject {
         engine->setCurrentIndex(engine->findData("yandex"));
         upload = host.sent.last();
         QCOMPARE(upload["engine"].toString(), "yandex");
+        view->arrive(QUrl(results)); // Bing's page, still loading: not Yandex's history yet.
+        QCOMPARE(view->historyCleared, 1);
         Modes::receive({{"type", "visual_search_error"},
                         {"id", upload["id"]},
                         {"engine", "yandex"},

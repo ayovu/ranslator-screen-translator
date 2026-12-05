@@ -49,7 +49,8 @@ enum class Route {
 };
 struct Decision {
     Route route = Route::Refuse;
-    // For Route::Browser: what the browser opens. A Google /url?q= redirector opens its target.
+    // For Route::Browser: what the browser opens. A Google /url?q= redirector opens its target;
+    // its /goto redirector, which carries no plain URL, opens as it is.
     QUrl url;
 };
 // A navigation of the page. Subframes (a Cloudflare check, a consent frame) stay; main-frame
@@ -100,6 +101,8 @@ class View {
     virtual bool canGoBack() const = 0;
     virtual void back() = 0;
     virtual void reload() = 0;
+    // Forgets the pages before the current one, so Back stays with this search's engine.
+    virtual void clearHistory() = 0;
     // Domains for which the profile holds a cookie called `name`.
     virtual QStringList cookieDomains(const QString &name) const = 0;
 
@@ -109,7 +112,6 @@ class View {
     std::function<void()> loadStarted, crashed;
     std::function<void(int percent)> loadProgress;
     std::function<void(bool ok)> loadFinished;
-    std::function<void(const QString &name, const QString &domain)> cookieAdded;
 };
 // Creates the view for the window; empty in builds without WebEngine. Tests replace it.
 extern std::function<View *(QWidget *parent)> createView;

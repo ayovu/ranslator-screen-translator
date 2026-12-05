@@ -8,6 +8,7 @@
 #include "i18n.hpp"
 #include "search_panel.hpp"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QNetworkCookie>
 #include <QPointer>
@@ -27,6 +28,9 @@
 #if QTWEBENGINECORE_VERSION >= QT_VERSION_CHECK(6, 8, 0)
 #include <QWebEnginePermission>
 #endif
+#if QTWEBENGINECORE_VERSION >= QT_VERSION_CHECK(6, 9, 0)
+#include <QWebEngineProfileBuilder>
+#endif
 
 namespace SearchPanel {
 namespace {
@@ -40,8 +44,8 @@ QString cachePath() {
 }
 
 QPointer<QWebEngineProfile> shared;
-// Cookie names and domains the profile holds, so a search can tell whether Google already has
-// the user's consent choice. Values are never kept.
+// Cookie names and domains the profile holds, so a search can tell whether Google has been
+// visited before. Values are never kept.
 QSet<QPair<QString, QString>> &cookies() {
     static QSet<QPair<QString, QString>> known;
     return known;
@@ -50,20 +54,36 @@ QSet<QPair<QString, QString>> &cookies() {
 QWebEngineProfile *profile() {
     if (shared)
         return shared;
-    auto *created = new QWebEngineProfile(QStringLiteral("ranslator-search"), qApp);
+    const QString name = QStringLiteral("ranslator-search");
+    constexpr int cacheSize = 64 * 1024 * 1024;
+#if QTWEBENGINECORE_VERSION >= QT_VERSION_CHECK(6, 9, 0)
+    // The builder sets the paths before the profile opens anything, so no default
+    // <data>/Ranslator/ranslator/QtWebEngine directory appears. Pages get no camera, location
+    // or notifications, and nothing of that is remembered.
+    QWebEngineProfileBuilder builder;
+    builder.setPersistentStoragePath(storagePath())
+        .setCachePath(cachePath())
+        .setPersistentCookiesPolicy(QWebEngineProfile::ForcePersistentCookies)
+        .setHttpCacheType(QWebEngineProfile::DiskHttpCache)
+        .setHttpCacheMaximumSize(cacheSize)
+        .setPersistentPermissionsPolicy(
+            QWebEngineProfile::PersistentPermissionsPolicy::AskEveryTime);
+    auto *created = builder.createProfile(name, qApp);
+#else
+    auto *created = new QWebEngineProfile(name, qApp);
     created->setPersistentStoragePath(storagePath());
     created->setCachePath(cachePath());
     created->setPersistentCookiesPolicy(QWebEngineProfile::ForcePersistentCookies);
     created->setHttpCacheType(QWebEngineProfile::DiskHttpCache);
-    created->setHttpCacheMaximumSize(64 * 1024 * 1024);
-    created->setHttpUserAgent(browserUserAgent(created->httpUserAgent()));
-    created->setHttpAcceptLanguage(acceptLanguage(I18n::interfaceLanguage()));
-    created->setSpellCheckEnabled(false);
+    created->setHttpCacheMaximumSize(cacheSize);
 #if QTWEBENGINECORE_VERSION >= QT_VERSION_CHECK(6, 8, 0)
-    // Pages here get no camera, location or notifications; nothing is remembered either.
     created->setPersistentPermissionsPolicy(
         QWebEngineProfile::PersistentPermissionsPolicy::AskEveryTime);
 #endif
+#endif
+    created->setHttpUserAgent(browserUserAgent(created->httpUserAgent()));
+    created->setHttpAcceptLanguage(acceptLanguage(I18n::interfaceLanguage()));
+    created->setSpellCheckEnabled(false);
     auto *store = created->cookieStore();
     QObject::connect(store, &QWebEngineCookieStore::cookieAdded, created,
                      [](const QNetworkCookie &cookie) {
@@ -74,6 +94,12 @@ QWebEngineProfile *profile() {
                          cookies().remove({QString::fromLatin1(cookie.name()), cookie.domain()});
                      });
     store->loadAllCookies();
+    // On quit the results window and then the profile go while the web engine still runs, so
+    // cookies and cache reach the disk and its GPU thread stops before the process exits.
+    QObject::connect(qApp, &QCoreApplication::aboutToQuit, created, [] {
+        delete SearchPanel::window();
+        delete shared.data();
+    });
     shared = created;
     return created;
 }
@@ -149,11 +175,6 @@ class WebView final : public View {
                              if (downloadRequested)
                                  downloadRequested(url);
                          });
-        QObject::connect(engine->cookieStore(), &QWebEngineCookieStore::cookieAdded, view,
-                         [this](const QNetworkCookie &cookie) {
-                             if (cookieAdded)
-                                 cookieAdded(QString::fromLatin1(cookie.name()), cookie.domain());
-                         });
     }
     ~WebView() override {
         // The window is going away: nothing it set may run while the page is torn down. The
@@ -163,7 +184,6 @@ class WebView final : public View {
         loadStarted = crashed = nullptr;
         loadProgress = nullptr;
         loadFinished = nullptr;
-        cookieAdded = nullptr;
         delete view.data();
     }
     bool navigation(const QUrl &url, bool mainFrame) {
@@ -189,6 +209,7 @@ class WebView final : public View {
     bool canGoBack() const override { return page && page->history()->canGoBack(); }
     void back() override { page->triggerAction(QWebEnginePage::Back); }
     void reload() override { page->triggerAction(QWebEnginePage::Reload); }
+    void clearHistory() override { page->history()->clear(); }
     QStringList cookieDomains(const QString &name) const override {
         QStringList domains;
         for (const auto &[cookie, domain] : cookies())

@@ -123,8 +123,9 @@ Decision navigation(const QString &engine, const QUrl &url, bool mainFrame) {
     if (scheme != "https" && scheme != "http")
         return {Route::Refuse, {}};
     const QString path = url.path();
-    if (engine == "google" && engineHost(engine, url.host()) && path == "/url") {
-        // Google's redirector: the browser opens the target itself, not Google's notice page.
+    if (engine == "google" && engineHost(engine, url.host()) &&
+        (path == "/url" || path == "/goto")) {
+        // Google's redirectors: the browser opens the target itself, not Google's notice page.
         const QUrlQuery query(url);
         for (const auto &key : {QStringLiteral("q"), QStringLiteral("url")}) {
             const QUrl target(query.queryItemValue(key, QUrl::FullyDecoded));
@@ -172,10 +173,12 @@ Blocker blocker(const QString &engine, const QUrl &url, const QJsonObject &probe
 QString probeScript() {
     return QStringLiteral(R"JS((() => {
   const q = s => document.querySelector(s);
+  const shown = s => [...document.querySelectorAll(s)].some(e => e.getClientRects().length > 0);
   const title = (document.title || '').toLowerCase();
   return JSON.stringify({
-    consent: !!q('form[action*="consent.google."], form[action*="consent.yandex."], ' +
-                 'iframe[src*="consent.google."]'),
+    // Google's cookie dialog ("Reject all", "Accept all"), or a consent form or frame.
+    consent: shown('#W0wltc, #L2AGLb, form[action*="consent.google."], ' +
+                   'form[action*="consent.yandex."], iframe[src*="consent.google."]'),
     check: /just a moment|checking your browser|attention required/.test(title) ||
       !!q('#challenge-form, #challenge-running, #challenge-stage, #cf-challenge-running, ' +
           'iframe[src*="challenges.cloudflare.com"], form#captcha-form, .g-recaptcha, ' +
@@ -297,7 +300,7 @@ class Window final : public QWidget {
     QPushButton *backButton = nullptr, *reloadButton = nullptr, *browserButton = nullptr,
                 *closeButton = nullptr, *retryButton = nullptr;
     QProgressBar *progress = nullptr;
-    QTimer poll, guard, consentSettled;
+    QTimer poll, guard;
     // Where the search is: uploading through the Rust core (Bing, Yandex), opening Google first
     // so the user can answer its consent dialog, the Lens upload sent, waiting for TinEye's
     // upload box, the image given to it, results showing, or failed.
@@ -311,6 +314,8 @@ class Window final : public QWidget {
     QString requestId;
     int polls = 0;
     bool hintIsError = false;
+    // A new search: the history goes once its engine's first page is there.
+    bool freshHistory = false;
 
     void setHint(const QString &text, bool error = false) {
         hintIsError = error && !text.isEmpty();
@@ -357,7 +362,9 @@ class Window final : public QWidget {
         if (Modes::host().status)
             Modes::host().status(text);
     }
-    bool consentKnown() const {
+    // Google has set its cookies in this profile before (SOCS, also while its cookie dialog is
+    // unanswered): the upload goes straight out. A dialog still open shows over the results.
+    bool googleVisited() const {
         for (auto domain : view->cookieDomains("SOCS")) {
             while (domain.startsWith('.'))
                 domain.remove(0, 1);
@@ -430,7 +437,8 @@ class Window final : public QWidget {
             blocked = found;
             if (stage == Stage::Posted)
                 blockedSinceSend = true;
-            poll.stop();
+            // Answering often closes a dialog without a new page: look again until it is gone.
+            poll.start();
             progress->hide();
             setHint(found == Blocker::Consent
                         ? UiText::tr("Choose your cookie settings for %1 below. The search "
@@ -442,6 +450,8 @@ class Window final : public QWidget {
             return;
         }
         const auto was = std::exchange(blocked, Blocker::None);
+        if (was != Blocker::None)
+            setHint(UiText::tr("Searching with %1…").arg(engineName(engine)));
         // A page that finishes while the Rust core uploads belongs to the previous search.
         if (stage == Stage::Uploading)
             return;
@@ -523,7 +533,14 @@ class Window final : public QWidget {
             if (scheme == "https" || scheme == "http")
                 open(url);
         };
-        view->urlChanged = [this](const QUrl &) { updateButtons(); };
+        view->urlChanged = [this](const QUrl &url) {
+            // Back stays with this search: pages of an earlier engine would open in the browser.
+            if (freshHistory && engineHost(engine, url.host())) {
+                freshHistory = false;
+                view->clearHistory();
+            }
+            updateButtons();
+        };
         view->loadStarted = [this] {
             if (stage != Stage::Uploading)
                 setBusy(false);
@@ -533,12 +550,6 @@ class Window final : public QWidget {
                 progress->setValue(qMax(5, percent));
         };
         view->loadFinished = [this](bool ok) { navigationFinished(ok); };
-        view->cookieAdded = [this](const QString &name, const QString &) {
-            // The consent dialog closes without a new page in some regions: the cookie
-            // it sets is the sign that the user has chosen.
-            if (blocked == Blocker::Consent && (name == "SOCS" || name == "CONSENT"))
-                consentSettled.start();
-        };
         view->crashed = [this] {
             progress->hide();
             setHint(UiText::tr("The page stopped working. Press Reload."), true);
@@ -662,7 +673,7 @@ class Window final : public QWidget {
         poll.setSingleShot(true);
         poll.setInterval(pollInterval);
         connect(&poll, &QTimer::timeout, this, [this] {
-            if (stage == Stage::WaitingForInput)
+            if (stage == Stage::WaitingForInput || blocked != Blocker::None)
                 check();
         });
         guard.setSingleShot(true);
@@ -671,9 +682,6 @@ class Window final : public QWidget {
             fail(UiText::tr("%1 did not answer in time. Check the network and retry.")
                      .arg(engineName(engine)));
         });
-        consentSettled.setSingleShot(true);
-        consentSettled.setInterval(1200);
-        connect(&consentSettled, &QTimer::timeout, this, [this] { check(); });
         // A window still open when the application quits goes first, before its web engine.
         connect(qApp, &QCoreApplication::aboutToQuit, this, [this] { delete this; });
 
@@ -738,8 +746,8 @@ class Window final : public QWidget {
         setAccessibleName(title);
         cancelUpload();
         poll.stop();
-        consentSettled.stop();
         blocked = Blocker::None;
+        freshHistory = true;
         blockedSinceSend = false;
         resentAfter.clear();
         polls = 0;
@@ -750,7 +758,7 @@ class Window final : public QWidget {
         if (engine == "google") {
             // The first search opens Google itself, as a browser would, so a consent dialog
             // comes up there; once a choice is stored the upload goes straight out.
-            if (consentKnown()) {
+            if (googleVisited()) {
                 postLens();
             } else {
                 stage = Stage::WarmUp;

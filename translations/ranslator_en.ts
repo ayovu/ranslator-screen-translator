@@ -1839,7 +1839,7 @@
     </message>
     <message>
         <location line="+5"/>
-        <location filename="../native/search_panel.cpp" line="+608"/>
+        <location filename="../native/search_panel.cpp" line="+619"/>
         <location filename="../native/visual_search.cpp" line="+38"/>
         <source>Close (Esc)</source>
         <translation type="unfinished"></translation>
@@ -2164,7 +2164,7 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/search_panel.cpp" line="-266"/>
+        <location filename="../native/search_panel.cpp" line="-272"/>
         <source>Open %1 in your browser. Its results cannot move to another browser, so the image is copied for you to paste there with Ctrl+V.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2174,7 +2174,7 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+90"/>
+        <location line="+93"/>
         <source>Choose your cookie settings for %1 below. The search continues afterwards.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2184,12 +2184,12 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+63"/>
+        <location line="+65"/>
         <source>Could not open the browser.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+42"/>
+        <location line="+43"/>
         <source>The page stopped working. Press Reload.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2245,7 +2245,7 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+65"/>
+        <location line="+62"/>
         <source>Results from %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3388,7 +3388,7 @@ They stay on this computer.</source>
     </message>
     <message>
         <location filename="../native/screen_translate.cpp" line="-252"/>
-        <location filename="../native/search_panel.cpp" line="-128"/>
+        <location filename="../native/search_panel.cpp" line="-125"/>
         <location filename="../native/ui.cpp" line="+1"/>
         <location filename="../native/visual_search.cpp" line="+12"/>
         <source>Close</source>
@@ -4330,13 +4330,13 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/search_panel.cpp" line="-208"/>
+        <location filename="../native/search_panel.cpp" line="-212"/>
         <location filename="../native/visual_search.cpp" line="+82"/>
         <source>Could not prepare the selected area. Select it again.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-47"/>
+        <location line="-49"/>
         <location filename="../native/visual_search.cpp" line="+20"/>
         <source>Could not open the browser. The results link was copied to the clipboard.</source>
         <translation type="unfinished"></translation>
@@ -4353,7 +4353,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/search_panel.cpp" line="+242"/>
+        <location filename="../native/search_panel.cpp" line="+248"/>
         <location filename="../native/visual_search.cpp" line="+6"/>
         <source>Image search engine</source>
         <translation type="unfinished"></translation>
@@ -4394,7 +4394,8 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/search_panel.cpp" line="+152"/>
+        <location filename="../native/search_panel.cpp" line="-152"/>
+        <location line="+301"/>
         <location filename="../native/visual_search.cpp" line="+1"/>
         <source>Searching with %1…</source>
         <translation type="unfinished"></translation>
@@ -4420,7 +4421,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/search_panel.cpp" line="-241"/>
+        <location filename="../native/search_panel.cpp" line="-239"/>
         <location filename="../native/visual_search.cpp" line="+9"/>
         <source>Image copied. Paste it on %1 with Ctrl+V.</source>
         <translation type="unfinished"></translation>
