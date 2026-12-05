@@ -208,7 +208,60 @@ fn history_appends_dedupes_caps_respects_privacy_and_clears() {
         &translation("Снова"),
     );
     wait_for(&messages, 5);
-    history::handle(&config, &json!({"type":"history_clear"}));
+
+    // Image searches from Search area: the native side's picture moves into the history, with
+    // the results URL only where another session can open it.
+    let temporary = tempfile::tempdir().unwrap();
+    let png = b"\x89PNG\r\n\x1a\nsynthetic flag";
+    let picture = temporary.path().join("visual-search-history-1.png");
+    std::fs::write(&picture, png).unwrap();
+    let bing = "https://www.bing.com/images/search?view=detailV2&insightsToken=bcid_X";
+    history::handle(
+        &config,
+        &json!({"type":"history_search", "engine":"bing", "url":bing,
+            "path":picture.to_str().unwrap()}),
+    );
     assert_eq!(wait_for(&messages, 6)[5]["type"], "history_changed");
+    assert!(!picture.exists());
+    // History off: the picture is deleted and nothing is kept.
+    let private = temporary.path().join("visual-search-history-2.png");
+    std::fs::write(&private, png).unwrap();
+    history::handle(
+        &disabled,
+        &json!({"type":"history_search", "engine":"google", "path":private.to_str().unwrap()}),
+    );
+    for _ in 0..200 {
+        if !private.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(!private.exists());
+    history::handle(
+        &config,
+        &json!({"type":"history_list", "kind":"searches", "query":"", "limit":10}),
+    );
+    let reply = wait_for(&messages, 7)[6].clone();
+    assert_eq!(reply["kind"], "searches");
+    assert_eq!(reply["total"], 1);
+    assert_eq!(reply["items"][0]["engine"], "bing");
+    assert_eq!(reply["items"][0]["url"], bing);
+    let image = std::path::PathBuf::from(reply["items"][0]["image"].as_str().unwrap());
+    assert_eq!(std::fs::read(&image).unwrap(), png);
+    assert!(image.starts_with(data.path().join("ranslator/searches")));
+    // Translations and searches are listed apart.
+    history::handle(
+        &config,
+        &json!({"type":"history_list", "query":"", "limit":10}),
+    );
+    let reply = wait_for(&messages, 8)[7].clone();
+    assert_eq!(reply["total"], 1);
+    assert_eq!(reply["items"][0]["text"], "Снова");
+
+    // Clearing history deletes both, with every stored picture.
+    history::handle(&config, &json!({"type":"history_clear"}));
+    assert_eq!(wait_for(&messages, 9)[8]["type"], "history_changed");
     assert!(!path.exists());
+    assert!(!image.exists());
+    assert!(!data.path().join("ranslator/searches").exists());
 }

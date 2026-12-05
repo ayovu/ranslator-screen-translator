@@ -1,26 +1,29 @@
 #pragma once
-// Search area results in a Ranslator window ("Show results in Ranslator"), like Circle to Search
-// on a phone. In builds with Qt WebEngine (RANSLATOR_WEBENGINE) the engine's own page runs in a
-// web view with a persistent profile of its own (<data>/ranslator/web): Google Lens and TinEye
-// keep their results with the client that uploaded the image, so the page uploads it itself.
-// Bing and Yandex are still uploaded by the Rust core; their results URL loads in the window.
-// Links to other sites open in the default browser. Without WebEngine nothing here is used and
-// Search image opens the browser as before. See docs/design/visual-search.md.
+// Search area results inside the overlay, like Circle to Search on a phone. After Search image
+// the frozen screen and the selection stay; a panel in the overlay's glass material opens beside
+// the selection (a side panel on wide screens, a bottom sheet on narrow ones) and shows the
+// engine's own page. Every search, also of another area selected while the panel is open, becomes
+// a result chip with a thumbnail; switching keeps each page, and at most `livePages` pages stay
+// loaded. In builds with Qt WebEngine (RANSLATOR_WEBENGINE) the page runs in a web view with a
+// persistent profile of its own (<data>/ranslator/web): Google Lens and TinEye keep their results
+// with the client that uploaded the image, so the page uploads it itself; Bing and Yandex are
+// uploaded by the Rust core and their results URL loads in the panel. Links to other sites open
+// in the default browser. Each stage has a timeout, so the panel always ends in a page or in a
+// state that names the problem and offers Retry and another engine. Without WebEngine nothing
+// here shows and Search image opens the browser as before. See docs/design/visual-search.md.
 #include <QByteArray>
 #include <QImage>
 #include <QJsonObject>
 #include <QList>
-#include <QPoint>
 #include <QRect>
 #include <QSize>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
 #include <QVariant>
+#include <QWidget>
 #include <functional>
-
-class QScreen;
-class QWidget;
+#include <memory>
 
 namespace SearchPanel {
 
@@ -33,18 +36,21 @@ QString engineName(const QString &id);
 
 // Decisions, free of WebEngine so that every build tests them.
 
-// Whether Search image shows `engine`'s results in the window: the build has WebEngine
+// Whether Search image shows `engine`'s results in the panel: the build has WebEngine
 // (`built`), "Show results in Ranslator" (`results_in_app` in the modes.visual_search
-// `options`, default on) is set, and the window knows the engine.
+// `options`, default on) is set, and the panel knows the engine.
 bool shouldUse(bool built, const QJsonObject &options, const QString &engine);
-// True when `host` belongs to `engine`'s own site, whose pages stay in the window: Google
+// True when `host` belongs to `engine`'s own site, whose pages stay in the panel: Google
 // (google.<tld>, www.google.<tld>, lens.google.com, consent.google.<tld>), Bing (*.bing.com),
 // Yandex (yandex.<tld>, its subdomains, ya.ru) and TinEye (tineye.com).
 bool engineHost(const QString &engine, const QString &host);
+// Whether `engine`'s results URL opens in another browser or session (Bing, Yandex). Google
+// Lens and TinEye results belong to the client that uploaded the image; they are searched again.
+bool movable(const QString &engine);
 
 enum class Route {
-    Stay,    // Loads in the window.
-    Browser, // Opens in the default browser; the window keeps its page.
+    Stay,    // Loads in the panel.
+    Browser, // Opens in the default browser; the panel keeps its page.
     Refuse,  // Neither (data:, file:, view-source:, …).
 };
 struct Decision {
@@ -59,7 +65,7 @@ Decision navigation(const QString &engine, const QUrl &url, bool mainFrame);
 // target=_blank links and window.open(): always the browser.
 Decision newWindow(const QString &engine, const QUrl &url);
 
-// What stands between the upload and the results. The user handles it; the window only says so.
+// What stands between the upload and the results. The user handles it; the panel only says so.
 enum class Blocker { None, Consent, Check };
 // From the page's URL and the page probe's findings (probeScript()).
 Blocker blocker(const QString &engine, const QUrl &url, const QJsonObject &probe = {});
@@ -83,21 +89,32 @@ Request lensUpload(const QByteArray &png, qint64 epochMsecs, const QByteArray &b
 QString acceptLanguage(const QString &locale);
 // The profile's user agent without the "QtWebEngine/x.y.z" token, so it reads as Chrome.
 QString browserUserAgent(const QString &agent);
-// Top-left corner for a window of `frame` size beside `selection`, inside `available`: right of
-// the selection, else left of it, else over the screen's right edge.
-QPoint placement(const QRect &available, const QSize &frame, const QRect &selection);
 // The engine's own page where a copied image is pasted with Ctrl+V (the browser flow; see
 // paste_url in src/modes/visual_search.rs).
 QUrl pasteUrl(const QString &engine);
+// Where the panel sits in an overlay of `overlay` size: a side panel when the overlay is wide
+// enough to keep the selection visible beside it, otherwise a bottom sheet. A side panel goes
+// to the right unless `selection` lies mostly in the right half.
+struct Placement {
+    QRect rect;
+    bool side = true;
+};
+Placement placement(QSize overlay, const QRectF &selection);
+// Saves a search in History (Searches): a copy of `image` at most 512 px on its longer side
+// goes to the Rust core with the engine and the results URL where it can be reopened. Nothing
+// is sent while "Keep translation history" is off.
+void remember(const QImage &image, const QString &engine, const QUrl &url = {});
 
-// The window's web view. The real one wraps a QWebEngineView (search_view.cpp); tests inject a
-// fake. The window sets the callbacks.
+// The panel's web view. The real one wraps a QWebEngineView (search_view.cpp); tests inject a
+// fake. The panel sets the callbacks.
 class View {
   public:
     virtual ~View() = default;
     virtual QWidget *widget() = 0;
     virtual void load(const QUrl &url) = 0;
     virtual void post(const Request &request) = 0;
+    // Stops a load in progress (a stage that took too long).
+    virtual void stop() = 0;
     // Runs `script` in a world of its own, isolated from the page's scripts.
     virtual void run(const QString &script, std::function<void(const QVariant &)> done) = 0;
     virtual QUrl url() const = 0;
@@ -114,24 +131,79 @@ class View {
     std::function<void(const QUrl &url)> newWindowRequested, downloadRequested, urlChanged;
     std::function<void()> loadStarted, crashed;
     std::function<void(int percent)> loadProgress;
+    // `ok` is false when no page arrived (a network error); an HTTP error page with content,
+    // such as Google's "unusual traffic" page (429), arrives with `ok` true. Navigations the
+    // panel refused or replaced are not reported.
     std::function<void(bool ok)> loadFinished;
+    // A main-frame page arrived with a server error (HTTP 5xx), just before loadFinished(true).
+    std::function<void(int status)> serverError;
 };
-// Creates the view for the window; empty in builds without WebEngine. Tests replace it.
+// Creates a view for the panel; empty in builds without WebEngine. Tests replace it.
 extern std::function<View *(QWidget *parent)> createView;
 // Deletes the profile's cookies, cache and history (Settings → Clear search data).
 extern std::function<void()> clearData;
-// Whether this build can show results in the window.
+// Whether this build can show results in the panel.
 bool available();
+// How long a stage (upload, loading a page, waiting for an upload box) may take before the
+// panel shows an error instead of loading, in milliseconds. Tests shorten it.
+extern int stageTimeout;
+// Pages kept loaded; choosing an older result loads it again.
+constexpr int livePages = 4;
+// Results kept as chips in one overlay; the oldest goes first.
+constexpr int maxResults = 12;
 
-// Searches `image` with `engine` in the window, opening it if needed. `selection` is the
-// searched area in global coordinates; the window opens beside it where the platform lets an
-// application place windows.
-void search(const QImage &image, const QString &engine, const QRect &selection = {},
-            QScreen *screen = nullptr);
-// Rust → native replies (visual_search_url, visual_search_error) to the window's own uploads.
-// Returns true when the message was the window's.
-bool receive(const QJsonObject &message);
-// The open results window, if any.
-QWidget *window();
+// What the panel shows for the current result.
+enum class State {
+    Loading, // Uploading or loading; a spinner that names the engine.
+    Consent, // The engine's cookie dialog is on the page: the user answers it.
+    Check,   // A robot check ("unusual traffic", Cloudflare): the user completes it.
+    NetworkError,
+    Unavailable, // The engine answered without results, or its page stopped working.
+    Showing,     // The results page.
+};
+
+// The results panel, a child of the Search area overlay.
+class Panel : public QWidget {
+  public:
+    explicit Panel(QWidget *overlay);
+    ~Panel() override;
+    // Searches `image`, the overlay's selected `area`, with `engine` as a new result.
+    void search(const QImage &image, const QString &engine, const QRectF &area);
+    // Reopens a saved search ({engine, url, image}: the History entry): its results URL where
+    // one is kept, otherwise its picture is searched again.
+    void reopen(const QJsonObject &saved);
+    // Rust → native replies (visual_search_url, visual_search_error) to the panel's uploads.
+    // Returns true when the message was the panel's.
+    bool receive(const QJsonObject &message);
+    // Places the panel for the overlay's size; the side is chosen once, when it opens.
+    void place();
+    // The part of the overlay the panel leaves free for the selection and the toolbar.
+    QRect freeArea() const;
+    void present();
+    void dismiss();
+    int count() const;
+    State state() const;
+    QString engine() const;
+
+    // The current result changed: the overlay highlights its area (empty for a reopened one).
+    std::function<void(const QRectF &area)> currentChanged;
+    // The panel was shown or hidden.
+    std::function<void()> visibilityChanged;
+    // A link or the results went to the browser: the overlay closes so the browser shows.
+    std::function<void()> leave;
+    // The user chose another engine for the current result in the panel.
+    std::function<void(const QString &engine)> engineChanged;
+
+  protected:
+    void paintEvent(QPaintEvent *) override;
+    void resizeEvent(QResizeEvent *) override;
+
+  private:
+    friend void releaseViews();
+    struct Private;
+    std::unique_ptr<Private> d;
+};
+// Deletes every panel's pages; the application calls it on quit, before the web profile goes.
+void releaseViews();
 
 } // namespace SearchPanel

@@ -4,9 +4,9 @@ Circle to Search for the Linux desktop: press the `visual_search` shortcut
 (default Ctrl+Alt+F), use the tray entry or run `ranslator --visual-search`, then
 drag or circle part of the frozen screen. The selected area can be searched as an
 image or as recognized text, translated, copied or saved. Builds with Qt WebEngine
-show image search results in a Ranslator window (see
-[Results in a Ranslator window](#results-in-a-ranslator-window)); the browser flows
-below are what every other build, and that window's **Open in browser**, use.
+show image search results in a panel inside the overlay (see
+[Results in the overlay](#results-in-the-overlay)); the browser flows below are what
+every other build, and the panel's **Open in browser**, use.
 
 ## How an image reaches each engine
 
@@ -43,67 +43,134 @@ on the engine's own domain (`*.bing.com`, `*.yandex.com`). Consent pages are
 reported as errors. The app never uploads to Google Lens or TinEye
 (`PASTE_ENGINES` in `src/modes/visual_search.rs`).
 
-## Results in a Ranslator window
+## Results in the overlay
 
 A web view inside Ranslator is the client that uploads, so Google Lens and TinEye
-results no longer need the paste step: their session belongs to the window. Search
-image then closes the overlay and opens an ordinary, opaque window ("Results from
-<engine>") beside the selection, where the platform lets applications place windows
-(on Wayland the compositor places it). Its header shows the searched area, an engine
-switcher that searches the same image again, **Back** (`Alt+Left`), **Reload**,
-**Open in browser** and **Close** (`Esc`). The window remembers its size
-(560 × 820 by default).
+results do not need the paste step: their session belongs to Ranslator. As on
+Android, **Search image** keeps the overlay open: the frozen screen, the selection
+and the action bar stay, and a results panel in the overlay's glass material opens
+beside the selection (`SearchPanel::Panel`, `native/search_panel.cpp`).
 
-| Engine | In the window | Checked 2026-12-05 (nested KWin, German IP, synthetic Japanese flag) |
+- **Placement** (`SearchPanel::placement()`). On a wide overlay (at least 1100 px and
+  at least as wide as tall) it is a side panel, 40 % of the width (400–680 px), 12 px
+  from the edge. It sits on the right unless the selection's centre is in the right
+  half. On a narrower overlay it is a bottom sheet, 60 % of the height. The side is
+  chosen when the panel opens. The selection's toolbar moves into the part the panel
+  leaves free (`Panel::freeArea()`).
+- **Header.** An engine switcher that searches the current result again, **Back**
+  (`Alt+Left`), **Reload**, **Open in browser** and **Close**.
+- **Several results.** Every search becomes a chip with a thumbnail of its area,
+  including a new area selected while the panel is open (it is searched at once).
+  Choosing a chip shows its page and highlights its area on the frozen screen. A dot on
+  the chip marks a search that is loading, waiting for the user, or failed. Pages are
+  kept: at most `livePages` (4) stay loaded; choosing an older result loads its results
+  URL again (Bing, Yandex) or searches its picture again (Google Lens, TinEye). An
+  overlay keeps at most 12 results; the oldest goes first.
+- **Esc** closes an open menu, then the panel (the selection stays), then the overlay.
+  A link that goes to the browser closes the overlay first: on Wayland the browser is
+  activated with a token from the focused window, and when that window closes during
+  the launch, the browser does not open.
+
+The page renders inside the translucent full-screen overlay without problems (checked
+on KWin Wayland with Qt 6.12). The panel draws an opaque card behind the page. A hidden
+`QRhiWidget` in the overlay makes Qt create the overlay's native window with a
+render-to-texture surface from the start, so adding the web view after the overlay is
+shown does not re-create that window (which would flicker and lose its placement).
+
+| Engine | In the panel | Checked 2026-12-05 (nested KWin, German IP, synthetic flags) |
 | --- | --- | --- |
-| Google Lens | The page itself posts `encoded_image` to `https://lens.google.com/upload?ep=ccm&s=&st=<ms>`, as Lens's own form does. A profile that has never seen Google opens `https://www.google.com/` first, so its cookie dialog comes up before anything is sent. | Fresh profile: google.com showed the cookie dialog; the window waited and said so. After "Reject all" (clicked by hand in the throwaway profile) the window posted the image and Google showed the results ("Übersicht mit KI": the flag of Japan, Wikimedia and Wikipedia matches). Later searches posted at once. |
-| Bing | Rust upload as before; the window loads the results URL. | "Flag Of Japan", 13,200 results. Bing's cookie banner was left alone. |
-| Yandex | Rust upload as before; the window loads the results URL. | "Флаг Японии" with ru.wikipedia.org. Yandex's cookie banner was left alone. |
-| TinEye | The window opens `https://tineye.com/`; once its upload box (`input[type=file]`) is there, the image goes into it through `DataTransfer` and a `change` event, as if chosen in a file dialog. | Cloudflare's "Verify you are human" check came up; it was left alone, as the window's header asked the user to complete it. The fill step is covered by the automated tests only. |
+| Google Lens | The page itself posts `encoded_image` to `https://lens.google.com/upload?ep=ccm&s=&st=<ms>`, as Lens's own form does. A profile that has never seen Google opens `https://www.google.com/` first, so its cookie dialog comes up before anything is sent. | Fresh profile: the cookie dialog; after "Reject all" (by hand, throwaway profile) Google showed the results. The panel's flow (results, link to the browser, robot check, timeout, server and network errors) was checked against a local fake Google server. |
+| Bing | Rust upload; the panel loads the results URL. | The Japanese and French flags as two results; switching between them kept both pages. Bing's cookie banner was left alone. |
+| Yandex | Rust upload; the panel loads the results URL. | "Флаг Франции" with flag.ru. It shows once the page is mostly loaded, long before Yandex's pictures finish. |
+| TinEye | The panel opens `https://tineye.com/`; once its upload box (`input[type=file]`) is there, the image goes into it through `DataTransfer` and a `change` event, as if chosen in a file dialog. | Cloudflare's check came up and was left alone. The fill step is covered by the automated tests only. |
 
-Rules for the page:
+### States and timeouts
+
+Each result moves through stages: the upload by the Rust core, Google's first page, the
+Lens POST, TinEye's upload box and the results page. Every stage has a timeout of 20 s
+(`SearchPanel::stageTimeout`), so the panel always ends in a page or in one of these
+states. Every state but the page offers **Retry** (the same picture, the same engine)
+and **Try another engine** (the same picture there; the bar's engine follows).
+
+| State | When |
+| --- | --- |
+| Loading | A spinner that names the engine and the stage ("Uploading the selected area…", "Waiting for Bing…"). |
+| Consent | The engine's cookie dialog is on the page. The panel shows the page with a hint above it; no timeout runs. |
+| Check | A robot check (Google `/sorry`, Yandex `showcaptcha`, Cloudflare, reCAPTCHA). As for Consent. |
+| Network error | No page arrived (`loadFinished(false)`), a stage timed out, or the Rust core reported `kind: network`. |
+| Unavailable | The engine answered with a server error (HTTP 5xx), without results, without its upload box, or with `kind: unavailable`; or the page's renderer stopped. |
+| Showing | The results page. It shows once a results page is 60 % loaded, or at the timeout when a results page is at least 30 % loaded. |
+
+The probe that finds a consent dialog or a robot check runs after each load and every
+700 ms while one is up. Answering it often closes a dialog without a new page; the
+search then continues: Google's upload is sent then, and sent again once if a consent
+page or check came between the upload and the results.
+
+Why the 0.2 results window loaded endlessly: no WebEngine stage had a timeout; a page
+that failed to load (`loadFinished(false)`) was ignored; TinEye's poll for its upload
+box stopped silently and left "Searching…"; and the Rust core cancelled the previous
+request on any new one, so an OCR or overlay request killed the window's upload, which
+only a 45 s guard (longer than Rust's own 30 s) ended.
+
+### Rules for the page
 
 - **Consent and robot checks are the user's.** A probe script reads the page (Google's
   cookie dialog buttons `#W0wltc`/`#L2AGLb`, consent forms and frames, `consent.*` hosts,
-  Google `/sorry`, Yandex `showcaptcha`, Cloudflare and reCAPTCHA markers) and the header
-  names what is waiting. Nothing is clicked, solved or bypassed. The window looks again
-  until it is gone, then continues: Google's upload is sent then, and sent again once if a
-  consent page or check came between the upload and the results.
+  Google `/sorry`, Yandex `showcaptcha`, Cloudflare and reCAPTCHA markers) and the panel
+  names what is waiting. Nothing is clicked, solved or bypassed.
 - **Links.** Main-frame navigations stay only on the engine's own site: `google.<tld>`,
   `www.google.<tld>`, `lens.google.com`, `consent.google.<tld>` (not `accounts.google.com`);
   `*.bing.com`; `yandex.<tld>` and its subdomains, `ya.ru`; `tineye.com`. Everything else,
   `target=_blank`, `window.open()`, Google's `/url?q=` (its target) and `/goto`, Bing's
-  `/ck/` and Yandex's `/clck/` click trackers open in the default browser while the
-  window keeps its page. Frames inside the page stay. `data:`, `file:`, `javascript:` and
-  other schemes are refused. Downloads are cancelled and their `http(s)` URL goes to the
-  browser. `SearchPanel::navigation()` and `newWindow()` are pure functions with unit
-  tests.
-- **History** starts again with each search, so **Back** never reaches another engine's
+  `/ck/` and Yandex's `/clck/` click trackers open in the default browser
+  (`Desktop::openUrl`), and the overlay closes. Frames inside the page stay. `data:`,
+  `file:`, `javascript:` and other schemes are refused. Downloads are cancelled and their
+  `http(s)` URL goes to the browser. `SearchPanel::navigation()` and `newWindow()` are pure
+  functions with unit tests.
+- **Back** history starts again with each search, so it never reaches another engine's
   page.
 - **Open in browser**: Bing and Yandex results URLs open as they are. Google Lens and
   TinEye results cannot move to another client, so the button copies the image and opens
   the engine's paste page, as the browser flow does (its tooltip says so).
 
-The profile is persistent and the window's own: cookies (a consent choice), cache and
+The profile is persistent and Ranslator's own: cookies (a consent choice), cache and
 history live in `$XDG_DATA_HOME/ranslator/web` and `$XDG_CACHE_HOME/ranslator/web`,
 apart from any browser. Its user agent is Qt WebEngine's own without the
 `QtWebEngine/…` token, so it reads as Chrome; its Accept-Language follows the interface
-language, and pages get
-no camera, location, notifications, plugins, PDF viewer or full screen. Settings → Modes
-→ **Clear search data** deletes cookies, cache and visited links (or the two folders
-when the window has not been used since Ranslator started).
+language, and pages get no camera, location, notifications, plugins, PDF viewer or full
+screen. Settings → Modes → **Clear search data** deletes cookies, cache and visited links
+(or the two folders when no panel has been used since Ranslator started).
 
-Nothing of WebEngine runs before the first search: the profile and view are created
-then, and the window, page and renderer go when it closes (the profile stays until
-quit). Startup only sets `Qt::AA_ShareOpenGLContexts`, which WebEngine needs before the
-application object exists (`Placement::prepareApplication()`). On quit the window and
-then the profile are deleted while the engine still runs, so cookies reach the disk and
-its threads stop before the process exits.
+Nothing of WebEngine runs before the first search: the profile and views are created
+then, and the views go with the overlay (the profile stays until quit). Startup only
+sets `Qt::AA_ShareOpenGLContexts`, which WebEngine needs before the application object
+exists (`Placement::prepareApplication()`). On quit every panel's pages and then the
+profile are deleted while the engine still runs (`SearchPanel::releaseViews()`), so
+cookies reach the disk and its threads stop before the process exits.
 
 Builds: CMake option `RANSLATOR_WEBENGINE` (default on for source builds, used when
 `Qt6::WebEngineWidgets` is found); `RANSLATOR_WEBENGINE=0` turns it off for `cargo build`.
 Release bundles (AppImage, portable, Flatpak, macOS) set it off: WebEngine is about
-280 MB. Without it Settings shows no window options and nothing changes.
+280 MB. Without it Settings shows no panel option and Search image opens the browser.
+
+## Search history
+
+While "Keep translation history" is on, a search is saved in History under
+**Searches** when its results show in the panel, or when the browser flow opens its
+page (`SearchPanel::remember()`). The native side writes a copy of the area, at most
+512 px on its longer side, to Ranslator's temporary directory and sends
+`history_search`. The Rust core moves it to `$XDG_DATA_HOME/ranslator/searches/<id>.png`
+(owner-only) and appends `{id, time, engine, url}` to `searches.jsonl` beside
+`history.jsonl`. The URL is kept only for Bing and Yandex, whose results open in another
+session; Google Lens and TinEye searches keep the picture and are searched again. At
+most 200 searches are kept; older ones go with their pictures. Clearing history
+(History → **Clear all**, Settings → History) deletes both histories and every picture;
+deleting a search deletes its picture.
+
+Opening a saved search in History captures the screen and opens Search area with the
+panel: its results URL loads (Bing, Yandex), or its picture is searched again. Without
+WebEngine, or with the panel off, it opens the results URL in the browser, or copies the
+picture and opens the engine's paste page.
 
 ## Fallbacks
 
@@ -128,9 +195,11 @@ Release bundles (AppImage, portable, Flatpak, macOS) set it off: WebEngine is ab
 
 Nothing leaves the computer until the user has selected an area and chosen a
 search. The one exception is the opt-in setting "After selecting → Search the
-image". With it, the first selection is searched immediately. In the results window
-the engine's page also loads its own scripts and sets its cookies in the window's
-profile, as in a browser; the selected area is the only image sent.
+image". With it, the first selection is searched immediately. In the results panel
+the engine's page also loads its own scripts and sets its cookies in Ranslator's own
+profile, as in a browser; the selected area is the only image sent. While "Keep
+translation history" is on, History keeps a copy of each searched area of at most
+512 px (see [Search history](#search-history)); with history off nothing is kept.
 
 The selection is scaled down to at most 2048 px on its longer side and written
 as a PNG to Ranslator's temporary directory. The Rust worker deletes it as
@@ -165,7 +234,8 @@ sends only the recognized text to the chosen text search engine.
   - Enter runs the default action: search, or translate when "After selecting"
     is set to translate.
   - Ctrl+C copies the area; Ctrl+S saves it.
-  - Esc or a right click cancels. Cancelling also cancels a request in flight.
+  - Esc closes an open menu, then the results panel, then the overlay. A right
+    click cancels. Closing the overlay also cancels its requests in flight.
 - After an upload error, the bar shows the error and a **Paste on <engine>**
   button.
 
@@ -173,17 +243,20 @@ sends only the recognized text to the chosen text search engine.
 
 | Direction | Message | Fields |
 | --- | --- | --- |
-| native → Rust | `visual_search_upload` | `id`, `path`, `engine` (the results window's ids are strings, `results-<n>`; the overlay's are numbers) |
+| native → Rust | `visual_search_upload` | `id`, `path`, `engine` (the results panel's ids are strings, `results-<n>`; the overlay's are numbers) |
 | native → Rust | `visual_search_ocr` | `id`, `path`, `purpose` (`search` or `translate`) |
-| native → Rust | `visual_search_cancel` | `id` |
+| native → Rust | `visual_search_cancel` | `id` (without one: every request) |
 | native → Rust | `ui_state` | `modes`: `{"visual_search": {"engine": …}}`, the engine chosen on the bar (saved as the Image search setting) |
 | Rust → native | `visual_search_url` | `id`, `engine`, `url`, `paste` (true for Google Lens and TinEye: copy the image, open `url`, the user pastes) |
 | Rust → native | `visual_search_text` | `id`, `text`, `url` (text search), `purpose` |
-| Rust → native | `visual_search_error` | `id`, `text`, `engine`, `fallback_url` (uploads only) |
+| Rust → native | `visual_search_error` | `id`, `text`; for uploads also `engine`, `fallback_url` and `kind` (`network`: not reached in time; `unavailable`: answered without results) |
+| native → Rust | `history_search` | `path` (a PNG in the temporary directory, moved into History), `engine`, `url` (Bing and Yandex only) |
+| native → Rust | `history_list` / `history_delete` | with `kind: "searches"`: the saved image searches; replies `history_items` `{kind, items: [{id, time, engine, url, image}]}` |
 
-Uploads run on a worker thread with a 30 s timeout. OCR uses the configured
-timeout and can be cancelled. A new request cancels the previous one, and late
-or stale replies are dropped on both sides.
+Uploads run on a worker thread with a 20 s timeout. OCR uses the configured
+timeout and can be cancelled. Requests are independent, so the panel can upload for
+several results at once; a request reusing the id of one in flight replaces it, and
+late or stale replies are dropped on both sides.
 
 ## Options (`modes.visual_search`)
 
@@ -195,19 +268,20 @@ or stale replies are dropped on both sides.
 | `custom_text_url` | `http(s)` URL with `{query}`; required for `custom` | empty |
 | `action_after_select` | `ask`, `search`, `translate` | `ask` |
 | `results_in_app` | bool: "Show results in Ranslator" (builds with WebEngine) | `true` |
-| `results_size` | `[width, height]` of the results window, saved through `ui_state` when it closes (320–8192 each) | `[560, 820]` |
+| `results_size` | `[width, height]` of the 0.2 results window; still read, no longer used | `[560, 820]` |
 
 ## Limitations
 
 - These upload endpoints are undocumented, and the engines can change them. A
   change shows up as "did not return a results page", which offers the paste
   fallback.
-- Without the results window, Google Lens and TinEye always need the paste step
+- Without the results panel, Google Lens and TinEye always need the paste step
   (Ctrl+V on the opened page). Uploading from a generated local page was tried for
   Google and fails in the EU; see the table above.
-- In the window, Google answered in German for a German IP even with an English
-  Accept-Language (it offers "Change to English"); TinEye's Cloudflare check must be
-  passed by hand before its upload box appears.
+- In the panel, TinEye's Cloudflare check must be passed by hand before its upload
+  box appears, and engines may show their own cookie banners over the results.
+- The panel lives in the overlay: a search history entry reopens it over a fresh
+  capture of the screen, not over the screen the search was made on.
 - Translate reads the text and hands it to the translator window. It does not
   translate the image in place; that is what Translate screen does.
 - Search covers only the monitor where the shortcut was used, as Snapshot does.

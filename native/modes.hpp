@@ -106,6 +106,9 @@ void captured(const QImage &image, QScreen *screen);
 bool close();
 bool open();
 bool receive(const QJsonObject &message);
+// Opens a search saved in History ({engine, url, image}): in the results panel over a new
+// frozen screen, or in the browser when the panel is not available.
+void reopen(const QJsonObject &saved);
 void addSettings(const Modes::SettingsPage &page, const QJsonObject &options);
 } // namespace VisualSearch
 

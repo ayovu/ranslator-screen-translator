@@ -30,11 +30,15 @@
 #include <QPainterPath>
 #include <QPointer>
 #include <QScreen>
+#include <QShortcut>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QUuid>
 #include <QVariantAnimation>
 #include <cmath>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+#include <QRhiWidget>
+#endif
 
 namespace VisualSearch {
 std::function<bool(const QUrl &)> openUrl = [](const QUrl &url) { return Desktop::openUrl(url); };
@@ -50,8 +54,8 @@ using SearchPanel::engines;
 // Engines the browser uploads to itself: the overlay copies the image and opens the engine's
 // page, where the user pastes it (see PASTE_ENGINES in src/modes/visual_search.rs).
 bool pastesImage(const QString &id) { return id == "google" || id == "tineye"; }
-// Whether Search image shows the results in Ranslator's own window (search_panel.hpp).
-bool inWindow(const QJsonObject &options, const QString &id) {
+// Whether Search image shows the results in the overlay's panel (search_panel.hpp).
+bool inPanel(const QJsonObject &options, const QString &id) {
     return SearchPanel::shouldUse(SearchPanel::available(), options, id);
 }
 // Search engines do not need more detail than this; smaller uploads are faster and more private.
@@ -82,6 +86,8 @@ void rememberEngine(const QString &chosen) {
 class Overlay;
 QPointer<Overlay> current;
 int nextRequest = 0;
+// A History search to reopen once the overlay for it has captured the screen.
+QJsonObject pendingReopen;
 
 // Marks a bar control so tests and assistive tooling can find it by role.
 QPushButton *tagged(QPushButton *button, const QString &name) {
@@ -107,6 +113,8 @@ class Overlay final : public QWidget {
     QPushButton *searchButton = nullptr, *moreButton = nullptr;
     QMenu *moreMenu = nullptr;
     QAction *saveAction = nullptr, *pasteAction = nullptr;
+    // The results panel (builds with WebEngine); it stays hidden until the first search.
+    SearchPanel::Panel *panel = nullptr;
     QList<QWidget *> actions;
     QComboBox *engineBox = nullptr;
     QTimer glowTimer;
@@ -128,20 +136,30 @@ class Overlay final : public QWidget {
         status->showMessage(text, 0, error);
         placeStatus();
     }
+    bool panelShown() const { return panel && panel->isVisible(); }
+    // The overlay outside the results panel, where the toolbar and the hint go.
+    QRect freeArea() const { return panelShown() ? panel->freeArea() : rect(); }
     void placeStatus() {
         if (!bar->isVisible()) {
             status->place({});
+            const QRect free = freeArea();
+            if (panelShown() && !free.contains(status->geometry()))
+                status->move(qBound(free.left() + 8, free.center().x() - status->width() / 2,
+                                    qMax(free.left() + 8, free.right() - status->width() - 8)),
+                             status->y());
             return;
         }
         // Beside the bar, on the side away from the selection.
         const QRect at = bar->geometry();
+        const QRect free = freeArea();
         const bool below = at.center().y() >= selection.center().y();
         int y = below ? at.bottom() + 10 : at.top() - 10 - status->height();
-        if (y < 8 || y + status->height() > height() - 8)
+        if (y < free.top() + 8 || y + status->height() > free.bottom() - 8)
             y = below ? at.top() - 10 - status->height() : at.bottom() + 10;
-        status->move(qBound(8, at.center().x() - status->width() / 2,
-                            qMax(8, width() - status->width() - 8)),
-                     qBound(8, y, qMax(8, height() - status->height() - 8)));
+        status->move(
+            qBound(free.left() + 8, at.center().x() - status->width() / 2,
+                   qMax(free.left() + 8, free.right() - status->width() - 8)),
+            qBound(free.top() + 8, y, qMax(free.top() + 8, free.bottom() - status->height() - 8)));
     }
     // After an error the primary action repeats the failed request, and the engine's own page
     // (where the image can be pasted) is offered in the overflow menu. Neither changes the
@@ -232,11 +250,14 @@ class Overlay final : public QWidget {
             bar->hide();
             return;
         }
-        Design::fitSegments(modes, bar, width() - 16);
+        const QRect area = freeArea().adjusted(8, 8, -8, -8);
+        Design::fitSegments(modes, bar, area.width());
         bar->adjustSize();
         bar->resize(bar->sizeHint());
+        // The panel opened over a toolbar the user had moved: it comes back beside the selection.
+        if (userMovedBar && !area.contains(bar->geometry()))
+            userMovedBar = false;
         if (!userMovedBar) {
-            const QRect area = rect().adjusted(8, 8, -8, -8);
             const QRect anchor = selection.toAlignedRect();
             QPoint position(anchor.center().x() - bar->width() / 2, anchor.bottom() + 14);
             if (position.y() + bar->height() > area.bottom())
@@ -287,10 +308,13 @@ class Overlay final : public QWidget {
         wake();
         update();
         // The automatic action applies to the first selection; adjusting or selecting again
-        // leaves the choice to the action bar.
+        // leaves the choice to the action bar. While the results panel is open, another area
+        // is searched at once and becomes a new result, as in Circle to Search.
         const auto after = options["action_after_select"].toString("ask");
         const bool first = std::exchange(firstSelection, false);
-        if (first && after == "search")
+        if (panelShown())
+            searchImage();
+        else if (first && after == "search")
             searchImage();
         else if (first && after == "translate")
             readText("translate");
@@ -574,6 +598,48 @@ class Overlay final : public QWidget {
             if (windowHandle() && windowHandle()->screen() == removed)
                 this->close();
         });
+        // Esc closes the results panel first, then the overlay, also while a page has focus.
+        auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), this);
+        escape->setContext(Qt::WindowShortcut);
+        connect(escape, &QShortcut::activated, this, [this] { escapePressed(); });
+
+        if (SearchPanel::available()) {
+            panel = new SearchPanel::Panel(this);
+            panel->currentChanged = [this](const QRectF &area) {
+                // The overlay highlights the area the current result searched.
+                if (area.isEmpty() || drag != Drag::None)
+                    return;
+                selection = area.intersected(QRectF(rect()));
+                selected = true;
+                placeBar();
+                update();
+            };
+            panel->visibilityChanged = [this] {
+                placeBar();
+                placeStatus();
+                if (!panel->isVisible()) {
+                    activateWindow();
+                    setFocus();
+                }
+            };
+            panel->leave = [this] { this->close(); };
+            panel->engineChanged = [this](const QString &id) {
+                // The toolbar's engine follows, so the next area is searched with it too.
+                engineBox->setCurrentIndex(qMax(0, engineBox->findData(id)));
+            };
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+            // A web view added to a window that is already shown makes Qt re-create the
+            // window's native surface for GPU composition, which drops the fullscreen overlay
+            // for a moment on Wayland. A hidden RHI widget makes the window GPU-composited from
+            // the start. Offscreen test platforms have no GPU surface.
+            const auto platform = QGuiApplication::platformName();
+            if (inPanel(options, engine) && platform != "offscreen" && platform != "minimal") {
+                auto *seed = new QRhiWidget(this);
+                seed->setObjectName("visualSearchSurface");
+                seed->hide();
+            }
+#endif
+        }
 
         Capture::showOnScreen(this, screen ? screen : Capture::fallbackScreen(), true);
         if (size() != (screen ? screen : Capture::fallbackScreen())->geometry().size())
@@ -613,9 +679,8 @@ class Overlay final : public QWidget {
     void selectArea(QRectF area) { select(area); }
     void updateSearchTip() {
         searchButton->setToolTip(
-            inWindow(options, engine)
-                ? UiText::tr("Search the selected area with %1 and show the results in "
-                             "Ranslator")
+            inPanel(options, engine)
+                ? UiText::tr("Search the selected area with %1 and show the results beside it")
                       .arg(engineName(engine))
             : pastesImage(engine)
                 ? UiText::tr("Copy the selected area and open %1 to paste it with Ctrl+V")
@@ -627,14 +692,13 @@ class Overlay final : public QWidget {
     void searchImage() {
         if (!selected || busy)
             return;
-        if (inWindow(options, engine)) {
-            // The results window searches; this overlay is done.
-            const QImage picture = searchedImage();
-            const QRect area(mapToGlobal(selection.topLeft().toPoint()), selection.size().toSize());
-            const QPointer<QScreen> output = screen();
-            const QString chosen = engine;
-            close();
-            SearchPanel::search(picture, chosen, area, output);
+        if (panel && inPanel(options, engine)) {
+            // The results open in the panel; the frozen screen and the selection stay.
+            fallbackUrl.clear();
+            setFailed({});
+            panel->search(searchedImage(), engine, selection);
+            setStatus({});
+            placeBar();
             return;
         }
         const auto path = writeSelection();
@@ -693,7 +757,22 @@ class Overlay final : public QWidget {
         if (open(url))
             notify(UiText::tr("Image copied. Paste it on %1 with Ctrl+V.").arg(engineName(engine)));
     }
+    // Esc: the results panel goes first, then the overlay.
+    void escapePressed() {
+        if (moreMenu->isVisible())
+            return moreMenu->hide();
+        if (panelShown())
+            return panel->dismiss();
+        close();
+    }
+    // A History search: its results open in the panel over this frozen screen.
+    void reopen(const QJsonObject &saved) {
+        if (panel)
+            panel->reopen(saved);
+    }
     void receive(const QJsonObject &message) {
+        if (panel && panel->receive(message))
+            return;
         if (!requestId || message["id"].toInt() != requestId)
             return;
         const auto type = message["type"].toString();
@@ -704,6 +783,9 @@ class Overlay final : public QWidget {
             const auto name = engineName(message["engine"].toString(engine));
             if (paste)
                 QApplication::clipboard()->setImage(selectedImage());
+            // Saved in History like a search in the panel: Bing and Yandex with their results.
+            SearchPanel::remember(searchedImage(), message["engine"].toString(engine),
+                                  paste ? QUrl() : QUrl(message["url"].toString()));
             close();
             // TinEye may first show a browser check; the image stays on the clipboard.
             if (open(message["url"].toString()) && paste)
@@ -754,6 +836,8 @@ class Overlay final : public QWidget {
         QWidget::resizeEvent(event);
         if (!status->text().isEmpty())
             status->showMessage(status->text(), 0, status->isError());
+        if (panelShown())
+            panel->place();
         placeBar();
         placeStatus();
     }
@@ -880,10 +964,16 @@ class Overlay final : public QWidget {
             stroke << event->position();
             const auto area = strokeBounds();
             stroke.clear();
-            if (area.width() >= 8 && area.height() >= 8)
+            if (area.width() >= 8 && area.height() >= 8) {
                 select(area);
-            else
+            } else if (panelShown() && !pressSelection.isEmpty()) {
+                // A stray click beside the panel keeps the searched area.
+                selection = pressSelection;
+                selected = true;
+                placeBar();
+            } else {
                 animate();
+            }
         }
         updateCursor(event->position());
         update();
@@ -896,7 +986,7 @@ class Overlay final : public QWidget {
     void keyPressEvent(QKeyEvent *event) override {
         wake();
         if (event->key() == Qt::Key_Escape) {
-            close();
+            escapePressed();
         } else if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
             if (!selected)
                 return;
@@ -933,6 +1023,7 @@ void start() {
     Modes::host().capture("visual_search");
 }
 void captured(const QImage &image, QScreen *screen) {
+    const auto saved = std::exchange(pendingReopen, {});
     if (image.isNull()) {
         if (Modes::host().status)
             notify(UiText::tr("Could not capture the screen for searching."));
@@ -944,6 +1035,42 @@ void captured(const QImage &image, QScreen *screen) {
     if (Modes::host().config)
         options = Modes::host().config()["modes"].toObject()["visual_search"].toObject();
     current = new Overlay(image, screen, options);
+    if (!saved.isEmpty())
+        current->reopen(saved);
+}
+void reopen(const QJsonObject &saved) {
+    const auto engine = saved["engine"].toString();
+    const QUrl url(saved["url"].toString());
+    QJsonObject options;
+    if (Modes::host().config)
+        options = Modes::host().config()["modes"].toObject()["visual_search"].toObject();
+    if (!inPanel(options, engine)) {
+        // Without the panel the browser opens the results, or the engine's page to paste on.
+        if (SearchPanel::movable(engine) && SearchPanel::engineHost(engine, url.host()) &&
+            url.scheme() == "https") {
+            if (!openUrl(url))
+                notify(UiText::tr("Could not open the browser."));
+            return;
+        }
+        const QImage picture(saved["image"].toString());
+        if (picture.isNull())
+            return notify(UiText::tr("The saved picture of this search is gone."));
+        QApplication::clipboard()->setImage(picture);
+        if (openUrl(SearchPanel::pasteUrl(engine)))
+            notify(UiText::tr("Image copied. Paste it on %1 with Ctrl+V.").arg(engineName(engine)));
+        else
+            notify(UiText::tr("Could not open the browser."));
+        return;
+    }
+    if (current) {
+        current->raise();
+        current->activateWindow();
+        current->reopen(saved);
+        return;
+    }
+    // The results open over a frozen screen, as after Search image.
+    pendingReopen = saved;
+    Modes::host().capture("visual_search");
 }
 bool close() {
     if (!current)
@@ -954,9 +1081,7 @@ bool close() {
 }
 bool open() { return current && current->isVisible(); }
 bool receive(const QJsonObject &message) {
-    // The results window's uploads carry ids of their own.
-    if (SearchPanel::receive(message))
-        return true;
+    // The panel's uploads carry ids of their own; the overlay passes them on.
     if (current)
         current->receive(message);
     return true;
@@ -969,14 +1094,14 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &options) {
     engine->setCurrentIndex(qMax(0, engine->findData(options["engine"].toString("google"))));
     settingsEngine = engine;
     page.addField(UiText::tr("Image search"), engine);
-    // Only builds with Qt WebEngine can show results in a window of their own.
+    // Only builds with Qt WebEngine can show results in the overlay's panel.
     QCheckBox *inApp = nullptr;
     if (SearchPanel::available()) {
         inApp = new QCheckBox(UiText::tr("Show results in Ranslator"));
         inApp->setObjectName("visualSearchInApp");
         inApp->setChecked(options["results_in_app"].toBool(true));
-        inApp->setToolTip(UiText::tr("Search image shows the engine's results in a Ranslator "
-                                     "window; links on it open in your browser."));
+        inApp->setToolTip(UiText::tr("Search image shows the engine's results in a panel beside "
+                                     "the selected area; links on it open in your browser."));
     }
     auto *privacy = page.help({});
     privacy->setObjectName("visualSearchPrivacy");
@@ -985,7 +1110,7 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &options) {
         privacy->setText(
             inApp && inApp->isChecked()
                 ? UiText::tr("Search image sends the selected area to %1 and shows the results "
-                             "in a Ranslator window. Nothing is sent until you select an area "
+                             "in a panel beside it. Nothing is sent until you select an area "
                              "and choose a search.")
                       .arg(engineName(id))
             : pastesImage(id)
@@ -1009,12 +1134,12 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &options) {
         rowLayout->setSpacing(12);
         rowLayout->addWidget(inApp);
         rowLayout->addStretch();
-        // The window's own cookies (a consent choice), cache and history; the browser's are
+        // The panel's own cookies (a consent choice), cache and history; the browser's are
         // not touched.
         auto *clear = new GlassButton(UiText::tr("Clear search data"));
         clear->setObjectName("visualSearchClearData");
         clear->setToolTip(UiText::tr("Delete the cookies, cache and history of the results "
-                                     "window. Your browser is not affected."));
+                                     "panel. Your browser is not affected."));
         clear->setFixedHeight(32);
         rowLayout->addWidget(clear);
         page.addWidget(row);

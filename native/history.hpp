@@ -5,7 +5,9 @@
 //
 // Protocol: native → Rust `history_list {query, limit, pinned}`, `history_clear`,
 // `history_delete {id}`, `history_pin {id, pinned}`; Rust → native `history_items {items,
-// query, pinned, total, enabled}`, `history_changed` and `history_error {text}`.
+// query, pinned, total, enabled}`, `history_changed` and `history_error {text}`. The Searches
+// filter lists Search area image searches with `kind: "searches"` (items {id, time, engine, url,
+// image}); choosing one reopens it through `VisualSearch::reopen`.
 #include <QJsonObject>
 #include <QString>
 

@@ -54,7 +54,11 @@ const char *const BackendMessages::sources[] = {
     //: src/controller.rs
     QT_TRANSLATE_NOOP("Messages", "Model lookup settings are invalid."),
     //: src/history.rs
+    QT_TRANSLATE_NOOP("Messages", "Could not read the search history"),
+    //: src/history.rs
     QT_TRANSLATE_NOOP("Messages", "Could not read translation history"),
+    //: src/history.rs
+    QT_TRANSLATE_NOOP("Messages", "Could not save the search in history"),
     //: src/history.rs
     QT_TRANSLATE_NOOP("Messages", "History path has no parent"),
     //: src/host.rs
