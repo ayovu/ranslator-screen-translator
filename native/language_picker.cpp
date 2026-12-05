@@ -348,7 +348,13 @@ class LanguageDelegate : public QStyledItemDelegate {
             QFont small = font;
             small.setPixelSize(12);
             p->setFont(small);
-            p->setPen(t.secondary());
+            QColor quiet = t.secondary();
+            if (selected && !t.highContrast) {
+                // Grey on the accent fill is too faint; a softened ink keeps the hierarchy.
+                quiet = t.ink();
+                quiet.setAlphaF(t.dark ? .78 : .72);
+            }
+            p->setPen(quiet);
             const QRectF secondaryRect(r.right() - 10 - secondaryWidth, r.top(), secondaryWidth,
                                        r.height());
             p->drawText(

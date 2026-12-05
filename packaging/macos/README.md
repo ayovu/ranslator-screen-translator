@@ -47,7 +47,7 @@ bundled library has a newer minimum OS requirement.
 
 Snapshot uses Apple Vision for OCR, linked from the system frameworks. Tesseract
 and its English model remain in the bundle for the **Tesseract** engine choice in
-Settings → Screen text. Vision compiles its recognizer on each app's first use
+Settings → Text recognition. Vision compiles its recognizer on each app's first use
 after installation or a macOS update (about a minute), so the app prepares it in
 the background at launch; the first test run on a new machine is slower for the
 same reason.

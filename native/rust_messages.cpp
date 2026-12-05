@@ -162,7 +162,7 @@ const char *const BackendMessages::sources[] = {
     //: src/modes/visual_search.rs
     QT_TRANSLATE_NOOP("Messages", "TinEye does not accept uploads from apps; paste the image on its page."),
     //: src/ocr.rs
-    QT_TRANSLATE_NOOP("Messages", "Apple Vision could not read this image. To use the bundled engine instead, choose Tesseract in Settings → Screen text."),
+    QT_TRANSLATE_NOOP("Messages", "Apple Vision could not read this image. To use the bundled engine instead, choose Tesseract in Settings → Text recognition."),
     //: src/ocr.rs
     QT_TRANSLATE_NOOP("Messages", "No image to read."),
     //: src/ocr.rs

@@ -327,8 +327,12 @@ void configure(const QJsonObject &config) {
       QComboBox[compactLanguage="true"] { padding: 6px 14px 6px 3px; }
       QPushButton#targetChip { font-size: 12px; padding: 4px 12px; }
       QComboBox[compactLanguage="true"]::drop-down { width: 14px; }
+      QLabel#translationError { color: %7; font-size: 14px; }
     )")
-                     .arg(accent, controlField, controlEdge, menuSurface, onAccent, check);
+                     .arg(accent, controlField, controlEdge, menuSurface, onAccent, check,
+                          current.highContrast ? current.ink().name()
+                          : current.dark       ? QStringLiteral("#ff8a9b")
+                                               : QStringLiteral("#c62f48"));
     }
     qApp->setStyleSheet(sheet);
     for (auto *widget : qApp->topLevelWidgets()) {
@@ -591,7 +595,6 @@ static bool drawDesktopSymbol(QPainter &p, const QString &glyph, QRectF rect, QC
         {"copy", {"edit-copy-symbolic", "edit-copy"}},
         {"arrow", {"go-next-symbolic", "go-next"}},
         {"swap", {"document-swap-symbolic", "document-swap"}},
-        {"scan", {"camera-photo-symbolic", "camera-photo"}},
         {"select", {"edit-select-symbolic", "edit-select"}},
         {"loop", {"view-refresh-symbolic", "view-refresh"}},
         {"settings", {"preferences-system-symbolic", "configure"}},
@@ -607,7 +610,6 @@ static bool drawDesktopSymbol(QPainter &p, const QString &glyph, QRectF rect, QC
         {"search", {"edit-find-symbolic", "edit-find"}},
         {"zoom-in", {"zoom-in-symbolic", "zoom-in"}},
         {"zoom-out", {"zoom-out-symbolic", "zoom-out"}},
-        {"screen", {"video-display-symbolic", "video-display"}},
         {"history", {"document-open-recent-symbolic", "document-open-recent"}},
         {"star", {"non-starred-symbolic", "non-starred"}},
         {"starred", {"starred-symbolic", "starred"}},
@@ -813,12 +815,66 @@ void drawGlyph(QPainter &p, const QString &name, QRectF rect, QColor color, bool
         if (name == "zoom-in")
             p.drawLine(QPointF(10.5, 7.8), QPointF(10.5, 13.2));
     } else if (name == "screen") {
-        // A display with lines of text: the whole screen, as opposed to a selection.
-        p.drawRoundedRect(QRectF(3, 4, 18, 12.5), 2.5, 2.5);
-        p.drawLine(QPointF(12, 16.5), QPointF(12, 20));
-        p.drawLine(QPointF(8.5, 20), QPointF(15.5, 20));
-        p.drawLine(QPointF(7, 8.5), QPointF(17, 8.5));
-        p.drawLine(QPointF(7, 12), QPointF(13.5, 12));
+        // Translate screen: a display showing "A 文", the whole screen translated in place.
+        p.drawRoundedRect(QRectF(2.5, 3.5, 19, 13.5), 2.5, 2.5);
+        p.drawLine(QPointF(12, 17), QPointF(12, 20.5));
+        p.drawLine(QPointF(8.5, 20.5), QPointF(15.5, 20.5));
+        QPen thin = p.pen();
+        thin.setWidthF(1.35);
+        p.save();
+        p.setPen(thin);
+        p.drawPolyline(QPolygonF{QPointF(5.6, 13.6), QPointF(8, 6.6), QPointF(10.4, 13.6)});
+        p.drawLine(QPointF(6.5, 11.2), QPointF(9.5, 11.2));
+        p.drawLine(QPointF(15.8, 5.9), QPointF(15.8, 6.9));
+        p.drawLine(QPointF(13.2, 7.8), QPointF(18.4, 7.8));
+        p.drawLine(QPointF(14.1, 8.8), QPointF(18, 13.8));
+        p.drawLine(QPointF(17.5, 8.8), QPointF(13.4, 13.8));
+        p.restore();
+    } else if (name == "snapshot") {
+        // Snapshot: a text cursor in a dashed selection, picking text from a frozen screen.
+        QPen dashed = p.pen();
+        dashed.setCapStyle(Qt::FlatCap);
+        dashed.setDashPattern({2.2, 1.6});
+        p.save();
+        p.setPen(dashed);
+        p.drawRoundedRect(QRectF(3.5, 3.5, 17, 17), 3.5, 3.5);
+        p.restore();
+        p.drawLine(QPointF(12, 8), QPointF(12, 16));
+        p.drawLine(QPointF(9.8, 7.5), QPointF(11, 7.5));
+        p.drawLine(QPointF(13, 7.5), QPointF(14.2, 7.5));
+        p.drawLine(QPointF(9.8, 16.5), QPointF(11, 16.5));
+        p.drawLine(QPointF(13, 16.5), QPointF(14.2, 16.5));
+    } else if (name == "search-area") {
+        // Search screen area: a magnifier over a dashed selection.
+        QPen dashed = p.pen();
+        dashed.setCapStyle(Qt::FlatCap);
+        dashed.setDashPattern({2.2, 1.6});
+        p.save();
+        p.setPen(dashed);
+        p.drawRoundedRect(QRectF(3, 3, 15, 15), 3, 3);
+        p.restore();
+        p.drawEllipse(QPointF(11, 11), 3.9, 3.9);
+        p.drawLine(QPointF(13.9, 13.9), QPointF(20.5, 20.5));
+    } else if (name == "translate") {
+        // "A" and "文": translation between scripts, the Translation settings page.
+        p.drawPolyline(QPolygonF{QPointF(3, 19.5), QPointF(7.5, 6.5), QPointF(12, 19.5)});
+        p.drawLine(QPointF(4.6, 15), QPointF(10.4, 15));
+        p.drawLine(QPointF(17.25, 3.5), QPointF(17.25, 5.3));
+        p.drawLine(QPointF(13, 6.8), QPointF(21.5, 6.8));
+        p.drawLine(QPointF(14.6, 8.6), QPointF(21, 16.5));
+        p.drawLine(QPointF(19.9, 8.6), QPointF(13.5, 16.5));
+    } else if (name == "reader") {
+        // An open book: read the translation at full size.
+        QPainterPath book;
+        book.moveTo(12, 7.2);
+        book.cubicTo(9.6, 5.4, 6.6, 5, 3.5, 5.6);
+        book.lineTo(3.5, 18);
+        book.cubicTo(6.6, 17.4, 9.6, 17.8, 12, 19.4);
+        book.cubicTo(14.4, 17.8, 17.4, 17.4, 20.5, 18);
+        book.lineTo(20.5, 5.6);
+        book.cubicTo(17.4, 5, 14.4, 5.4, 12, 7.2);
+        p.drawPath(book);
+        p.drawLine(QPointF(12, 7.2), QPointF(12, 19.4));
     } else if (name == "more" || name == "grip") {
         p.setPen(Qt::NoPen);
         p.setBrush(color);
@@ -896,11 +952,13 @@ void drawGlyph(QPainter &p, const QString &name, QRectF rect, QColor color, bool
     p.restore();
 }
 QImage glyphSheet() {
-    const QStringList names{"select", "loop", "scan", "arrow", "swap", "copy", "close", "expand",
-                            "settings", "spark", "language", "keyboard", "appearance", "power",
-                            "pin", "speak", "stop", "check", "select-all", "open", "search",
-                            "zoom-in", "zoom-out", "screen", "more", "grip", "history", "star",
-                            "starred", "trash", "mic", "modes"};
+    const QStringList names{
+        "select",   "loop",       "snapshot", "screen", "search-area", "mic",
+        "modes",    "scan",       "arrow",    "swap",   "copy",        "close",
+        "expand",   "reader",     "settings", "spark",  "translate",   "language",
+        "keyboard", "appearance", "power",    "pin",    "speak",       "stop",
+        "check",    "select-all", "open",     "search", "zoom-in",     "zoom-out",
+        "more",     "grip",       "history",  "star",   "starred",     "trash"};
     const QList<int> sizes{16, 20, 24, 48};
     const int cell = 60, label = 96, scale = 2;
     const int columns = sizes.size() * 2;
@@ -1126,7 +1184,11 @@ static void paintGlassButton(GlassButton *button, QPainter &p, qreal hover) {
     const qreal gap = button->text().isEmpty() || glyph.isEmpty() ? 0 : 7;
     // A chevron after the label marks a control that opens a list, such as a language chip.
     const bool dropdown = button->property("dropdown").toBool();
-    const qreal content = (glyph.isEmpty() ? 0 : icon) + gap + textWidth + (dropdown ? 13 : 0);
+    // A running action (Auto translate) adds a small accent dot after its label, inside the
+    // button's own padding so the bar's other labels keep their width.
+    const bool live = button->property("liveDot").toBool() && button->isChecked();
+    const qreal content =
+        (glyph.isEmpty() ? 0 : icon) + gap + textWidth + (dropdown ? 13 : 0) + (live ? 13 : 0);
     qreal x = nav ? 12 : (button->width() - content) / 2.0;
     if (!glyph.isEmpty()) {
         Design::drawGlyph(p, glyph, QRectF(x, (button->height() - icon) / 2.0, icon, icon),
@@ -1145,6 +1207,11 @@ static void paintGlassButton(GlassButton *button, QPainter &p, qreal hover) {
         p.setPen(QPen(onAccent || t.highContrast ? ink : t.secondary(), 1.5, Qt::SolidLine,
                       Qt::RoundCap, Qt::RoundJoin));
         p.drawPath(chevron);
+    }
+    if (live) {
+        p.setPen(Qt::NoPen);
+        p.setBrush(t.highContrast ? ink : t.accent);
+        p.drawEllipse(QPointF(x + textWidth + 9, button->height() / 2.0), 3.2, 3.2);
     }
 }
 

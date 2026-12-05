@@ -1276,7 +1276,7 @@
     </message>
     <message>
         <location line="+2"/>
-        <source>Apple Vision could not read this image. To use the bundled engine instead, choose Tesseract in Settings → Screen text.</source>
+        <source>Apple Vision could not read this image. To use the bundled engine instead, choose Tesseract in Settings → Text recognition.</source>
         <extracomment>src/ocr.rs</extracomment>
         <translation type="unfinished"></translation>
     </message>
@@ -2310,12 +2310,6 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+31"/>
-        <location line="+155"/>
-        <source>Auto · %1 / %2</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location line="-129"/>
         <source>TRANSLATING</source>
         <translation type="unfinished"></translation>
@@ -2542,7 +2536,7 @@ They stay on this computer.</source>
     </message>
     <message>
         <location filename="../native/ui.cpp" line="-1304"/>
-        <source>One preferred language. A natural way back.</source>
+        <source>Text is translated into your preferred language, or into the second language when it is already in the first.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -2567,11 +2561,6 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+16"/>
-        <source>Your preferred language is used automatically. Text detected in that language uses your fallback instead. You can choose any target on the translation card.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location line="+7"/>
         <location line="+1263"/>
         <source>Translation</source>
@@ -2579,7 +2568,7 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="-1263"/>
-        <source>Choose the engine that understands you.</source>
+        <source>Choose the service that translates your text.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3038,7 +3027,7 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+1"/>
-        <source>Stay in your flow. Call Ranslator with a gesture.</source>
+        <source>Start each tool from any app with a key combination.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3048,7 +3037,7 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+1"/>
-        <source>Toggle continuous</source>
+        <source>Retry translation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3119,7 +3108,7 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+4"/>
-        <source>Choose how selected text gets translated. Translate selection: select text first, then press the shortcut. Select once: press the shortcut, then select. Toggle continuous: every new selection is translated until you press it again.</source>
+        <source>Choose how selected text gets translated. Translate selection: select text first, then press the shortcut. Select once: press the shortcut, then select. Auto translate: every new selection is translated until you press it again.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3134,12 +3123,12 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+7"/>
-        <source>Screen text</source>
+        <source>Text recognition</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+1"/>
-        <source>Turn the words you see into words you can select.</source>
+        <source>How Snapshot captures the screen and reads its text.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3234,7 +3223,7 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+1"/>
-        <source>Glass, light, and a little room to breathe.</source>
+        <source>Color scheme, transparency and motion.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3280,7 +3269,7 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+0"/>
-        <source>Ready when you log in.</source>
+        <source>Start Ranslator automatically when you log in.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3400,11 +3389,6 @@ in another language.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
-        <source>Select text</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location line="+3"/>
         <location line="+500"/>
         <source>Auto translate</source>
@@ -3412,7 +3396,7 @@ in another language.</source>
     </message>
     <message>
         <location line="-499"/>
-        <source>Keep listening</source>
+        <source>Open Settings → Translation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3433,7 +3417,7 @@ in another language.</source>
     </message>
     <message>
         <location line="-485"/>
-        <source>Select text on screen · %1</source>
+        <source>Snapshot: freeze the screen and select text to translate · %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3604,7 +3588,7 @@ in another language.</source>
     <message>
         <location line="+1"/>
         <source>%1
-Try again, or choose another method in Settings → Screen text.</source>
+Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3874,13 +3858,8 @@ Try again, or choose another method in Settings → Screen text.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+2"/>
-        <source>Select text once</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location line="+1"/>
-        <source>Toggle continuous translation</source>
+        <source>Change provider…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -3934,18 +3913,13 @@ Try again, or choose another method in Settings → Screen text.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+10"/>
-        <source>Auto: on</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location line="+7"/>
         <source>Listening for your next selection</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+1"/>
-        <source>Continuous translation is on</source>
+        <source>Auto translate is on</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

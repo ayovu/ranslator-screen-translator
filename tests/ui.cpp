@@ -842,7 +842,7 @@ class UiTests : public QObject {
         Window window(config, true);
         named(&window, "Open settings")->click();
         auto *settings = window.findChild<QDialog *>();
-        named(settings, "Screen text")->click();
+        named(settings, "Text recognition")->click();
         named(settings, "Choose installed languages…")->click();
         auto *picker = settings->findChild<QDialog *>();
         QVERIFY(picker);
@@ -889,7 +889,7 @@ class UiTests : public QObject {
         Window window(config, true);
         named(&window, "Open settings")->click();
         auto *settings = window.findChild<QDialog *>();
-        named(settings, "Screen text")->click();
+        named(settings, "Text recognition")->click();
         named(settings, "Choose installed languages…")->click();
         auto *picker = settings->findChild<QDialog *>();
         QJsonArray catalog;
@@ -921,7 +921,7 @@ class UiTests : public QObject {
         Window window(config, true);
         named(&window, "Open settings")->click();
         auto *settings = window.findChild<QDialog *>();
-        named(settings, "Screen text")->click();
+        named(settings, "Text recognition")->click();
         named(settings, "Choose installed languages…")->click();
         auto *picker = settings->findChild<QDialog *>();
         QJsonArray catalog;
@@ -1184,7 +1184,7 @@ class UiTests : public QObject {
         named(settings, "Appearance")->click();
         for (int stage = 4; stage < 6; ++stage) {
             if (stage == 5) {
-                named(settings, "Screen text")->click();
+                named(settings, "Text recognition")->click();
                 named(settings, "Choose installed languages…")->click();
                 QFile catalog(QString(RANSLATOR_SOURCE_DIR) + "/assets/ocr-packs.json");
                 QVERIFY(catalog.open(QIODevice::ReadOnly));
@@ -1256,7 +1256,7 @@ class UiTests : public QObject {
         Window window(config, true);
         named(&window, "Open settings")->click();
         auto *settings = window.findChild<QDialog *>();
-        named(settings, "Screen text")->click();
+        named(settings, "Text recognition")->click();
         named(settings, "Language packs…")->click();
         auto *packs = settings->findChild<QDialog *>();
         QVERIFY(packs);
@@ -1282,7 +1282,7 @@ class UiTests : public QObject {
         Window window(defaults(), true);
         named(&window, "Open settings")->click();
         auto *dialog = window.findChild<QDialog *>();
-        named(dialog, "Screen text")->click();
+        named(dialog, "Text recognition")->click();
         auto *mode = dialog->findChild<QComboBox *>("captureMode");
         QVERIFY(mode);
 #ifdef Q_OS_MACOS
@@ -1350,8 +1350,14 @@ class UiTests : public QObject {
         QTRY_VERIFY(!translate->isRecording());
         named(dialog, "Save")->click();
         QCOMPARE(saves(), before); // Each action needs its own chord.
-        dialog->findChild<QPushButton *>("shortcutClear_translate_selection")->click();
+        auto *turnOff = dialog->findChild<QPushButton *>("shortcutClear_translate_selection");
+        QVERIFY(turnOff->isEnabled());
+        turnOff->click();
         QCOMPARE(translate->text(), QString("Not set"));
+        // Nothing left to turn off; every row keeps the column, so the recorders line up.
+        QVERIFY(!turnOff->isEnabled());
+        named(dialog, "Shortcuts")->click();
+        QTRY_COMPARE(translate->width(), once->width());
         named(dialog, "Save")->click();
         QCOMPARE(saves(), before + 1);
         const auto saved = sent["config"].toObject();
@@ -1365,7 +1371,7 @@ class UiTests : public QObject {
         Window window(config, true);
         named(&window, "Open settings")->click();
         auto *dialog = window.findChild<QDialog *>();
-        named(dialog, "Screen text")->click();
+        named(dialog, "Text recognition")->click();
         auto *engine = dialog->findChild<QComboBox *>("ocrEngine");
         auto *packs = dialog->findChild<QPushButton *>("ocrLanguagePacks");
         auto *models = dialog->findChild<QLineEdit *>("ocrModelDirectory");
@@ -2076,6 +2082,98 @@ class UiTests : public QObject {
                 return candidate;
         return nullptr;
     }
+    void translation_errors_offer_retry_and_another_provider() {
+        {
+            auto config = defaults();
+            config["popup_mode"] = false;
+            Window window(config, true);
+            window.launch({{"_window", true}});
+            auto *source = window.findChild<QPlainTextEdit *>("sourceText");
+            auto *translation = window.findChild<QPlainTextEdit *>("translation");
+            auto *row = window.findChild<QWidget *>("translationSurface")
+                            ->findChild<QWidget *>("translationErrorRow");
+            QVERIFY(source && translation && row);
+            QVERIFY(row->isHidden());
+            source->setPlainText("repository");
+            named(&window, "Translate")->click();
+            const auto request = sent;
+            QCOMPARE(request["type"].toString(), QString("translate"));
+            const QString detail = "Ollama is not running. Start it with ollama serve.\n"
+                                   "connection refused (os error 111)";
+            window.receive(
+                {{"type", "error"}, {"text", detail}, {"request_id", request["request_id"]}});
+            // One plain sentence in the error colour, the raw detail in the tooltip, and no grey
+            // placeholder standing in for the result.
+            QVERIFY(!row->isHidden());
+            auto *message = row->findChild<QLabel *>("translationError");
+            QCOMPARE(message->text(), QString("Ollama is not running."));
+            QCOMPARE(message->toolTip(), detail);
+            QVERIFY(translation->toPlainText().isEmpty());
+            QVERIFY(translation->placeholderText().isEmpty());
+            // Retry sends the same request again, under a new identity.
+            named(row, "Retry translation")->click();
+            QCOMPARE(sent["type"].toString(), QString("translate"));
+            QCOMPARE(sent["text"], request["text"]);
+            QCOMPARE(sent["source"], request["source"]);
+            QCOMPARE(sent["target"], request["target"]);
+            QVERIFY(sent["request_id"] != request["request_id"]);
+            QVERIFY(row->isHidden());
+            const auto retried = sent;
+            window.receive({{"type", "error"},
+                            {"text", "Old failure."},
+                            {"request_id", request["request_id"]}});
+            QVERIFY(row->isHidden());
+            window.receive(
+                {{"type", "error"}, {"text", "Offline."}, {"request_id", retried["request_id"]}});
+            QVERIFY(!row->isHidden());
+            // Change provider… opens Settings on the Translation page.
+            named(row, "Change provider…")->click();
+            SettingsDialog *settings = nullptr;
+            for (auto *dialog : window.findChildren<QDialog *>())
+                if (auto *candidate = dynamic_cast<SettingsDialog *>(dialog))
+                    settings = candidate;
+            QVERIFY(settings);
+            QCOMPARE(settings->findChild<QStackedWidget *>("settingsPages")->currentIndex(), 1);
+            settings->reject();
+            // A selection retried from the error row stays a selection in history.
+            window.receive(
+                {{"type", "selected"}, {"text", "Bonjour"}, {"request_id", "selection-7"}});
+            QVERIFY(row->isHidden());
+            window.receive(
+                {{"type", "error"}, {"text", "Offline."}, {"request_id", "selection-7"}});
+            named(row, "Retry translation")->click();
+            QVERIFY(sent["request_id"].toString().startsWith("selection-retry-"));
+            QCOMPARE(sent["text"].toString(), QString("Bonjour"));
+            QCOMPARE(sent["source"].toString(), QString("auto"));
+            window.receive({{"type", "translation"},
+                            {"text", "Hello"},
+                            {"source", "fr"},
+                            {"target", "en"},
+                            {"request_id", sent["request_id"]}});
+            QVERIFY(row->isHidden());
+            QCOMPARE(translation->toPlainText(), QString("Hello"));
+        }
+        {
+            // The quick popup shows the same row instead of the failure as result text.
+            Window window(defaults(), true);
+            window.receive({{"type", "selected"}, {"text", "Hola"}, {"request_id", "selection-9"}});
+            window.receive({{"type", "error"},
+                            {"text", "Google Translate returned no translation. Retry, or choose "
+                                     "another provider in Settings → Translation."},
+                            {"request_id", "selection-9"}});
+            auto *quick = window.findChild<QPlainTextEdit *>("quickTranslation")->window();
+            auto *row = quick->findChild<QWidget *>("translationErrorRow");
+            QVERIFY(row && !row->isHidden());
+            QCOMPARE(row->findChild<QLabel *>("translationError")->text(),
+                     QString("Google Translate returned no translation."));
+            QVERIFY(
+                quick->findChild<QPlainTextEdit *>("quickTranslation")->toPlainText().isEmpty());
+            named(row, "Retry quick translation")->click();
+            QVERIFY(sent["request_id"].toString().startsWith("selection-retry-"));
+            QCOMPARE(sent["text"].toString(), QString("Hola"));
+            QVERIFY(row->isHidden());
+        }
+    }
     void language_catalog_matches_names_codes_and_aliases() {
         QVERIFY(Languages::catalog().size() > 100);
         for (const auto code : {"en", "es", "ru", "de", "zh", "zh-TW", "nb", "he", "uk", "fa"})
@@ -2260,7 +2358,7 @@ class UiTests : public QObject {
             return false;
         };
         QTRY_VERIFY(focus());
-        named(&window, "Keep listening")->click();
+        named(&window, "Auto translate")->click();
         QCOMPARE(sent["type"].toString(), QString("action"));
         QCOMPARE(sent["action"].toString(), QString("continuous"));
         window.receive({{"type", "hide"}});
@@ -2271,9 +2369,9 @@ class UiTests : public QObject {
         QMetaObject::invokeMethod(qApp, "applicationStateChanged", Qt::DirectConnection,
                                   Q_ARG(Qt::ApplicationState, Qt::ApplicationActive));
         QVERIFY(!focus());
-        auto *listen = named(&window, "Keep listening");
+        auto *listen = named(&window, "Auto translate");
         QVERIFY(listen->isChecked());
-        QCOMPARE(listen->text(), QString("Auto: on"));
+        QCOMPARE(listen->text(), QString("Auto translate"));
         QTest::qWait(30);
         window.launch({{"_window", true}});
         if (QGuiApplication::platformName() == "offscreen")

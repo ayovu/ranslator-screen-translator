@@ -349,7 +349,7 @@ void capture(QObject *owner, const QString &mode, QScreen *screen,
     if (pixels.isEmpty() || qint64(pixels.width()) * pixels.height() > 100000000) {
         job->finish(
             {},
-            "The combined desktop is too large. Choose Current monitor in Screen text settings.");
+            "The combined desktop is too large. Choose Current monitor in Text recognition settings.");
         return;
     }
     job->canvas = QImage(pixels, QImage::Format_ARGB32_Premultiplied);
