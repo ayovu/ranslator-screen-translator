@@ -989,6 +989,29 @@ class UiTests : public QObject {
         QVERIFY2(near > away * 2, "The word under the pointer is outlined in full");
         view->close();
     }
+    // A light shade marks the frozen screen; the text under it stays readable, and the area
+    // being dragged shows at full brightness.
+    void snapshot_shades_the_screen_lightly_except_the_dragged_area() {
+        QImage image(800, 600, QImage::Format_RGB32);
+        image.fill(Qt::white);
+        auto *view = new SnapshotView(image, false, {});
+        QTest::qWait(20);
+        const double scale = qMin(view->width() / 800.0, view->height() / 600.0);
+        const QPoint origin((view->width() - 800 * scale) / 2, (view->height() - 600 * scale) / 2);
+        const auto at = [&](const QImage &shot, QPoint point) {
+            return qGray(shot.pixel((origin + point * scale) * shot.devicePixelRatio()));
+        };
+        const auto idle = view->grab().toImage();
+        QVERIFY2(at(idle, {700, 100}) < 245, "The frozen screen is shaded");
+        QVERIFY2(at(idle, {700, 100}) > 200, "The shade is light enough to read under");
+        QTest::mousePress(view, Qt::LeftButton, {}, origin + QPoint(100 * scale, 100 * scale));
+        QTest::mouseMove(view, origin + QPoint(400 * scale, 300 * scale));
+        const auto dragging = view->grab().toImage();
+        QVERIFY2(at(dragging, {250, 200}) > at(dragging, {700, 500}),
+                 "The dragged area is brighter than the rest");
+        QTest::mouseRelease(view, Qt::LeftButton, {}, origin + QPoint(400 * scale, 300 * scale));
+        view->close();
+    }
     void snapshot_keep_open_applies_to_another_output_before_ocr_finishes() {
         auto session = std::make_shared<SnapshotSession>();
         QImage image(800, 600, QImage::Format_RGB32);

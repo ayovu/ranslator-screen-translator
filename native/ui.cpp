@@ -1500,6 +1500,18 @@ class SnapshotView : public QWidget {
         p.setRenderHint(QPainter::Antialiasing);
         p.fillRect(rect(), QColor(17, 20, 30));
         p.drawImage(imageRect(), image);
+        // A light, even shade says the screen is frozen for Snapshot while the text stays easy
+        // to read; the area being dragged shows at full brightness.
+        {
+            QPainterPath shade;
+            shade.addRect(QRectF(rect()));
+            if (dragging) {
+                QPainterPath selection;
+                selection.addRect(QRectF(start, end).normalized());
+                shade = shade.subtracted(selection);
+            }
+            p.fillPath(shade, QColor(8, 15, 30, 46));
+        }
         // A faint accent glow marks the pointer, without continuous animation or GPU work. It
         // is a little stronger over dark content than over light, and never a white stain.
         if (pointerInside && !dragging) {
