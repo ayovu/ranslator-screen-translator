@@ -551,6 +551,7 @@ fn old_settings_enable_popup_mode_and_preserve_custom_cli_input() {
     )
     .unwrap();
     assert!(config.popup_mode);
+    assert!(config.translate_as_you_type);
     assert!(!config.snapshot_copy_text);
     assert_eq!(config.cli_runtime, "custom");
     config.validate().unwrap();

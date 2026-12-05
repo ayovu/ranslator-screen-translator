@@ -1,5 +1,6 @@
 #pragma once
 #include "i18n.hpp"
+#include "language_picker.hpp"
 #include <QtWidgets>
 #include <functional>
 #include <utility>
@@ -78,11 +79,12 @@ class ReaderKeyFilter final : public QObject {
             shiftPending = false;
             return false;
         }
-        if (QApplication::activePopupWidget()) {
+        if ((QApplication::activePopupWidget() || LanguagePicker::active())) {
             shiftPending = false;
             return false;
         }
-        if (event->type() == QEvent::ShortcutOverride && !QApplication::activePopupWidget()) {
+        if (event->type() == QEvent::ShortcutOverride &&
+            !(QApplication::activePopupWidget() || LanguagePicker::active())) {
             auto *key = static_cast<QKeyEvent *>(event);
             if (key->key() == Qt::Key_Escape) {
                 event->accept();
@@ -91,7 +93,8 @@ class ReaderKeyFilter final : public QObject {
         }
         if (event->type() == QEvent::KeyPress) {
             auto *key = static_cast<QKeyEvent *>(event);
-            if (key->key() == Qt::Key_Escape && !QApplication::activePopupWidget()) {
+            if (key->key() == Qt::Key_Escape &&
+                !(QApplication::activePopupWidget() || LanguagePicker::active())) {
                 shiftPending = false;
                 restore();
                 return true;

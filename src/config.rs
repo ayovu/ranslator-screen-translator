@@ -69,6 +69,8 @@ pub struct Config {
     pub cli_runtime: String,
     pub cli_free_only: bool,
     pub popup_mode: bool,
+    /// Translates the full translator's text shortly after typing stops.
+    pub translate_as_you_type: bool,
     pub snapshot_copy_text: bool,
     pub timeout_seconds: u64,
     /// Translates the text that is already selected. An empty sequence disables it.
@@ -127,6 +129,7 @@ impl Default for Config {
             cli_runtime: "custom".into(),
             cli_free_only: true,
             popup_mode: true,
+            translate_as_you_type: true,
             snapshot_copy_text: false,
             timeout_seconds: 90,
             translate_selection: Binding {

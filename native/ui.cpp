@@ -6,6 +6,7 @@
 #include "design.hpp"
 #include "gnome.hpp"
 #include "i18n.hpp"
+#include "language_picker.hpp"
 #include "modes.hpp"
 #include "portal.hpp"
 #include "reader.hpp"
@@ -73,55 +74,12 @@ static bool modifierOnly(const QString &sequence) {
             return false;
     return !sequence.trimmed().isEmpty();
 }
+// Every language selector (window, quick popup, snapshot cards, Settings) is the same
+// searchable picker; see language_picker.hpp.
 static QComboBox *languages(bool source) {
-    auto *box = new GlassComboBox;
-    box->setEditable(true);
+    auto *box = new LanguagePicker(source);
     box->setMinimumWidth(170);
-    box->addItem(source ? UiText::tr("Detect language") : UiText::tr("Automatic target"), "auto");
-    const QList<QPair<QString, QString>> list = {{"English", "en"},
-                                                 {"Español", "es"},
-                                                 {"Русский", "ru"},
-                                                 {"Deutsch", "de"},
-                                                 {"Français", "fr"},
-                                                 {"Italiano", "it"},
-                                                 {"Português", "pt"},
-                                                 {"Українська", "uk"},
-                                                 {"Polski", "pl"},
-                                                 {"中文", "zh"},
-                                                 {"日本語", "ja"},
-                                                 {"한국어", "ko"},
-                                                 {"العربية", "ar"},
-                                                 {"हिन्दी", "hi"},
-                                                 {"Türkçe", "tr"},
-                                                 {"Nederlands", "nl"},
-                                                 {"Svenska", "sv"},
-                                                 {"Dansk", "da"},
-                                                 {"Norsk", "nb"},
-                                                 {"Suomi", "fi"},
-                                                 {"Čeština", "cs"},
-                                                 {"Slovenčina", "sk"},
-                                                 {"Română", "ro"},
-                                                 {"Magyar", "hu"},
-                                                 {"Ελληνικά", "el"},
-                                                 {"עברית", "he"},
-                                                 {"فارسی", "fa"},
-                                                 {"বাংলা", "bn"},
-                                                 {"Tiếng Việt", "vi"},
-                                                 {"ไทย", "th"},
-                                                 {"Bahasa Indonesia", "id"},
-                                                 {"Bahasa Melayu", "ms"},
-                                                 {"Català", "ca"},
-                                                 {"Български", "bg"},
-                                                 {"Српски", "sr"},
-                                                 {"Hrvatski", "hr"},
-                                                 {"Eesti", "et"},
-                                                 {"Latviešu", "lv"},
-                                                 {"Lietuvių", "lt"}};
-    for (const auto &item : list)
-        box->addItem(item.first, item.second);
-    box->setInsertPolicy(QComboBox::NoInsert);
-    box->setToolTip(UiText::tr(
-        "Choose a language, or type any ISO code / language name supported by your provider."));
+    box->setToolTip(UiText::tr("Type to search by name or ISO code, or choose from the list."));
     box->setAccessibleName(source ? UiText::tr("Source language")
                                   : UiText::tr("Translation language"));
     if (auto *edit = box->lineEdit())
@@ -138,6 +96,10 @@ static QString languageValue(QComboBox *box) {
                : box->currentText().trimmed();
 }
 static void setLanguage(QComboBox *box, const QString &value) {
+    if (auto *picker = qobject_cast<LanguagePicker *>(box)) {
+        picker->setValue(value);
+        return;
+    }
     int index = box->findData(value);
     if (index >= 0)
         box->setCurrentIndex(index);
@@ -371,8 +333,16 @@ class SnapshotCard : public GlassSurface {
         resizeHandle = new TranslationResizeHandle(this);
         footer->addWidget(resizeHandle, 0, Qt::AlignBottom);
         layout->addLayout(footer);
-        connect(copy, &QPushButton::clicked, this,
-                [this] { QApplication::clipboard()->setText(result->toPlainText()); });
+        connect(copy, &QPushButton::clicked, this, [this] {
+            QApplication::clipboard()->setText(result->toPlainText());
+            // Brief confirmation in place of the icon.
+            copy->setProperty("glyph", "check");
+            copy->update();
+            QTimer::singleShot(1200, copy, [button = copy] {
+                button->setProperty("glyph", "copy");
+                button->update();
+            });
+        });
         connect(close, &QPushButton::clicked, this, [this] {
             if (dismissed)
                 dismissed();
@@ -1402,7 +1372,8 @@ class QuickPopup : public GlassWindow {
     bool event(QEvent *e) override {
         if (e->type() == QEvent::WindowDeactivate && isVisible() && !opening) {
             QTimer::singleShot(0, this, [this] {
-                if (!isVisible() || isActiveWindow() || QApplication::activePopupWidget())
+                if (!isVisible() || isActiveWindow() || QApplication::activePopupWidget() ||
+                    LanguagePicker::active())
                     return;
                 hide();
                 if (dismissed)
@@ -1415,6 +1386,10 @@ class QuickPopup : public GlassWindow {
         if (e->key() == Qt::Key_Escape) {
             if (auto *popup = QApplication::activePopupWidget()) {
                 popup->close();
+                return;
+            }
+            if (auto *picker = LanguagePicker::active()) {
+                picker->hidePopup();
                 return;
             }
             hide();
@@ -1456,6 +1431,7 @@ class QuickPopup : public GlassWindow {
         result->setObjectName("quickTranslation");
         result->setAccessibleName(UiText::tr("Quick translated text"));
         result->setFrameShape(QFrame::NoFrame);
+        result->viewport()->setAutoFillBackground(false);
         result->setPlaceholderText(UiText::tr("Translating…"));
         layout->addWidget(result, 1);
         auto *footer = new QHBoxLayout;
@@ -1595,7 +1571,6 @@ class QuickPopup : public GlassWindow {
             resize(width(), qBound(210, bounds.height() + 175, 440));
             programmaticSize = false;
         }
-        Design::fadeIn(result);
     }
     void error(const QString &message) {
         caption->setText(UiText::tr("COULD NOT TRANSLATE"));
@@ -1647,6 +1622,14 @@ class Window : public GlassWindow {
     bool quickSession = false;
     bool quickPending = false;
     QString translationRequest;
+    // Translate-as-you-type: a debounce timer and the last text/language pair that was sent.
+    QTimer *typingTimer = nullptr;
+    QString lastRequestKey;
+    QLabel *characterCount = nullptr;
+    QPushButton *swapButton = nullptr, *clearButton = nullptr;
+    QPushButton *listenSource = nullptr, *listenResult = nullptr;
+    // Text panes stack vertically and sit side by side in a wide window.
+    QBoxLayout *panes = nullptr;
     QTemporaryDir shots{Capture::temporaryDirectoryTemplate()};
     QList<QAction *> shortcuts;
     QString translatedSource, translatedTarget;
@@ -1697,6 +1680,8 @@ class Window : public GlassWindow {
         syncAutostart();
     }
     void updateLanguageHint() {
+        Languages::seedRecent(
+            {config["preferred_language"].toString(), config["fallback_language"].toString()});
         const QSignalBlocker blocker(targetLanguage);
         targetLanguage->setItemText(0, UiText::tr("Auto · %1 / %2")
                                            .arg(config["preferred_language"].toString().toUpper(),
@@ -1725,6 +1710,95 @@ class Window : public GlassWindow {
         progress->setVisible(busy);
         translateButton->setText(busy ? UiText::tr("Translate again") : UiText::tr("Translate"));
         stopButton->setEnabled(busy || continuousButton->isChecked() || onceButton->isChecked());
+        stopButton->setVisible(stopButton->isEnabled());
+        if (!busy)
+            setResultStale(false);
+    }
+    // While a newer request runs, the previous translation stays readable but dimmed.
+    void setResultStale(bool stale) {
+        if (translated->property("stale").toBool() == stale)
+            return;
+        translated->setProperty("stale", stale);
+        translated->style()->unpolish(translated);
+        translated->style()->polish(translated);
+        translated->update();
+    }
+    QString requestKey() const {
+        return languageValue(sourceLanguage) + QChar(0x1f) + languageValue(targetLanguage) +
+               QChar(0x1f) + sourceText->toPlainText().trimmed();
+    }
+    // Text placed by the app (selection, swap, dictation) is translated by its own request.
+    void setSourceText(const QString &text) {
+        const QSignalBlocker blocker(sourceText->document());
+        sourceText->setPlainText(text);
+        updateSourceChrome();
+    }
+    void updateSourceChrome() {
+        const auto text = sourceText->toPlainText();
+        const auto count = text.size();
+        characterCount->setText(count ? QLocale().toString(qlonglong(count)) : QString());
+        clearButton->setVisible(count > 0);
+        listenSource->setVisible(speechAvailable() && !text.trimmed().isEmpty());
+        listenResult->setVisible(speechAvailable() && !translated->toPlainText().isEmpty());
+    }
+    static bool speechAvailable() {
+        static const bool available = !QStandardPaths::findExecutable("spd-say").isEmpty();
+        return available;
+    }
+    // Reads text aloud through speech-dispatcher when it is installed.
+    static void speak(const QString &text, const QString &language) {
+        if (text.trimmed().isEmpty() || !speechAvailable())
+            return;
+        QProcess::startDetached("spd-say", {"--cancel"});
+        QStringList arguments;
+        if (!language.isEmpty() && language != "auto")
+            arguments << "--language" << language.section('-', 0, 0);
+        arguments << "--" << text.left(4000);
+        QProcess::startDetached("spd-say", arguments);
+    }
+    void setupTypingConveniences() {
+        typingTimer = new QTimer(this);
+        typingTimer->setSingleShot(true);
+        typingTimer->setInterval(700);
+        connect(typingTimer, &QTimer::timeout, this, [this] { translate(true); });
+        connect(sourceText->document(), &QTextDocument::contentsChange, this,
+                [this](int, int removed, int added) {
+                    updateSourceChrome();
+                    // Only people typing or pasting here start a request; text the app places
+                    // has its own.
+                    if (!sourceText->hasFocus())
+                        return;
+                    if (sourceText->toPlainText().trimmed().isEmpty()) {
+                        typingTimer->stop();
+                        lastRequestKey.clear();
+                        translationRequest.clear();
+                        translated->clear();
+                        copyButton->setEnabled(false);
+                        route->setText(UiText::tr("TRANSLATION"));
+                        updateSourceChrome();
+                        return;
+                    }
+                    if (!config["translate_as_you_type"].toBool(true))
+                        return;
+                    // A paste is complete already; typing waits for a short pause.
+                    typingTimer->start(added - removed > 3 ? 0 : 700);
+                });
+        connect(translated->document(), &QTextDocument::contentsChanged, this,
+                [this] { updateSourceChrome(); });
+        connect(listenSource, &QPushButton::clicked, this, [this] {
+            speak(sourceText->toPlainText(),
+                  translatedSource.isEmpty() ? languageValue(sourceLanguage) : translatedSource);
+        });
+        connect(listenResult, &QPushButton::clicked, this,
+                [this] { speak(translated->toPlainText(), translatedTarget); });
+        auto *swapKeys = new QShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S), this);
+        connect(swapKeys, &QShortcut::activated, swapButton, &QPushButton::click);
+        auto *copyKeys = new QShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C), this);
+        connect(copyKeys, &QShortcut::activated, this, [this] {
+            if (copyButton->isEnabled())
+                copyButton->click();
+        });
+        updateSourceChrome();
     }
     void showCard() {
         quickSession = false;
@@ -1754,14 +1828,29 @@ class Window : public GlassWindow {
         return shortcutLabel(b["sequence"].toString()) +
                (b["taps"].toInt() > 1 ? QString(" ×%1").arg(b["taps"].toInt()) : "");
     }
-    void translate() {
+    // `automatic` requests come from typing or a language change: they skip text that was
+    // already sent with the same languages and keep the previous result visible meanwhile.
+    void translate(bool automatic = false) {
         if (sourceText->toPlainText().trimmed().isEmpty()) {
+            if (automatic)
+                return;
             sourceText->setFocus();
             setStatus(UiText::tr("Select, paste, or type something to translate."));
             return;
         }
-        translated->clear();
-        copyButton->setEnabled(false);
+        const auto key = requestKey();
+        if (automatic && key == lastRequestKey)
+            return;
+        if (typingTimer)
+            typingTimer->stop();
+        lastRequestKey = key;
+        translated->setPlaceholderText(UiText::tr("Your words,\nin another language."));
+        if (automatic && !translated->toPlainText().isEmpty()) {
+            setResultStale(true);
+        } else {
+            translated->clear();
+            copyButton->setEnabled(false);
+        }
         translationRequest = QUuid::createUuid().toString(QUuid::Id128);
         send({{"type", "translate"},
               {"request_id", translationRequest},
@@ -2661,6 +2750,16 @@ class Window : public GlassWindow {
                   "muted");
         popupHelp->setWordWrap(true);
         general->addRow(popupHelp);
+        auto *typing = new QCheckBox(UiText::tr("Translate as you type"));
+        typing->setObjectName("translateAsYouType");
+        typing->setChecked(config["translate_as_you_type"].toBool(true));
+        general->addRow(typing);
+        auto *typingHelp = label(UiText::tr("The full translator translates shortly after you stop "
+                                            "typing. %1 always translates immediately.")
+                                     .arg(translateKeys().toString(QKeySequence::NativeText)),
+                                 "muted");
+        typingHelp->setWordWrap(true);
+        general->addRow(typingHelp);
         auto *explain = label(
             UiText::tr(
                 "Your preferred language is used automatically. Text detected in that language "
@@ -3319,6 +3418,7 @@ class Window : public GlassWindow {
             candidate["ui_language"] = interfaceLanguage->currentData().toString();
             candidate["preferred_language"] = languageValue(preferred);
             candidate["popup_mode"] = popupMode->isChecked();
+            candidate["translate_as_you_type"] = typing->isChecked();
             candidate["fallback_language"] = languageValue(fallback);
             candidate["provider"] = provider->currentData().toString();
             candidate["endpoint"] = endpoint->text().trimmed();
@@ -3400,6 +3500,11 @@ class Window : public GlassWindow {
         }
         return GlassWindow::eventFilter(watched, event);
     }
+    void resizeEvent(QResizeEvent *e) override {
+        GlassWindow::resizeEvent(e);
+        if (panes)
+            panes->setDirection(width() >= 900 ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+    }
     void closeEvent(QCloseEvent *e) override {
         if (QSystemTrayIcon::isSystemTrayAvailable()) {
             hide();
@@ -3417,7 +3522,7 @@ class Window : public GlassWindow {
           smokeMode(smoke) {
         setObjectName("card");
         setWindowTitle("Ranslator");
-        setMinimumSize(530, 650);
+        setMinimumSize(470, 600);
         resize(564, 720);
         auto *layout = new QVBoxLayout(this);
         // The painted glass begins 20 px inside the window's shadow canvas.
@@ -3452,16 +3557,20 @@ class Window : public GlassWindow {
         targetLanguage->setMinimumWidth(140);
         updateLanguageHint();
         langs->addWidget(sourceLanguage, 1);
-        auto *swap = iconButton("swap", UiText::tr("Swap languages"));
-        langs->addWidget(swap);
+        swapButton = iconButton("swap", UiText::tr("Swap languages"));
+        swapButton->setToolTip(UiText::tr("Swap languages and texts · %1")
+                                   .arg(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S)
+                                            .toString(QKeySequence::NativeText)));
+        langs->addWidget(swapButton);
         langs->addWidget(targetLanguage, 1);
-        connect(swap, &QPushButton::clicked, this, [this] {
+        connect(swapButton, &QPushButton::clicked, this, [this] {
             auto source = languageValue(sourceLanguage);
             auto target = languageValue(targetLanguage);
             if (!translated->toPlainText().isEmpty()) {
                 source = translatedSource;
                 target = translatedTarget;
-                sourceText->setPlainText(translated->toPlainText());
+                setSourceText(translated->toPlainText());
+                translated->clear();
             }
             if (target == "auto")
                 target = config["preferred_language"].toString();
@@ -3474,16 +3583,21 @@ class Window : public GlassWindow {
         layout->addWidget(languageSurface);
         auto *sourceSurface = new GlassSurface;
         sourceSurface->setObjectName("sourceEditorSurface");
+        sourceSurface->setProperty("pane", "input");
         auto *sourceLayout = new QVBoxLayout(sourceSurface);
-        sourceLayout->setContentsMargins(18, 12, 18, 14);
-        sourceLayout->setSpacing(8);
+        sourceLayout->setContentsMargins(18, 12, 12, 10);
+        sourceLayout->setSpacing(6);
         auto *sourceHeader = new QHBoxLayout;
+        sourceHeader->setSpacing(2);
         sourceHeader->addWidget(label(UiText::tr("ORIGINAL"), "eyebrow"));
         sourceHeader->addStretch();
         Dictation::attachButton(sourceHeader);
-        auto *clear = iconButton("close", UiText::tr("Clear text"));
-        clear->setFixedSize(24, 24);
-        sourceHeader->addWidget(clear);
+        listenSource = iconButton("speak", UiText::tr("Listen to the original"));
+        listenSource->setFixedSize(28, 28);
+        sourceHeader->addWidget(listenSource);
+        clearButton = iconButton("close", UiText::tr("Clear text"));
+        clearButton->setFixedSize(28, 28);
+        sourceHeader->addWidget(clearButton);
         sourceLayout->addLayout(sourceHeader);
         sourceText = new QPlainTextEdit;
         sourceText->setObjectName("sourceText");
@@ -3492,22 +3606,51 @@ class Window : public GlassWindow {
                 .arg(Design::macStyle ? shortcutLabel("Meta+Return") : QString("Ctrl+Enter")));
         sourceText->setAccessibleName(UiText::tr("Text to translate"));
         sourceText->setMinimumHeight(96);
-        sourceText->setMaximumHeight(160);
         sourceText->setFrameShape(QFrame::NoFrame);
+        sourceText->viewport()->setAutoFillBackground(false);
         sourceLayout->addWidget(sourceText, 1);
+        auto *sourceFooter = new QHBoxLayout;
+        sourceFooter->setSpacing(8);
+        characterCount = label({}, "characterCount");
+        characterCount->setToolTip(UiText::tr("Characters"));
+        characterCount->setAccessibleName(UiText::tr("Character count"));
+        sourceFooter->addWidget(characterCount, 1);
+        translateButton = button(UiText::tr("Translate"), "primary");
+        translateButton->setProperty("glyph", "arrow");
+        translateButton->setMinimumWidth(116);
+        translateButton->setFixedHeight(34);
+        translateButton->setToolTip(UiText::tr("Translate now · %1")
+                                        .arg(translateKeys().toString(QKeySequence::NativeText)));
+        sourceFooter->addWidget(translateButton);
+        sourceLayout->addLayout(sourceFooter);
         sourceSurface->setFocusPolicy(Qt::StrongFocus);
         sourceSurface->setFocusProxy(sourceText);
         sourceSurface->setCursor(Qt::IBeamCursor);
-        layout->addWidget(sourceSurface);
+        panes = new QBoxLayout(QBoxLayout::TopToBottom);
+        panes->setSpacing(12);
+        panes->addWidget(sourceSurface, 1);
+        layout->addLayout(panes, 1);
+        connect(qApp, &QApplication::focusChanged, sourceSurface,
+                [sourceSurface] { sourceSurface->update(); });
         auto *resultSurface = new GlassSurface;
+        resultSurface->setObjectName("translationSurface");
+        resultSurface->setProperty("pane", "output");
         auto *resultLayout = new QVBoxLayout(resultSurface);
-        resultLayout->setContentsMargins(20, 14, 20, 18);
-        resultLayout->setSpacing(10);
+        resultLayout->setContentsMargins(18, 12, 12, 10);
+        resultLayout->setSpacing(6);
         auto *outHeader = new QHBoxLayout;
+        outHeader->setSpacing(2);
         route = label(UiText::tr("TRANSLATION"), "eyebrow");
         outHeader->addWidget(route);
         outHeader->addStretch();
+        listenResult = iconButton("speak", UiText::tr("Listen to the translation"));
+        listenResult->setFixedSize(28, 28);
+        outHeader->addWidget(listenResult);
         copyButton = iconButton("copy", UiText::tr("Copy"));
+        copyButton->setFixedSize(28, 28);
+        copyButton->setToolTip(UiText::tr("Copy translation · %1")
+                                   .arg(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C)
+                                            .toString(QKeySequence::NativeText)));
         copyButton->setEnabled(false);
         outHeader->addWidget(copyButton);
         resultLayout->addLayout(outHeader);
@@ -3516,11 +3659,15 @@ class Window : public GlassWindow {
         translated->setReadOnly(true);
         translated->setPlaceholderText(UiText::tr("Your words,\nin another language."));
         translated->setAccessibleName(UiText::tr("Translated text"));
-        translated->setMinimumHeight(118);
+        translated->setMinimumHeight(96);
         translated->setFrameShape(QFrame::NoFrame);
+        translated->viewport()->setAutoFillBackground(false);
         resultLayout->addWidget(translated, 1);
-        connect(clear, &QPushButton::clicked, this, [this] {
+        connect(clearButton, &QPushButton::clicked, this, [this] {
             send({{"type", "cancel"}});
+            typingTimer->stop();
+            lastRequestKey.clear();
+            translationRequest.clear();
             sourceText->clear();
             translated->clear();
             copyButton->setEnabled(false);
@@ -3530,6 +3677,12 @@ class Window : public GlassWindow {
         connect(copyButton, &QPushButton::clicked, this, [this] {
             QApplication::clipboard()->setText(translated->toPlainText());
             setStatus(UiText::tr("Translation copied."));
+            copyButton->setProperty("glyph", "check");
+            copyButton->update();
+            QTimer::singleShot(1200, copyButton, [button = copyButton] {
+                button->setProperty("glyph", "copy");
+                button->update();
+            });
         });
         progress = new QProgressBar;
         progress->setRange(0, 0);
@@ -3541,17 +3694,16 @@ class Window : public GlassWindow {
         providerLabel = label(UiText::tr("Connecting…"), "provider");
         providerLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
         bottom->addWidget(providerLabel, 1);
-        stopButton = iconButton("close", UiText::tr("Stop"));
+        stopButton = iconButton("stop", UiText::tr("Stop"));
+        stopButton->setFixedSize(28, 28);
         stopButton->setEnabled(false);
-        translateButton = button(UiText::tr("Translate"), "primary");
-        translateButton->setProperty("glyph", "arrow");
-        translateButton->setMinimumWidth(132);
+        stopButton->hide();
         bottom->addWidget(stopButton);
-        bottom->addWidget(translateButton);
         resultLayout->addLayout(bottom);
-        layout->addWidget(resultSurface, 1);
+        panes->addWidget(resultSurface, 1);
         connect(stopButton, &QPushButton::clicked, this, [] { send({{"type", "cancel"}}); });
         connect(translateButton, &QPushButton::clicked, this, [this] { translate(); });
+        setupTypingConveniences();
         auto *modeSurface = new GlassSurface;
         modeSurface->setProperty("radius", 26);
         auto *modes = new QHBoxLayout(modeSurface);
@@ -3591,10 +3743,17 @@ class Window : public GlassWindow {
         connect(shortcut, &QShortcut::activated, this, [this] { translate(); });
         auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), this);
         connect(escape, &QShortcut::activated, this, [this] { hide(); });
-        connect(targetLanguage, &QComboBox::activated, this, [this](int) {
-            if (!sourceText->toPlainText().isEmpty())
-                translate();
-        });
+        for (auto *language : {sourceLanguage, targetLanguage}) {
+            // A changed language translates the current text again, once.
+            connect(language, &QComboBox::activated, this, [this](int) {
+                if (!sourceText->toPlainText().trimmed().isEmpty())
+                    translate(true);
+            });
+            connect(language->lineEdit(), &QLineEdit::editingFinished, this, [this] {
+                if (!sourceText->toPlainText().trimmed().isEmpty())
+                    translate(true);
+            });
+        }
         connect(qApp, &QGuiApplication::applicationStateChanged, this,
                 [this](Qt::ApplicationState) { syncSelectionFocus(); });
         connect(qApp, &QGuiApplication::focusWindowChanged, this,
@@ -3727,7 +3886,7 @@ class Window : public GlassWindow {
         modeHost.capture = [this](QString purpose) { capture(purpose); };
         modeHost.translateText = [this](QString text) {
             showCard();
-            sourceText->setPlainText(text);
+            setSourceText(text);
             translate();
         };
         modeHost.temporaryDirectory = [this] { return shots.path(); };
@@ -3786,12 +3945,42 @@ class Window : public GlassWindow {
         continuousButton->setChecked(true);
         save(this, "translator-active-light");
         continuousButton->setChecked(false);
+        if (auto *picker = qobject_cast<LanguagePicker *>(targetLanguage)) {
+            // The searchable language list, filtered as a person types "ger".
+            picker->lineEdit()->setText("ger");
+            emit picker->lineEdit()->textEdited("ger");
+            save(this, "language-picker-light");
+            picker->hidePopup();
+            setLanguage(targetLanguage, "en");
+        }
+        // Without compositor blur (or with Reduce transparency) the material is opaque.
+        config["reduce_transparency"] = true;
+        Design::configure(config);
+        save(this, "translator-opaque-light");
+        config["appearance"] = "dark";
+        Design::configure(config);
+        save(this, "translator-opaque-dark");
+        // A wide window places the panes side by side.
+        resize(1000, 600);
+        panes->setDirection(QBoxLayout::LeftToRight);
+        save(this, "translator-wide-dark");
+        resize(564, 720);
+        panes->setDirection(QBoxLayout::TopToBottom);
+        config["reduce_transparency"] = false;
+        config["appearance"] = "light";
+        Design::configure(config);
         config["appearance"] = "dark";
         Design::configure(config);
         save(this, "translator-dark");
         continuousButton->setChecked(true);
         save(this, "translator-active-dark");
         continuousButton->setChecked(false);
+        if (auto *picker = qobject_cast<LanguagePicker *>(sourceLanguage)) {
+            picker->showPopup();
+            save(this, "language-picker-dark");
+            picker->hidePopup();
+            setLanguage(sourceLanguage, "zh");
+        }
         quick->begin(config);
         quick->display(
             {{"text", "Before there was time, before there was anything, there was nothing"},
@@ -3883,11 +4072,15 @@ class Window : public GlassWindow {
             translationRequest = value["request_id"].toString();
             const auto placement = ++quickPlacementGeneration;
             quickPending = false;
-            sourceText->setPlainText(value["text"].toString());
+            setSourceText(value["text"].toString());
             translated->clear();
             copyButton->setEnabled(false);
             setLanguage(sourceLanguage, "auto");
             setLanguage(targetLanguage, "auto");
+            // The controller already translates this selection; typing must not repeat it.
+            if (typingTimer)
+                typingTimer->stop();
+            lastRequestKey = requestKey();
             quickSession = config["popup_mode"].toBool(true);
             if (quickSession) {
                 hide();
@@ -3918,8 +4111,8 @@ class Window : public GlassWindow {
             translatedSource = value["source"].toString();
             translatedTarget = value["target"].toString();
             translated->setFont(Design::textFont(translated->font(), translatedTarget));
+            translated->setPlaceholderText(UiText::tr("Your words,\nin another language."));
             translated->setPlainText(value["text"].toString());
-            Design::fadeIn(translated);
             if (quickSession && (quick->isVisible() || quickPending))
                 quick->display(value);
             copyButton->setEnabled(true);
@@ -3936,6 +4129,14 @@ class Window : public GlassWindow {
                 return;
             working(false);
             setStatus(value["text"].toString());
+            if (value.contains("request_id") && !value["request_id"].toString().isEmpty()) {
+                // Show the failure where the translation would be, not only in the status line.
+                translated->clear();
+                translated->setPlaceholderText(value["text"].toString());
+                route->setText(UiText::tr("COULD NOT TRANSLATE"));
+                copyButton->setEnabled(false);
+                lastRequestKey.clear();
+            }
             if (overlay && overlay->isVisible())
                 overlay->showError(value["text"].toString());
             else if (quickSession && (quick->isVisible() || quickPending))
