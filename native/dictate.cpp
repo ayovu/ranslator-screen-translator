@@ -10,6 +10,7 @@
 #include "modes.hpp"
 
 #include <QtWidgets>
+#include <algorithm>
 #include <cmath>
 #include <memory>
 
@@ -55,7 +56,8 @@ qreal rms(const char *data, qsizetype bytes) {
 class Recorder : public QObject {
   public:
     std::function<void(const char *, qsizetype)> data;
-    std::function<void(QString)> failed;
+    // A sentence for the user, and the recorder's own message (if any) for details and logs.
+    std::function<void(QString message, QString detail)> failed;
 
     QString start() {
 #ifdef HAVE_QT_MULTIMEDIA
@@ -78,16 +80,17 @@ class Recorder : public QObject {
         connect(process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
             if (error == QProcess::FailedToStart && failed)
                 failed(UiText::tr("The microphone recorder %1 could not start.")
-                           .arg(process->program()));
+                           .arg(process->program()),
+                       process->errorString());
         });
         connect(process, &QProcess::finished, this, [this](int code, QProcess::ExitStatus) {
             if (!stopping && failed) {
                 const auto detail = QString::fromLocal8Bit(process->readAllStandardError())
                                         .trimmed()
                                         .section('\n', -1);
-                failed(detail.isEmpty()
-                           ? UiText::tr("The microphone recorder stopped (exit code %1).").arg(code)
-                           : UiText::tr("The microphone recorder stopped: %1").arg(detail));
+                qWarning("Ranslator: the microphone recorder %s stopped with code %d: %s",
+                         qPrintable(process->program()), code, qPrintable(detail));
+                failed(recorderFailure(detail, code), detail);
             }
         });
         process->start();
@@ -353,13 +356,20 @@ class Pill : public GlassWindow {
                 cancel();
         });
     }
-    void listening(bool stopOnSilence) {
+    // `escape`: Esc reaches Ranslator, because one of its windows is active. Started from a
+    // global shortcut in another app, Esc belongs to that app and only × cancels.
+    void listening(bool stopOnSilence, bool escape) {
         title->setText(UiText::tr("Listening…"));
         hint->setWordWrap(false);
         hint->setFixedWidth(QWIDGETSIZE_MAX);
         hint->setMinimumWidth(0);
-        hint->setText(stopOnSilence ? UiText::tr("Pause to finish · Esc to cancel")
-                                    : UiText::tr("Press Stop when done · Esc to cancel"));
+        hint->setToolTip({});
+        if (escape)
+            hint->setText(stopOnSilence ? UiText::tr("Pause to finish · Esc to cancel")
+                                        : UiText::tr("Press Stop when done · Esc to cancel"));
+        else
+            hint->setText(stopOnSilence ? UiText::tr("Pause to finish")
+                                        : UiText::tr("Press Stop when done"));
         dot->color = recordingColor;
         meter->active = true;
         meter->show();
@@ -377,11 +387,13 @@ class Pill : public GlassWindow {
         stopButton->hide();
         adjustSize();
     }
-    void failed(const QString &message) {
+    void failed(const QString &message, const QString &detail) {
         title->setText(UiText::tr("Dictation failed"));
         hint->setWordWrap(true);
         hint->setFixedWidth(340);
         hint->setText(message);
+        // The recorder's own words help with support, but are not the headline.
+        hint->setToolTip(detail);
         dot->color = Design::theme().secondary();
         dot->pulse = 0;
         dot->update();
@@ -423,6 +435,27 @@ struct Session : QObject {
     Session() {
         tick.setInterval(50);
         connect(&tick, &QTimer::timeout, this, [this] { animate(); });
+        // The pill never takes focus (it would steal it from the text being dictated about), so
+        // Esc is caught application-wide: in the translator, the quick popup or the pill.
+        qApp->installEventFilter(this);
+    }
+    bool eventFilter(QObject *watched, QEvent *event) override {
+        const auto type = event->type();
+        if ((type != QEvent::ShortcutOverride && type != QEvent::KeyPress) ||
+            (state != State::Recording && state != State::Transcribing))
+            return QObject::eventFilter(watched, event);
+        const auto *key = static_cast<QKeyEvent *>(event);
+        // Menus, combo box lists and dialogs keep their own Esc.
+        if (key->key() != Qt::Key_Escape || key->modifiers() != Qt::NoModifier ||
+            QApplication::activePopupWidget() || QApplication::activeModalWidget())
+            return QObject::eventFilter(watched, event);
+        if (type == QEvent::ShortcutOverride) {
+            // Deliver Esc as a key press instead of triggering a window's Esc shortcut.
+            event->accept();
+            return true;
+        }
+        cancel();
+        return true;
     }
 
     Pill *ensurePill() {
@@ -455,12 +488,12 @@ struct Session : QObject {
         peak = 0;
         recorder = std::make_unique<Recorder>();
         recorder->data = [this](const char *data, qsizetype size) { consume(data, size); };
-        recorder->failed = [this](QString message) {
+        recorder->failed = [this](QString message, QString detail) {
             if (state == State::Recording)
-                fail(message);
+                fail(message, detail);
         };
         state = State::Recording;
-        ensurePill()->listening(stopOnSilence);
+        ensurePill()->listening(stopOnSilence, QApplication::activeWindow() != nullptr);
         pill->elapsed->setText("0:00");
         pill->place();
         pill->show();
@@ -581,12 +614,12 @@ struct Session : QObject {
             pill->hide();
         setButtons();
     }
-    void fail(const QString &message) {
+    void fail(const QString &message, const QString &detail = {}) {
         dropRecorder();
         state = State::Failed;
         tick.stop();
         setButtons();
-        ensurePill()->failed(message);
+        ensurePill()->failed(message, detail);
         if (!pill->isVisible()) {
             pill->place();
             pill->show();
@@ -667,6 +700,31 @@ QString engineSummary(const QJsonObject &message) {
 // ----- Public API ------------------------------------------------------------------------
 
 void setRecorderCommand(const QStringList &argv) { recorderOverride = argv; }
+
+QString recorderFailure(const QString &detail, int exitCode) {
+    const auto text = detail.toLower();
+    const auto mentions = [&text](std::initializer_list<const char *> needles) {
+        return std::any_of(needles.begin(), needles.end(),
+                           [&text](const char *needle) { return text.contains(needle); });
+    };
+    if (mentions({"pw_context_connect", "pa_context_connect", "connection refused",
+                  "connection failure", "host is down", "daemon not running"}))
+        return UiText::tr("Ranslator can't reach the audio server (PipeWire or PulseAudio). "
+                          "Check that sound is running, then try again.");
+    if (mentions({"permission denied", "access denied", "not authorized", "not permitted"}))
+        return UiText::tr("Ranslator is not allowed to use the microphone. Allow microphone "
+                          "access in your system settings, then try again.");
+    if (mentions({"device or resource busy"}))
+        return UiText::tr("The microphone is in use by another application. Close it, then "
+                          "try again.");
+    if (mentions({"no such device", "no such entity", "audio open error", "no target",
+                  "no source", "no capture"}))
+        return UiText::tr("No microphone was found. Connect one, or choose an input device in "
+                          "your sound settings.");
+    return detail.isEmpty()
+               ? UiText::tr("The microphone recorder stopped (exit code %1).").arg(exitCode)
+               : UiText::tr("The microphone recorder stopped: %1").arg(detail);
+}
 
 QByteArray wav(const QByteArray &pcm) {
     QByteArray bytes;

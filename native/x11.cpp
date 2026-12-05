@@ -173,9 +173,9 @@ struct X11Shortcuts::State {
         unbind();
         initializeLocks();
         for (const auto &id : shortcutActions) {
-            auto sequence = config[id].toObject()["sequence"].toString();
-            if (sequence.trimmed().isEmpty())
+            if (!shortcutActive(config, id))
                 continue;
+            auto sequence = config[id].toObject()["sequence"].toString();
             if (const auto chord = modifierChord(sequence)) {
                 if (xiOpcode)
                     modifierBindings.insert(chord, id);

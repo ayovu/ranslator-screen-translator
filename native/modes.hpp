@@ -60,6 +60,9 @@ struct SettingsPage {
 void action(const QString &id);
 // The screenshot requested with `Host::capture(purpose)`: the image of `screen` (device pixels).
 void captured(const QString &purpose, const QImage &image, QScreen *screen);
+// Closes the full-screen mode overlays before a new screenshot, so they are never captured. The
+// dictation pill stays. Returns true when a visible overlay was closed.
+bool closeOverlays();
 // Rust → native messages with a mode prefix. Returns true when handled.
 bool receive(const QJsonObject &message);
 void addSettings(const SettingsPage &page, const QJsonObject &config);
@@ -72,6 +75,8 @@ bool enabled(const QJsonObject &config, const QString &id);
 namespace ScreenTranslate {
 void start();
 void captured(const QImage &image, QScreen *screen);
+// Closes the translated-screen view. Returns true when it was visible.
+bool close();
 bool receive(const QJsonObject &message);
 void addSettings(const Modes::SettingsPage &page, const QJsonObject &options);
 } // namespace ScreenTranslate
@@ -79,6 +84,8 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &options);
 namespace VisualSearch {
 void start();
 void captured(const QImage &image, QScreen *screen);
+// Closes the selection overlay and cancels its request. Returns true when it was visible.
+bool close();
 bool receive(const QJsonObject &message);
 void addSettings(const Modes::SettingsPage &page, const QJsonObject &options);
 } // namespace VisualSearch

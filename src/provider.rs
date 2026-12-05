@@ -30,11 +30,14 @@ pub const PROVIDERS: [&str; 9] = [
     "mymemory",
     "cli",
 ];
-/// Engines Automatic mode tries after (or instead of) a local Ollama model.
+/// Engines Automatic mode tries, in order, when no local Ollama model is available.
 const AUTOMATIC_ONLINE: [&str; 2] = ["google", "mymemory"];
 /// Automatic mode does not wait a full custom timeout on each online fallback.
 const AUTOMATIC_ONLINE_TIMEOUT: u64 = 30;
 const DEFAULT_OLLAMA: &str = "http://127.0.0.1:11434";
+/// Added to a local model's error in Automatic mode, which never moves that text online.
+const AUTOMATIC_LOCAL_HINT: &str =
+    "Choose Google or MyMemory in Settings → Translation to use an online service.";
 
 #[derive(Clone, Debug)]
 pub struct Translation {
@@ -297,8 +300,8 @@ pub fn local_model() -> Option<String> {
     models(&Config::default()).ok()?.into_iter().next()
 }
 /// Resolves Automatic mode to its first engine: the chosen (or first) local Ollama model if
-/// one is installed, otherwise Google Translate. The result stays marked as automatic, so
-/// translation can still fall back along the chain. Other providers are returned unchanged.
+/// one is installed, otherwise Google Translate. The result stays marked as automatic, so an
+/// online engine can still fall back along the chain. Other providers are returned unchanged.
 pub fn resolve_auto(config: &Config) -> Config {
     let mut resolved = config.clone();
     if config.provider == "auto" {
@@ -339,11 +342,12 @@ fn automatic_online(config: &Config, provider: &str) -> Config {
     online.timeout_seconds = config.timeout_seconds.min(AUTOMATIC_ONLINE_TIMEOUT);
     online
 }
-/// The engines to try in order. Only Automatic mode has more than one; an explicitly chosen
-/// provider never sends text elsewhere.
+/// The engines to try in order. Only Automatic mode without a local model has more than one:
+/// once Automatic mode has found a local model, its text stays on the device, and an
+/// explicitly chosen provider never sends text elsewhere.
 fn chain(resolved: &Config) -> Vec<Config> {
     let mut engines = vec![resolved.clone()];
-    if resolved.automatic {
+    if resolved.automatic && resolved.provider != "ollama" {
         let start = AUTOMATIC_ONLINE
             .iter()
             .position(|id| *id == resolved.provider)
@@ -395,9 +399,13 @@ pub fn translate(
         }
         match cached(engine, text, source_override, target_override, cancel) {
             Ok(translation) => return Ok(translation),
-            Err(error) if engines.len() == 1 || cancel.load(Ordering::Relaxed) => {
-                return Err(error);
+            Err(error) if cancel.load(Ordering::Relaxed) => return Err(error),
+            Err(error) if engine.automatic && engine.provider == "ollama" => {
+                let error = error.to_string();
+                let separator = if error.ends_with('.') { " " } else { ". " };
+                bail!("Ollama: {error}{separator}{AUTOMATIC_LOCAL_HINT}");
             }
+            Err(error) if engines.len() == 1 => return Err(error),
             Err(error) => failures.push(format!("{}: {error}", display_name(&engine.provider))),
         }
     }

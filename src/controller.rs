@@ -315,7 +315,10 @@ impl App {
             .config
             .bindings()
             .into_iter()
-            .find(|(_, binding)| canonical_modifier(&binding.sequence).as_deref() == Some(chord))
+            .find(|(id, binding)| {
+                self.config.binding_active(id)
+                    && canonical_modifier(&binding.sequence).as_deref() == Some(chord)
+            })
             .map(|(action, _)| action);
         if let Some(action) = action {
             self.shortcut(action);
@@ -337,6 +340,10 @@ impl App {
         else {
             return;
         };
+        // Backends do not register a turned-off mode's chord; another action may now own it.
+        if !self.config.binding_active(action) {
+            return;
+        }
         // Modifier releases belong to the snapshot's multi-selection gesture on every
         // backend (X11/macOS/companion as well as KWin's separate modifier channel).
         if self.snapshot_session.is_some() && canonical_modifier(&binding.sequence).is_some() {
@@ -736,6 +743,35 @@ mod tests {
         app.shortcut("once");
         assert_eq!(app.selection.mode, ListenMode::Off);
         assert!(!app.taps[0].press(Instant::now(), 2, Duration::from_millis(500)));
+    }
+
+    #[test]
+    fn turned_off_modes_do_not_match_shortcuts_and_free_their_chord() {
+        let (tx, _) = mpsc::channel();
+        let mut config = Config::default();
+        config.modes.screen_translate.enabled = false;
+        config.screen_translate.sequence = "Shift".into();
+        config.screen_translate.taps = 2;
+        config.validate().unwrap();
+        let mut app = new_app(config.clone(), tx.clone());
+        let index = config
+            .bindings()
+            .iter()
+            .position(|(id, _)| *id == "screen_translate")
+            .unwrap();
+        // Neither the modifier watcher nor a stray backend callback counts taps for it.
+        app.modifier("Shift");
+        assert!(!app.taps[index].press(Instant::now(), 2, Duration::from_millis(500)));
+        let mut app = new_app(config.clone(), tx.clone());
+        app.shortcut("screen_translate");
+        assert!(!app.taps[index].press(Instant::now(), 2, Duration::from_millis(500)));
+        // Its chord is free for another action, which then receives the gesture.
+        config.snapshot.sequence = "Shift".into();
+        config.snapshot.taps = 1;
+        config.validate().unwrap();
+        let mut app = new_app(config, tx);
+        app.modifier("Shift");
+        assert_eq!(app.jobs.generation, 1);
     }
 
     #[test]

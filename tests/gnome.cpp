@@ -96,6 +96,9 @@ class GnomeTest : public QObject {
         for (auto id : {"once", "continuous", "snapshot"})
             config.insert(id, QJsonObject{{"sequence", "Ctrl+Alt+R"}, {"secret", "must-not-send"}});
         config.insert("provider_key", "must-not-send");
+        // A turned-off mode is sent unbound so the companion releases its chord.
+        config.insert("visual_search", QJsonObject{{"sequence", "Ctrl+Alt+F"}});
+        config.insert("modes", QJsonObject{{"visual_search", QJsonObject{{"enabled", false}}}});
         QString action, error;
         QJsonObject invocation;
         desktop.bind(
@@ -109,6 +112,9 @@ class GnomeTest : public QObject {
         const auto sent = call("LastConfiguration").arguments().value(0).toString();
         QVERIFY(!sent.contains("secret"));
         QVERIFY(!sent.contains("provider_key"));
+        const auto sequences = QJsonDocument::fromJson(sent.toUtf8()).object();
+        QCOMPARE(sequences["visual_search"].toObject()["sequence"].toString(), QString());
+        QCOMPARE(sequences["once"].toObject()["sequence"].toString(), QString("Ctrl+Alt+R"));
         call("EmitShortcut");
         QTRY_COMPARE(action, QString("snapshot"));
         QCOMPARE(invocation.value("index").toInt(), 1);

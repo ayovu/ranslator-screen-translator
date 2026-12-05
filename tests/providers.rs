@@ -671,19 +671,36 @@ fn ollama_tags() -> String {
 }
 
 #[test]
-fn automatic_mode_falls_back_from_ollama_to_google_and_reports_the_provider() {
-    // Ollama lists a model, then fails the chat request; Google answers.
+fn automatic_mode_with_a_local_model_never_falls_back_online() {
+    // Ollama lists a model, then fails the chat request. The text must stay on the device.
     let (ollama, ollama_log) = serve(vec![(200, ollama_tags()), (404, "{}".into())]);
     let (google, google_log) = serve(vec![(200, google_reply("Привет", "en"))]);
-    let config = with_services(&[("ollama", &ollama), ("google", &google)], "auto");
+    let (memory, memory_log) = serve(vec![(200, "{}".into())]);
+    let config = with_services(
+        &[
+            ("ollama", &ollama),
+            ("google", &google),
+            ("mymemory", &memory),
+        ],
+        "auto",
+    );
     let resolved = provider::resolve_auto(&config);
     assert_eq!(resolved.provider, "ollama");
     assert_eq!(resolved.model, "fixture-model");
-    let result = provider::translate(&resolved, "Hello there", None, None, &never()).unwrap();
-    assert_eq!(result.provider, "google");
-    assert_eq!(result.text, "Привет");
+    let error = provider::translate(&resolved, "Hello there", None, None, &never())
+        .unwrap_err()
+        .to_string();
+    assert!(error.starts_with("Ollama: "), "{error}");
+    assert!(
+        error.ends_with(
+            "Choose Google or MyMemory in Settings → Translation to use an online service."
+        ),
+        "{error}"
+    );
     assert_eq!(ollama_log.lock().unwrap().len(), 2);
-    assert_eq!(google_log.lock().unwrap().len(), 1);
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(google_log.lock().unwrap().is_empty());
+    assert!(memory_log.lock().unwrap().is_empty());
 }
 
 #[test]

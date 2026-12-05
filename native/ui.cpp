@@ -2319,8 +2319,14 @@ class Window : public GlassWindow {
                     geometries.append(output->geometry());
                 const auto crops = Capture::desktopCrops(img.size(), geometries);
                 const int index = outputs.indexOf(screen);
-                if (index >= 0 && index < crops.size())
+                if (index >= 0 && index < crops.size()) {
                     shot = img.copy(crops[index]);
+                } else if (desktopImage) {
+                    // As in Snapshot: never squash the whole desktop onto one monitor.
+                    showCaptureError(UiText::tr("The screenshot does not match the monitor "
+                                                "layout. Try Current monitor or System picker."));
+                    return;
+                }
             }
             closeSnapshots();
             hide();
@@ -2449,7 +2455,12 @@ class Window : public GlassWindow {
     bool captureInFlight = false;
     QElapsedTimer captureStarted, captureErrorShown;
     // The tray app runs for days; tmpfiles.d may delete an idle directory under /tmp.
-    bool ensureShots() { return shots.isValid() && QDir().mkpath(shots.path()); }
+    // tmpfiles.d may delete the idle directory; recreate it private, as QTemporaryDir made it.
+    bool ensureShots() {
+        return shots.isValid() &&
+               (QFileInfo(shots.path()).isDir() ||
+                QDir().mkdir(shots.path(), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+    }
     // Every capture ends in loadCaptured(), captureFailed() or captureCancelled(), so a purpose
     // never leaks into the next screenshot or into Open image.
     void loadCaptured(const QString &path, bool imageMetadata, bool desktopImage) {
@@ -2506,8 +2517,9 @@ class Window : public GlassWindow {
         capturePurpose = purpose;
         captureInFlight = true;
         captureStarted.start();
-        captureNeedsFrameDelay =
-            isVisible() || (quick && quick->isVisible()) || (overlay && overlay->isVisible());
+        // Open mode overlays (Translate screen, Search screen area) must not be in the new shot.
+        captureNeedsFrameDelay = Modes::closeOverlays() || isVisible() ||
+                                 (quick && quick->isVisible()) || (overlay && overlay->isVisible());
         ++quickPlacementGeneration;
         quickPending = false;
         quickSession = false;
@@ -2719,7 +2731,8 @@ class Window : public GlassWindow {
         QSet<QString> used;
         for (const auto &id : shortcutActions) {
             const auto sequence = candidate[id].toObject()["sequence"].toString().trimmed();
-            if (optionalShortcutAction(id) && sequence.isEmpty())
+            // A turned-off mode keeps its chord but does not claim it.
+            if (optionalShortcutAction(id) && !shortcutActive(candidate, id))
                 continue;
             if (modifierOnly(sequence))
                 continue;
@@ -2780,7 +2793,7 @@ class Window : public GlassWindow {
             shortcuts.clear();
             for (const auto &id : shortcutActions) {
                 QString sequence = config[id].toObject()["sequence"].toString();
-                if (sequence.trimmed().isEmpty() || modifierOnly(sequence))
+                if (!shortcutActive(config, id) || modifierOnly(sequence))
                     continue;
                 auto key = QKeySequence::fromString(sequence, QKeySequence::PortableText);
                 if (shortcutConflict(key)) {
@@ -3402,9 +3415,11 @@ class Window : public GlassWindow {
             privacy->setText(
                 id == "auto"
                     ? UiText::tr(
-                          "Uses a local Ollama model when available. Otherwise, or if it fails, "
-                          "selected text is sent online to Google Translate, then MyMemory. "
-                          "The widget shows which provider answered.")
+                          "Uses a local Ollama model when one is installed; your text then "
+                          "stays on this device, and its errors are shown instead of trying "
+                          "online services. Without a local model, selected text is sent online "
+                          "to Google Translate, then MyMemory. The widget shows which provider "
+                          "answered.")
                 : id == "ollama"
                     ? UiText::tr("Models run on your Ollama server. Use localhost to keep your "
                                  "words on this device.")
@@ -4325,7 +4340,10 @@ class Window : public GlassWindow {
             entry["request_id"] = translationRequest;
             receive(entry);
         };
-        modeHost.temporaryDirectory = [this] { return shots.path(); };
+        modeHost.temporaryDirectory = [this] {
+            ensureShots(); // Dictation and modes write here without a new screenshot.
+            return shots.path();
+        };
         modeHost.openSettings = [this] { openSettings(); };
         Modes::setHost(std::move(modeHost));
         registerShortcuts();
@@ -4698,6 +4716,33 @@ extern "C" void ranslator_ui_emit(const char *raw) {
         },
         Qt::QueuedConnection);
 }
+// The single-instance lock and socket ("lock" or "socket") belong to one graphical session. On
+// Linux they live in the session's runtime directory ($XDG_RUNTIME_DIR) and name the display, so
+// a second session of the same user, or an isolated test session, runs its own instance instead
+// of sending commands to another display. Elsewhere, and without a runtime directory, the
+// per-user temporary directory is used.
+static QString instancePath(const QString &kind) {
+    QString directory, name = "ranslator";
+#if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
+    if (!qEnvironmentVariableIsEmpty("XDG_RUNTIME_DIR"))
+        directory = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+    auto display = qEnvironmentVariable("WAYLAND_DISPLAY");
+    if (display.isEmpty())
+        display = qEnvironmentVariable("DISPLAY");
+    // WAYLAND_DISPLAY may be an absolute socket path; keep socket paths short and plain.
+    display.replace(QRegularExpression("[^A-Za-z0-9._-]"), "_");
+    if (display.size() > 24)
+        display =
+            QCryptographicHash::hash(display.toUtf8(), QCryptographicHash::Sha256).toHex().left(16);
+    if (!display.isEmpty())
+        name += "-" + display;
+#endif
+    if (directory.isEmpty()) {
+        directory = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
+        name += "-" + qEnvironmentVariable("USER");
+    }
+    return QDir(directory).filePath(name + "." + kind);
+}
 extern "C" int ranslator_ui_run(const char *settings, Callback cb, bool background,
                                 const char *smokePath) {
     // QApplication remains alive until process exit, so queued Rust worker messages never target a
@@ -4724,8 +4769,8 @@ extern "C" int ranslator_ui_run(const char *settings, Callback cb, bool backgrou
         qputenv("RANSLATOR_UI_LANGUAGE", uiLanguage.toUtf8());
     I18n::install(*app);
     bool smoke = QString::fromUtf8(smokePath).size() > 0;
-    QLockFile lock(QStandardPaths::writableLocation(QStandardPaths::TempLocation) + "/ranslator-" +
-                   qEnvironmentVariable("USER") + ".lock");
+    QLockFile lock(instancePath("lock"));
+    const auto instanceSocket = instancePath("socket");
     QLocalServer server;
     if (!smoke) {
         if (!lock.tryLock(0)) {
@@ -4742,7 +4787,7 @@ extern "C" int ranslator_ui_run(const char *settings, Callback cb, bool backgrou
             // The running instance may be busy for a moment (for example while starting).
             for (int attempt = 0; attempt < 3; ++attempt) {
                 QLocalSocket socket;
-                socket.connectToServer("io.github.ranslator.Ranslator");
+                socket.connectToServer(instanceSocket);
                 if (socket.waitForConnected(1000)) {
                     socket.write(line);
                     if (socket.bytesToWrite() == 0 || socket.waitForBytesWritten(1000)) {
@@ -4756,9 +4801,9 @@ extern "C" int ranslator_ui_run(const char *settings, Callback cb, bool backgrou
                             "tray (or end the process) and start it again.\n");
             return 1;
         }
-        QLocalServer::removeServer("io.github.ranslator.Ranslator");
+        QLocalServer::removeServer(instanceSocket);
         server.setSocketOptions(QLocalServer::UserAccessOption);
-        server.listen("io.github.ranslator.Ranslator");
+        server.listen(instanceSocket);
     }
     Design::initialize();
     Design::configure(QJsonDocument::fromJson(settings).object());

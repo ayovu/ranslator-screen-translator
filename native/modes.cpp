@@ -1,4 +1,5 @@
 #include "modes.hpp"
+#include "actions.hpp"
 #include "history.hpp"
 #include "i18n.hpp"
 
@@ -19,9 +20,7 @@ QString title(const QString &id) {
         return UiText::tr("Dictate");
     return id;
 }
-bool enabled(const QJsonObject &config, const QString &id) {
-    return config["modes"].toObject()[id].toObject()["enabled"].toBool(true);
-}
+bool enabled(const QJsonObject &config, const QString &id) { return modeEnabled(config, id); }
 void action(const QString &id) {
     if (id == "screen_translate")
         ScreenTranslate::start();
@@ -35,6 +34,11 @@ void captured(const QString &purpose, const QImage &image, QScreen *screen) {
         ScreenTranslate::captured(image, screen);
     else if (purpose == "visual_search")
         VisualSearch::captured(image, screen);
+}
+bool closeOverlays() {
+    const bool screen = ScreenTranslate::close();
+    const bool search = VisualSearch::close();
+    return screen || search;
 }
 bool receive(const QJsonObject &message) {
     const auto type = message["type"].toString();

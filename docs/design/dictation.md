@@ -14,7 +14,10 @@ uploaded; no model is downloaded by Ranslator.
   popup header. The `dictate` action (tray menu, global shortcut) does the same.
 - Pressing it starts recording and shows a small floating, draggable "listening" pill near the
   bottom of the screen: pulsing dot, live level meter, elapsed time, **Stop** and **Cancel**.
-  Esc cancels.
+  The pill never takes focus, so Esc is caught application-wide while recording or
+  transcribing: it cancels whenever a Ranslator window is active (menus and dialogs keep their
+  own Esc). Started from a global shortcut in another app, Esc belongs to that app; the hint
+  then leaves Esc out and only Cancel stops.
 - Pressing the button / shortcut again, pressing Stop, or about 1.5 s of silence after speech
   ("Stop on silence", on by default) ends the recording. Recording also stops after 2 minutes.
 - The pill switches to "Transcribing…". The text is inserted at the cursor of the source field
@@ -54,8 +57,12 @@ The WAV lives in the session's temporary directory and is deleted after transcri
   `~/.local/share/whisper.cpp`, `~/.cache/whisper.cpp`, `~/.cache/whisper`,
   `/usr/share/whisper.cpp/models` (preference: large-v3-turbo, small, base, medium, large,
   tiny; multilingual before `.en`).
+- voxtype and whisper-cpp receive only the primary language subtag (`pt-BR` → `pt`,
+  `zh-Hans` → `zh`): both know bare codes only and treat a region or script as an unknown
+  language.
 - **custom**: an argv array with `{wav}` and `{language}` placeholders, never a shell string.
-  Settings edits it as one line split with quote-aware rules and stores the array.
+  Settings edits it as one line split with quote-aware rules and stores the array. `{language}`
+  is the code exactly as configured.
 - **auto**: voxtype → whisper-cpp with a model → custom (if set).
 
 Every command runs through `host::run` (desktop search path, Flatpak host spawning,

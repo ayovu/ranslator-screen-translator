@@ -244,6 +244,16 @@ impl Config {
             "translate_selection" | "screen_translate" | "visual_search" | "dictate"
         )
     }
+    /// Whether an action's shortcut is in use: it has a sequence, and it is not an optional mode
+    /// that is turned off. Shortcut backends skip inactive actions, so a turned-off mode's chord
+    /// stays free for other applications and may be reused by another action.
+    pub fn binding_active(&self, id: &str) -> bool {
+        self.bindings().iter().any(|(other, binding)| {
+            *other == id
+                && !binding.sequence.trim().is_empty()
+                && (!crate::modes::IDS.contains(&id) || self.modes.enabled(id))
+        })
+    }
     fn binding_mut(&mut self, id: &str) -> &mut Binding {
         match id {
             "once" => &mut self.once,
@@ -318,6 +328,10 @@ impl Config {
             }
             if !(1..=3).contains(&binding.taps) || binding.sequence.trim().is_empty() {
                 bail!("Each shortcut needs a key sequence and 1–3 presses.");
+            }
+            // A turned-off mode keeps its chord without claiming it.
+            if !self.binding_active(id) {
+                continue;
             }
             if !seen.insert(
                 crate::state::canonical_modifier(&binding.sequence)

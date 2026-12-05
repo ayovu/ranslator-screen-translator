@@ -245,9 +245,9 @@ void MacShortcuts::bind(const QJsonObject &config, std::function<void(QString)> 
     }
     UInt32 identifier = 0;
     for (const auto &id : shortcutActions) {
-        const auto sequence = config[id].toObject()["sequence"].toString();
-        if (sequence.trimmed().isEmpty())
+        if (!shortcutActive(config, id))
             continue;
+        const auto sequence = config[id].toObject()["sequence"].toString();
         if (const auto flags = modifierChord(sequence)) {
             impl->modifiers.insert(*flags, id);
             continue;

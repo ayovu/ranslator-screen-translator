@@ -2365,6 +2365,29 @@ class UiTests : public QObject {
     }
 
   private slots:
+    void mode_overlays_close_before_a_new_screenshot() {
+        VisualSearchHost host;
+        QVERIFY(!Modes::closeOverlays());
+        QImage screen(640, 400, QImage::Format_RGB32);
+        screen.fill(Qt::white);
+        ScreenTranslate::captured(screen, QGuiApplication::primaryScreen());
+        QPointer<QWidget> translated;
+        for (auto *widget : QApplication::topLevelWidgets())
+            if (widget->objectName() == "screenTranslateOverlay" && widget->isVisible())
+                translated = widget;
+        QVERIFY(translated);
+        QPointer<QWidget> search = openVisualSearch();
+        QVERIFY(search && search->isVisible());
+        drag(search, {{100, 100}, {300, 250}});
+        visualAction(search, "search")->click(); // A request in flight is cancelled, too.
+        // `Window::capture` calls this first, so neither overlay is in the new screenshot.
+        QVERIFY(Modes::closeOverlays());
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(!translated);
+        QVERIFY(!search && !VisualSearch::overlay());
+        QCOMPARE(host.sent.last()["type"].toString(), "visual_search_cancel");
+        QVERIFY(!Modes::closeOverlays());
+    }
     void visual_search_drag_and_lasso_select_the_area_in_device_pixels() {
         VisualSearchHost host;
         auto *overlay = openVisualSearch({1600, 1200});
@@ -3031,6 +3054,108 @@ class UiTests : public QObject {
 #else
         QSKIP("Spectacle is a Linux capture backend.");
 #endif
+    }
+    void single_instance_lock_and_socket_belong_to_the_graphical_session() {
+#if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
+        const QByteArrayList names{"XDG_RUNTIME_DIR", "WAYLAND_DISPLAY", "DISPLAY"};
+        QList<QPair<bool, QByteArray>> saved;
+        for (const auto &name : names)
+            saved.append({qEnvironmentVariableIsSet(name), qgetenv(name)});
+        const auto restore = qScopeGuard([&] {
+            for (int i = 0; i < names.size(); ++i)
+                saved[i].first ? qputenv(names[i], saved[i].second) : qunsetenv(names[i]);
+        });
+        QTemporaryDir runtime; // 0700, as QStandardPaths requires.
+        QVERIFY(runtime.isValid());
+        qputenv("XDG_RUNTIME_DIR", runtime.path().toUtf8());
+        qputenv("WAYLAND_DISPLAY", "wayland-7");
+        qputenv("DISPLAY", ":0");
+        QCOMPARE(instancePath("socket"), runtime.filePath("ranslator-wayland-7.socket"));
+        QCOMPARE(instancePath("lock"), runtime.filePath("ranslator-wayland-7.lock"));
+        // Another compositor of the same user gets its own instance.
+        qputenv("WAYLAND_DISPLAY", "wayland-8");
+        QCOMPARE(instancePath("socket"), runtime.filePath("ranslator-wayland-8.socket"));
+        // An absolute WAYLAND_DISPLAY becomes a short, plain file name.
+        qputenv("WAYLAND_DISPLAY",
+                "/run/user/1000/nested/compositor/wayland-socket-with-a-long-name");
+        const auto hashed = QFileInfo(instancePath("socket"));
+        QCOMPARE(hashed.absolutePath(), QFileInfo(runtime.path()).absoluteFilePath());
+        QVERIFY(hashed.fileName().size() < 40);
+        qunsetenv("WAYLAND_DISPLAY");
+        QCOMPARE(instancePath("socket"), runtime.filePath("ranslator-_0.socket"));
+        // Without a runtime directory the per-user temporary directory remains the fallback.
+        qunsetenv("XDG_RUNTIME_DIR");
+        QCOMPARE(QFileInfo(instancePath("lock")).absolutePath(),
+                 QFileInfo(QStandardPaths::writableLocation(QStandardPaths::TempLocation))
+                     .absoluteFilePath());
+        QVERIFY(instancePath("lock").contains(qEnvironmentVariable("USER")));
+#else
+        QSKIP("The session-scoped runtime directory is a Linux/BSD convention.");
+#endif
+    }
+    void modes_reject_a_desktop_screenshot_that_does_not_match_the_monitors() {
+#ifdef Q_OS_LINUX
+        // A fake Spectacle saves a fixture as the "All monitors" screenshot.
+        QTemporaryDir temporary;
+        QFile script(temporary.filePath("spectacle"));
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write("#!/bin/sh\nout=; while [ \"$#\" -gt 0 ]; do [ \"$1\" = --output ] && "
+                     "out=$2; shift; done\ncp -- \"$RANSLATOR_TEST_IMAGE\" \"$out\"\n");
+        script.close();
+        QVERIFY(script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        const auto oldPath = qgetenv("PATH"), oldDesktop = qgetenv("XDG_CURRENT_DESKTOP");
+        qputenv("PATH", temporary.path().toUtf8() + ":" + oldPath);
+        qputenv("XDG_CURRENT_DESKTOP", "KDE");
+        const auto restore = qScopeGuard([=] {
+            qputenv("PATH", oldPath);
+            qputenv("XDG_CURRENT_DESKTOP", oldDesktop);
+            qunsetenv("RANSLATOR_TEST_IMAGE");
+            if (auto *overlay = VisualSearch::overlay())
+                overlay->close();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            Modes::setHost({});
+        });
+        auto config = defaults();
+        config["capture_mode"] = "desktop";
+        Window window(config, true);
+        QRect desktop;
+        for (auto *screen : QGuiApplication::screens())
+            desktop |= screen->geometry();
+        // A region-sized image instead of the whole desktop: Snapshot refuses it, and so must
+        // the modes instead of squashing it onto one monitor.
+        const auto wrong = temporary.filePath("wrong.png");
+        QImage image(desktop.width(), desktop.height() / 3, QImage::Format_RGB32);
+        image.fill(Qt::white);
+        QVERIFY(image.save(wrong));
+        qputenv("RANSLATOR_TEST_IMAGE", wrong.toUtf8());
+        auto *status = window.findChild<QLabel *>("status");
+        Modes::action("visual_search");
+        QTRY_VERIFY_WITH_TIMEOUT(status->text().contains("monitor layout"), 5000);
+        QVERIFY(!VisualSearch::overlay());
+        // A desktop image that matches the layout opens the mode on its monitor.
+        const auto right = temporary.filePath("right.png");
+        image = QImage(desktop.size(), QImage::Format_RGB32);
+        image.fill(Qt::white);
+        QVERIFY(image.save(right));
+        qputenv("RANSLATOR_TEST_IMAGE", right.toUtf8());
+        Modes::action("visual_search");
+        QTRY_VERIFY_WITH_TIMEOUT(VisualSearch::overlay(), 5000);
+#else
+        QSKIP("The fake capture uses the Linux Spectacle backend.");
+#endif
+    }
+    void mode_temporary_directory_returns_after_tmpfiles_removes_it() {
+        Window window(defaults(), true);
+        const auto path = Modes::host().temporaryDirectory();
+        QVERIFY(!path.isEmpty() && QFileInfo(path).isDir());
+        // systemd-tmpfiles deletes an idle directory under /tmp during a long uptime.
+        QVERIFY(QDir(path).removeRecursively());
+        QCOMPARE(Modes::host().temporaryDirectory(), path);
+        QVERIFY(QFileInfo(path).isDir());
+        const auto others = QFile::ReadGroup | QFile::WriteGroup | QFile::ExeGroup |
+                            QFile::ReadOther | QFile::WriteOther | QFile::ExeOther;
+        QVERIFY(!(QFileInfo(path).permissions() & others));
+        Modes::setHost({});
     }
     void launcher_activation_token_is_forwarded_and_brings_settings_to_the_front() {
         const auto oldToken = qgetenv("XDG_ACTIVATION_TOKEN");

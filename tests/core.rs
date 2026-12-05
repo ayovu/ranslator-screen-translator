@@ -232,6 +232,24 @@ fn translate_selection_shortcut_is_adopted_without_breaking_older_settings() {
     assert!(config.validate().is_err());
 }
 #[test]
+fn turned_off_modes_release_their_chords_for_other_actions() {
+    let mut config = Config::default();
+    assert!(config.binding_active("visual_search"));
+    config.modes.visual_search.enabled = false;
+    // The chord is kept for when the mode is turned on again, but nothing claims it.
+    assert_eq!(config.visual_search.sequence, "Ctrl+Alt+F");
+    assert!(!config.binding_active("visual_search"));
+    assert!(config.binding_active("once"));
+    config.once.sequence = "ctrl+alt+f".into();
+    config.validate().unwrap();
+    // Turning the mode back on makes the shared chord ambiguous again.
+    config.modes.visual_search.enabled = true;
+    assert!(config.validate().is_err());
+    // Unbound actions are inactive too.
+    config.dictate.sequence.clear();
+    assert!(!config.binding_active("dictate"));
+}
+#[test]
 fn remote_credentials_require_https_and_never_use_url_auth() {
     assert!(provider::validate_endpoint("https://example.com/v1").is_ok());
     assert!(provider::validate_endpoint("http://127.0.0.1:11434").is_ok());

@@ -12,8 +12,11 @@
 //!   `visual_search_text` {id, text, url, purpose}, where `url` searches the text with the
 //!   configured text engine. Failures reply `visual_search_error` {id, text}.
 //!
-//! `visual_search_cancel` drops the request in flight. Nothing leaves the computer before the
-//! user has selected an area and chosen to search it; see `docs/design/visual-search.md`.
+//! `visual_search_cancel` drops the request in flight. The PNG holds part of the screen, so the
+//! worker deletes it as soon as it has read it, whether the request succeeds, fails or is
+//! cancelled; the native side keeps its own copy of the selection. Nothing leaves the computer
+//! before the user has selected an area and chosen to search it; see
+//! `docs/design/visual-search.md`.
 use super::Context;
 use crate::{config::Config, ocr, process::Cancellation};
 use anyhow::{Context as _, Result, anyhow, bail};
@@ -21,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     io::Read,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -424,6 +427,31 @@ fn read_image(path: &Path) -> Result<Vec<u8>> {
     Ok(image)
 }
 
+/// The selection PNG the native overlay wrote for one request. Dropping it deletes the file, so
+/// screen fragments never outlive the request, even on errors and cancellation. Only files the
+/// overlay names `visual-search-*.png` are deleted.
+struct Crop(PathBuf);
+impl Crop {
+    fn new(path: &str) -> Self {
+        Self(PathBuf::from(path))
+    }
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+impl Drop for Crop {
+    fn drop(&mut self) {
+        let ours = self
+            .0
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with("visual-search-") && name.ends_with(".png"));
+        if ours {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+}
+
 /// Recognized text in reading order: words on one OCR line joined by spaces, lines by newlines.
 pub fn join_words(words: &[ocr::Word]) -> String {
     let mut text = String::new();
@@ -482,17 +510,21 @@ pub fn handle(context: &Context, message: &Value) {
                 .filter(|engine| ENGINES.contains(engine))
                 .unwrap_or(&options.engine)
                 .to_owned();
-            let path = message["path"].as_str().unwrap_or("").to_owned();
+            let crop = Crop::new(message["path"].as_str().unwrap_or(""));
             let (ticket, cancel) = begin();
             std::thread::spawn(move || {
                 if engine == "tineye" {
+                    // Nothing is uploaded; the native side copies its own image.
+                    drop(crop);
                     if finish(ticket, &cancel) {
                         emit(json!({"type":"visual_search_url", "id":id, "engine":engine,
                             "url":paste_url(&engine), "paste":true}));
                     }
                     return;
                 }
-                let result = read_image(Path::new(&path)).and_then(|image| upload(&engine, &image));
+                let image = read_image(crop.path());
+                drop(crop);
+                let result = image.and_then(|image| upload(&engine, &image));
                 if !finish(ticket, &cancel) {
                     return;
                 }
@@ -506,11 +538,13 @@ pub fn handle(context: &Context, message: &Value) {
         }
         "visual_search_ocr" => {
             let config: Config = context.config.clone();
-            let path = message["path"].as_str().unwrap_or("").to_owned();
+            let crop = Crop::new(message["path"].as_str().unwrap_or(""));
             let purpose = message["purpose"].as_str().unwrap_or("search").to_owned();
             let (ticket, cancel) = begin();
             std::thread::spawn(move || {
-                let result = ocr::recognize(&config, Path::new(&path), &cancel).and_then(|words| {
+                let words = ocr::recognize(&config, crop.path(), &cancel);
+                drop(crop);
+                let result = words.and_then(|words| {
                     let text = join_words(&words);
                     let url = text_search_url(&config.modes.visual_search, &text)?;
                     Ok((text, url))
@@ -694,5 +728,59 @@ mod tests {
         assert!(!finish(first, &first_cancel));
         cancel_current();
         assert!(!finish(second, &second_cancel));
+    }
+
+    #[test]
+    fn selection_files_are_deleted_once_read_whatever_the_outcome() {
+        let directory = tempfile::tempdir().unwrap();
+        let config = Config::default();
+        let emit: super::super::Emitter = Arc::new(|_| ());
+        let context = Context {
+            config: &config,
+            resolved: &config,
+            emit,
+        };
+        let crop = |name: &str| {
+            let path = directory.path().join(name);
+            std::fs::write(&path, b"not a real PNG").unwrap();
+            path
+        };
+        let gone = |path: &Path| {
+            // Workers run on their own threads; a concurrent test may cancel them, which must
+            // not keep the file either.
+            for _ in 0..200 {
+                if !path.exists() {
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            false
+        };
+        // TinEye receives nothing, so its crop is deleted at once.
+        let tineye = crop("visual-search-tineye.png");
+        handle(
+            &context,
+            &json!({"type":"visual_search_upload", "id":1, "engine":"tineye",
+                "path":tineye.to_str().unwrap()}),
+        );
+        assert!(gone(&tineye));
+        // Recognition fails on this file, then the crop is deleted; cancelling changes nothing.
+        let unreadable = crop("visual-search-unreadable.png");
+        handle(
+            &context,
+            &json!({"type":"visual_search_ocr", "id":2, "purpose":"search",
+                "path":unreadable.to_str().unwrap()}),
+        );
+        handle(&context, &json!({"type":"visual_search_cancel", "id":2}));
+        assert!(gone(&unreadable));
+        // Paths that are not the overlay's crops are never deleted.
+        let other = crop("holiday.png");
+        handle(
+            &context,
+            &json!({"type":"visual_search_upload", "id":3, "engine":"tineye",
+                "path":other.to_str().unwrap()}),
+        );
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(other.exists());
     }
 }

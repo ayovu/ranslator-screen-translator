@@ -20,7 +20,7 @@ A native Linux app with a Rust core, OCR and a floating translation popup.
 
 The first public release is being prepared. Linux packages are produced as **AppImage** and **Flatpak**, with Qt, Tesseract and English OCR included. Additional OCR packs include Ukrainian, Japanese, Chinese and Arabic. No LLM weights are downloaded automatically.
 
-Automatic translation uses an available local Ollama model, otherwise (or if it fails) Google Translate online, then MyMemory. Choose Ollama explicitly for local-only translation.
+Automatic translation uses an available local Ollama model and keeps the text on your device, even when that model fails. Only without a local model does it use Google Translate online, then MyMemory.
 
 Developed on **Arch Linux / KDE Plasma Wayland**. Other Wayland desktops and X11 use their available integrations; shortcuts, monitor capture and blur can differ. **macOS is experimental:** it builds, packages and runs on Apple Silicon with macOS 27, and its desktop checks are still in progress. See the [platform validation notes](docs/PORTABILITY.md).
 
