@@ -13,6 +13,8 @@ tesseract="$(brew --prefix tesseract)/bin/tesseract"
 export CMAKE_PREFIX_PATH="$qt${CMAKE_PREFIX_PATH:+:$CMAKE_PREFIX_PATH}"
 export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-14.4}"
 export CARGO_TARGET_DIR="$PWD/build/macos-$arch/target"
+# Homebrew's Qt includes WebEngine; the bundle leaves it out and Search area opens the browser.
+export RANSLATOR_WEBENGINE=0
 dist="${RANSLATOR_DIST_DIR:-$PWD/dist/macos-$arch}"
 app="$dist/Ranslator.app"
 [[ -x "$qt/bin/macdeployqt" && -x "$tesseract" ]] || { printf 'Install native Qt and Tesseract: brew install qt tesseract\n' >&2; exit 1; }

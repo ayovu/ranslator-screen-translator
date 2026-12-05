@@ -19,7 +19,8 @@ scripts/package-macos.sh
 The app icon is rasterized with `rsvg-convert` when `librsvg` is installed, otherwise with the
 system's `sips`; either way the bundle gets `Ranslator.icns`.
 
-Ranslator links only Qt Widgets and Network. If Homebrew cannot pour bottles (a custom prefix
+Ranslator links only Qt Widgets and Network; the script sets `RANSLATOR_WEBENGINE=0`, so
+Search area opens image search results in the browser. If Homebrew cannot pour bottles (a custom prefix
 builds `qt`, including WebEngine, from source for hours), use the official Qt binaries instead and
 point the script at them:
 

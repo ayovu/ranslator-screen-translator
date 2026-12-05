@@ -20,7 +20,8 @@ Outputs and Cargo intermediates are separated from normal developer builds:
 
 The builder requires Qt accessibility with its AT-SPI bridge, both KDE libraries,
 and the generic X11 integration. Missing dependencies fail the release build
-instead of silently dropping those features.
+instead of silently dropping those features. Qt WebEngine is left out on purpose
+(`RANSLATOR_WEBENGINE=0`): Search area opens image search results in the browser.
 `scripts/verify-portability.py` examines every bundled ELF file and rejects a
 glibc requirement above 2.35 or accidental build-machine loader paths. The ABI
 report also records the required GLIBCXX version. The host C++ runtime is used
