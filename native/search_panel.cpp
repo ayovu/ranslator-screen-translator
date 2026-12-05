@@ -635,6 +635,12 @@ struct Panel::Private {
             openLink(at);
             return;
         }
+        // Results the panel could not show, such as Bing's start page shown instead: the
+        // browser opens the results link with its own cookies.
+        if (movable(current->engine) && current->url.isValid()) {
+            openLink(current->url);
+            return;
+        }
         // Google Lens and TinEye results belong to the panel's session: the browser gets the
         // image to paste on the engine's own page, as without the panel.
         const QString engine = current->engine;
@@ -882,8 +888,15 @@ struct Panel::Private {
         }
         return false;
     }
+    // Bing sends a results link to its Images start page instead when it doubts that a person
+    // is searching; a browser with its own cookies still opens the link.
+    static bool startPage(const QString &engine, const QUrl &url) {
+        const QString path = url.path();
+        return engine == "bing" && engineHost(engine, url.host()) &&
+               (path == "/images" || path == "/images/") && !QUrlQuery(url).hasQueryItem("q");
+    }
     static bool resultsPage(const QString &engine, const QUrl &url) {
-        if (!engineHost(engine, url.host()))
+        if (!engineHost(engine, url.host()) || startPage(engine, url))
             return false;
         if (engine == "google")
             return url.path() == "/search";
@@ -1101,6 +1114,10 @@ struct Panel::Private {
         case Stage::Loading:
             if (resultsPage(r->engine, at))
                 showing(r);
+            else if (startPage(r->engine, at))
+                unavailable(r, UiText::tr("%1 showed its start page instead of the results. Open "
+                                          "them in your browser, or try another engine.")
+                                   .arg(engineName(r->engine)));
             return;
         case Stage::Showing:
             if (was != Blocker::None || r->state != State::Showing)

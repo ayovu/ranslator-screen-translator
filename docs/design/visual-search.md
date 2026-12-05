@@ -129,7 +129,12 @@ only a 45 s guard (longer than Rust's own 30 s) ended.
   functions with unit tests.
 - **Back** history starts again with each search, so it never reaches another engine's
   page.
-- **Open in browser**: Bing and Yandex results URLs open as they are. Google Lens and
+- **Bing's start page**: when Bing doubts that a person is searching, it sends a results
+  URL to its Images start page (`/images`) instead of the results; the panel names this as
+  unavailable rather than showing the start page. The user's browser, with its own
+  cookies, still opens the results URL.
+- **Open in browser**: Bing and Yandex results URLs open as they are, also when the panel
+  could not show them. Google Lens and
   TinEye results cannot move to another client, so the button copies the image and opens
   the engine's paste page, as the browser flow does (its tooltip says so).
 

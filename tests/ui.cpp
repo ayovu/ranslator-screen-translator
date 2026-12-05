@@ -5081,6 +5081,22 @@ class UiTests : public QObject {
         view->arrive(QUrl("https://tineye.com/"));
         QTRY_COMPARE(panel->state(), State::Unavailable);
         QCOMPARE(detail->text(), UiText::tr("%1 did not show its upload box.").arg("TinEye"));
+        // Bing sends the results link to its Images start page when it doubts that a person
+        // searches: the panel says so, and Open in browser opens the results link there.
+        engine->setCurrentIndex(engine->findData("bing"));
+        upload = host.sent.last();
+        Modes::receive({{"type", "visual_search_url"},
+                        {"id", upload["id"]},
+                        {"engine", "bing"},
+                        {"url", results}});
+        view->arrive(QUrl("https://www.bing.com/images?FORM=SBIHMP"));
+        QCOMPARE(panel->state(), State::Unavailable);
+        QCOMPARE(detail->text(), UiText::tr("%1 showed its start page instead of the results. "
+                                            "Open them in your browser, or try another engine.")
+                                     .arg("Bing"));
+        host.opened.clear();
+        panel->findChild<QPushButton *>("searchPanelBrowser")->click();
+        QCOMPARE(host.opened, QList<QUrl>{QUrl(results)});
         closeVisualSearch();
     }
     // Bing and Yandex: the Rust core uploads and the panel loads the results URL. At most four
