@@ -2449,6 +2449,12 @@ class UiTests : public QObject {
         QVERIFY(sourcePicker->isListVisible());
         QCOMPARE(sourcePicker->listView()->model()->index(0, 0).data().toString(),
                  QString("Detect language"));
+        // "de" is German, not the "Detect language" entry whose name starts the same way.
+        sourcePicker->lineEdit()->selectAll();
+        QTest::keyClicks(sourcePicker, "de");
+        QTest::keyClick(sourcePicker, Qt::Key_Return);
+        QCOMPARE(languageValue(sourcePicker), QString("de"));
+        sourcePicker->showPopup();
         QTest::keyClick(sourcePicker->lineEdit(), Qt::Key_Escape);
         QVERIFY(!sourcePicker->isListVisible());
         QVERIFY(window.isVisible());

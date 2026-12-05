@@ -381,6 +381,30 @@ fn cli_passes_selected_text_as_stdin_without_shell_evaluation() {
     assert_eq!(result.text, text);
 }
 #[test]
+fn a_preferred_target_is_skipped_for_text_already_in_it() {
+    let config = Config {
+        provider: "cli".into(),
+        cli_program: "/bin/cat".into(),
+        preferred_language: "en".into(),
+        fallback_language: "ru".into(),
+        ..Config::default()
+    };
+    let cancel = Arc::new(AtomicBool::new(false));
+    let german = "Die Mitarbeiter haben gestern im Büro über das neue Projekt gesprochen.";
+    let english = "The employees talked about the new project in the office yesterday.";
+    // A remembered German target still applies to English text…
+    let kept = provider::translate_preferring(&config, english, "auto", "de", &cancel).unwrap();
+    assert_eq!(kept.target, "de");
+    // …but German text is not translated into German; the preferred rule decides.
+    let rerouted = provider::translate_preferring(&config, german, "auto", "de", &cancel).unwrap();
+    assert_eq!(rerouted.source, "de");
+    assert_eq!(rerouted.target, "en");
+    // An explicit source keeps the requested target untouched.
+    let explicit = provider::translate_preferring(&config, german, "de", "de", &cancel).unwrap();
+    assert_eq!(explicit.target, "de");
+    assert_eq!(language::detect_reliable(german).as_deref(), Some("de"));
+}
+#[test]
 fn cli_timeout_kills_process_group_promptly() {
     let mut command = std::process::Command::new("/bin/sh");
     command.args(["-c", "sleep 30 & wait"]);

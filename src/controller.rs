@@ -48,8 +48,8 @@ fn settle(cancel: &Cancellation, pause: Duration) -> bool {
 }
 
 /// Translates a request. A selection goes to the target remembered from the user's last manual
-/// choice; when the selected text is already in that language, translating it into itself is
-/// useless, so the usual preferred/fallback rule decides the target instead.
+/// choice; text already in that language follows the preferred/fallback rule instead (see
+/// `provider::translate_preferring`).
 fn translate_selection_aware(
     config: &Config,
     text: &str,
@@ -58,21 +58,11 @@ fn translate_selection_aware(
     request_id: &str,
     cancel: &Cancellation,
 ) -> anyhow::Result<provider::Translation> {
-    let result = provider::translate(config, text, Some(source), Some(target), cancel)?;
-    let remembered = history::origin(request_id) == "selection" && target != "auto";
-    if remembered
-        && same_language(&result.source, &result.target)
-        && !cancel.load(Ordering::Relaxed)
-    {
-        return provider::translate(config, text, Some(source), Some("auto"), cancel);
+    if history::origin(request_id) == "selection" {
+        provider::translate_preferring(config, text, source, target, cancel)
+    } else {
+        provider::translate(config, text, Some(source), Some(target), cancel)
     }
-    Ok(result)
-}
-
-fn same_language(a: &str, b: &str) -> bool {
-    !a.is_empty()
-        && a != "auto"
-        && ranslator::language::normalize(a) == ranslator::language::normalize(b)
 }
 
 #[derive(Clone)]
@@ -955,15 +945,6 @@ mod tests {
         assert_eq!(reply["source"], "de");
         // German into German would echo the selection; the preferred language is used instead.
         assert_eq!(reply["target"], "en");
-    }
-
-    #[test]
-    fn same_language_compares_base_codes_and_ignores_unknown_sources() {
-        assert!(same_language("pt-BR", "pt"));
-        assert!(same_language("de", "DE"));
-        assert!(!same_language("auto", "auto"));
-        assert!(!same_language("", "de"));
-        assert!(!same_language("en", "de"));
     }
 
     #[test]

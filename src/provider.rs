@@ -360,6 +360,37 @@ fn chain(resolved: &Config) -> Vec<Config> {
     }
     engines
 }
+/// Translates into `target` as a preference rather than a demand: a target remembered from an
+/// earlier choice is pointless for text already in that language, which then follows the usual
+/// preferred/fallback rule instead. A confident local guess avoids a wasted request; otherwise
+/// the service's own detection decides after the fact.
+pub fn translate_preferring(
+    config: &Config,
+    text: &str,
+    source: &str,
+    target: &str,
+    cancel: &Cancellation,
+) -> Result<Translation> {
+    let soft = (source.is_empty() || source == "auto") && !target.is_empty() && target != "auto";
+    if !soft {
+        return translate(config, text, Some(source), Some(target), cancel);
+    }
+    let target_code = language::normalize(target);
+    if language::detect_reliable(text).as_deref() == Some(target_code.as_str()) {
+        return translate(config, text, Some(source), Some("auto"), cancel);
+    }
+    let result = translate(config, text, Some(source), Some(target), cancel)?;
+    let detected = language::normalize(&result.source);
+    if !result.source.is_empty()
+        && result.source != "auto"
+        && detected == target_code
+        && !cancel.load(std::sync::atomic::Ordering::Relaxed)
+    {
+        return translate(config, text, Some(source), Some("auto"), cancel);
+    }
+    Ok(result)
+}
+
 pub fn translate(
     config: &Config,
     text: &str,
@@ -511,30 +542,34 @@ fn translate_with(
         &target,
         cancel,
     )?;
-    // The service found the text already in the automatic target language (the local guess
-    // was wrong): translate into the fallback instead, as for a correct local detection.
+    // The service detected another language than the local guess (short or mixed text): the
+    // automatic target follows the real source, as it would after a correct local detection.
+    // This covers text already in the guessed target (into the fallback instead) and text whose
+    // wrong guess picked the fallback (Italian read as English → Spanish instead of English).
     let automatic_target = target_override.is_none_or(|t| t.trim().is_empty() || t == "auto");
     if explicit_source.is_none()
         && automatic_target
-        && fetched.detected.as_deref() == Some(target.as_str())
+        && let Some(detected) = fetched.detected.clone()
+        && Some(detected.as_str()) != source.as_deref()
     {
-        let fallback = language::target(
-            Some(&target),
+        let proper = language::target(
+            Some(&detected),
             &config.preferred_language,
             &config.fallback_language,
             None,
         );
-        if fallback != target {
-            target = fallback;
+        if proper != target {
+            target = proper;
             fetched = fetch(
                 config,
                 text,
                 source_override,
                 None,
-                fetched.detected.as_deref(),
+                Some(&detected),
                 &target,
                 cancel,
             )?;
+            fetched.detected.get_or_insert(detected);
         }
     }
     // A service-reported language is more reliable than the local guess, but never
@@ -645,10 +680,11 @@ fn fetch(
         // MyMemory rejects `auto`; it receives the explicit or locally detected source.
         "mymemory" => mymemory::translate(config, &agent, text, source, target, cancel)?,
         "cli" => Fetched {
+            // Like the LLM prompt, a local command gets only a source the user chose.
             text: crate::runtimes::translate(
                 config,
                 text,
-                source.unwrap_or("auto"),
+                explicit_source.unwrap_or("auto"),
                 target,
                 &prompt,
                 cancel,

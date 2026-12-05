@@ -1010,8 +1010,11 @@ mod tests {
         let mut config = Config {
             provider: variable("RANSLATOR_TEST_PROVIDER"),
             model: variable("RANSLATOR_TEST_MODEL"),
+            cli_program: variable("RANSLATOR_TEST_CLI"),
             tessdata_dir: variable("RANSLATOR_TEST_TESSDATA"),
-            ocr_languages: "eng+deu+rus".into(),
+            ocr_languages: Some(variable("RANSLATOR_TEST_OCR"))
+                .filter(|l| !l.is_empty())
+                .unwrap_or_else(|| "eng+deu+rus".into()),
             timeout_seconds: 120,
             ..Config::default()
         };

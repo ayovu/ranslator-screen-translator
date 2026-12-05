@@ -434,6 +434,32 @@ fn google_answer_in_the_target_language_switches_to_the_fallback() {
 }
 
 #[test]
+fn a_wrong_local_guess_that_picked_the_fallback_follows_the_service_detection() {
+    // Short Italian is guessed as English (the preferred language here), which would send it
+    // to the fallback, Spanish. Google reports Italian, so it goes to English after all.
+    let (base, log) = serve(vec![
+        (200, google_reply("Destacados de hoy", "it")),
+        (200, google_reply("Today's highlights", "it")),
+    ]);
+    let mut config = with_services(&[("google", &base)], "google");
+    config.preferred_language = "en".into();
+    config.fallback_language = "es".into();
+    config.ocr_languages = "eng".into();
+    let result = provider::translate(&config, "Oggi in evidenza", None, None, &never()).unwrap();
+    assert_eq!(
+        (
+            result.text.as_str(),
+            result.source.as_str(),
+            result.target.as_str()
+        ),
+        ("Today's highlights", "it", "en")
+    );
+    let requests = log.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(query_value(&requests[1].line, "tl").as_deref(), Some("en"));
+}
+
+#[test]
 fn mymemory_uses_detected_pairs_and_chunks_cyrillic() {
     let reply = |text: &str| {
         json!({"responseStatus":200,"responseData":{"translatedText":text}}).to_string()

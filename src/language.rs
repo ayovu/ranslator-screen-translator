@@ -11,6 +11,12 @@ pub fn normalize(value: &str) -> String {
     lang.map(|l| l.to_639_1().unwrap_or(l.to_639_3()).to_owned())
         .unwrap_or(value)
 }
+/// The language of `text` only when whatlang is confident about it.
+pub fn detect_reliable(text: &str) -> Option<String> {
+    whatlang::detect(text)
+        .filter(whatlang::Info::is_reliable)
+        .map(|info| normalize(info.lang().code()))
+}
 pub fn detect(text: &str) -> Option<String> {
     whatlang::detect(text).map(|info| normalize(info.lang().code()))
 }
