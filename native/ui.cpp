@@ -4941,10 +4941,10 @@ class Window : public GlassWindow {
         // fixed limits, so growing for a long text does not switch the size back.
         const auto area = edgeToEdge() ? translated->viewport()->size() : QSize();
         const int room = int(qint64(area.width()) * area.height() / (11.5 * 30));
-        const int lineRoom = std::max(3, area.height() / 30 / 2);
+        const int lineRoom = std::max(4, area.height() / 30 / 2);
         const bool isLong = wasLong
-                                ? text.size() > std::max(110, room * 3 / 4) || lines > lineRoom - 1
-                                : text.size() > std::max(160, room) || lines > lineRoom;
+                                ? text.size() > std::max(220, room * 3 / 4) || lines > lineRoom - 1
+                                : text.size() > std::max(280, room) || lines > lineRoom;
         if (isLong == wasLong)
             return;
         translated->setProperty("long", isLong);
