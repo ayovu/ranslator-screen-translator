@@ -206,7 +206,7 @@ To check per-monitor snapshot windows and live material on an isolated KDE compo
 
 ## Configuration and maintenance
 
-Settings live in `$XDG_CONFIG_HOME/ranslator/config.json` (normally `~/.config/ranslator/config.json`), or Flatpak's private config directory. `RANSLATOR_CONFIG` overrides the path. Settings are atomically replaced with mode 0600. `RANSLATOR_API_KEY` overrides the saved key by default; the variable name is configurable. No selection history or translation cache is written to disk. Screenshots use a private temporary directory and are removed after loading the selection view or on normal exit.
+Settings live in `$XDG_CONFIG_HOME/ranslator/config.json` (normally `~/.config/ranslator/config.json`), or Flatpak's private config directory. `RANSLATOR_CONFIG` overrides the path. Settings are atomically replaced with mode 0600. `RANSLATOR_API_KEY` overrides the saved key by default; the variable name is configurable. No selection history or translation cache is written to disk. Screenshots use a private temporary directory and are removed after loading the selection view or on normal exit. An area chosen in **Search screen area** is saved there only until it has been uploaded or its text read, and dictation recordings only until they are transcribed.
 
 `provider_profiles` stores saved engine drafts under provider IDs (`ollama`, `compatible`, etc.) or `cli/<runtime>`. The top-level fields remain authoritative for translation and preserve compatibility with existing configurations. Old settings acquire profiles on their next save. Remembered credentials remain in the same private configuration file; use environment variables if you prefer not to save them.
 

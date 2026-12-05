@@ -66,8 +66,10 @@ search. The one exception is the opt-in setting "After selecting → Search the
 image". With it, the first selection is searched immediately.
 
 The selection is scaled down to at most 2048 px on its longer side and written
-as a PNG to Ranslator's temporary directory. That directory is removed on quit.
-Only that PNG goes to the chosen engine. Settings → Modes names the engine that
+as a PNG to Ranslator's temporary directory. The Rust worker deletes it as
+soon as it has read it for the upload or for text recognition, also after an
+error or a cancel, and the directory itself is removed on quit. Only that PNG
+goes to the chosen engine. Settings → Modes names the engine that
 receives the image, and the tooltip on Search image names it too. Search text
 sends only the recognized text to the chosen text search engine.
 
