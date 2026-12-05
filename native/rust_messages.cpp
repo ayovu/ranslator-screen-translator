@@ -224,8 +224,6 @@ const char *const BackendMessages::sources[] = {
     //: src/provider.rs
     QT_TRANSLATE_NOOP("Messages", "This provider does not expose a model list."),
     //: src/provider.rs
-    QT_TRANSLATE_NOOP("Messages", "Translation service returned no text"),
-    //: src/provider.rs
     QT_TRANSLATE_NOOP("Messages", "Unsupported provider"),
     //: src/provider.rs
     QT_TRANSLATE_NOOP("Messages", "Use HTTPS for remote APIs, or HTTP for localhost runtimes."),
@@ -245,8 +243,20 @@ const char *const BackendMessages::sources[] = {
     QT_TRANSLATE_NOOP("Messages", "Google Translate returned no translation. Retry, or choose another provider in Settings → Translation."),
     //: src/provider/http.rs
     QT_TRANSLATE_NOOP("Messages", "%1 returned an unexpected or oversized response. The service may be down or blocking automated requests. %2"),
+    //: src/provider/libretranslate.rs
+    QT_TRANSLATE_NOOP("Messages", "LibreTranslate refused the request: %1. Check the server URL and languages in Settings → Translation, or choose another provider."),
+    //: src/provider/libretranslate.rs
+    QT_TRANSLATE_NOOP("Messages", "This LibreTranslate server rejected the API key (%1). Check the key in Settings → Translation, or choose another provider."),
+    //: src/provider/libretranslate.rs
+    QT_TRANSLATE_NOOP("Messages", "This LibreTranslate server requires an API key (%1). Enter the key in Settings → Translation, or choose Google Translate or another provider."),
+    //: src/provider/libretranslate.rs
+    QT_TRANSLATE_NOOP("Messages", "Translation service returned no text"),
     //: src/provider/lingva.rs
     QT_TRANSLATE_NOOP("Messages", "The Lingva instance returned no translation. It may be overloaded; try another instance URL. %1"),
+    //: src/provider/lingva.rs
+    QT_TRANSLATE_NOOP("Messages", "The Lingva server %1 is not responding. Choose another Lingva server in Settings → Translation, or use Google Translate, which Lingva uses behind the scenes."),
+    //: src/provider/lingva.rs
+    QT_TRANSLATE_NOOP("Messages", "The Lingva server %1 refused the request, possibly with a bot check. Choose another Lingva server in Settings → Translation, or use Google Translate, which Lingva uses behind the scenes."),
     //: src/provider/mymemory.rs
     QT_TRANSLATE_NOOP("Messages", "MyMemory could not translate this text%1. Retry later, or choose Google Translate or another provider in Settings → Translation."),
     //: src/provider/mymemory.rs
@@ -258,9 +268,13 @@ const char *const BackendMessages::sources[] = {
     //: src/provider/mymemory.rs
     QT_TRANSLATE_NOOP("Messages", "MyMemory returned no translation. %1"),
     //: src/provider/mymemory.rs
-    QT_TRANSLATE_NOOP("Messages", "MyMemory's free daily quota is used up for this network.%1 Add an email address in Settings → Translation to raise it, or choose Google Translate or another provider."),
+    QT_TRANSLATE_NOOP("Messages", "MyMemory translates at most 50000 characters per day. Select less text, or choose Google Translate or another provider in Settings → Translation."),
     //: src/provider/mymemory.rs
-    QT_TRANSLATE_NOOP("Messages", "MyMemory's free service allows only a few thousand characters per day. Select less text, or choose Google Translate or another provider in Settings → Translation."),
+    QT_TRANSLATE_NOOP("Messages", "MyMemory translates only 5000 characters per day without an email address. Select less text, add an email address in Settings → Translation, or choose Google Translate."),
+    //: src/provider/mymemory.rs
+    QT_TRANSLATE_NOOP("Messages", "MyMemory's free daily quota is used up for this network. Add an email address in Settings → Translation to raise it, or choose Google Translate or another provider."),
+    //: src/provider/mymemory.rs
+    QT_TRANSLATE_NOOP("Messages", "MyMemory's free daily quota is used up for this network. It resets in %1 h %2 min. Add an email address in Settings → Translation to raise it, or choose Google Translate or another provider."),
     //: src/provider/mymemory.rs
     QT_TRANSLATE_NOOP("Messages", "The source and target languages are the same. Choose another target language, or the correct source language on the translation card."),
     //: src/runtimes.rs

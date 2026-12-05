@@ -1275,12 +1275,36 @@
         <translation>Выделенная область слишком велика для загрузки. Выделите область поменьше.</translation>
     </message>
     <message>
+        <location line="+108"/>
+        <source>MyMemory translates at most 50000 characters per day. Select less text, or choose Google Translate or another provider in Settings → Translation.</source>
+        <extracomment>src/provider/mymemory.rs</extracomment>
+        <translation>MyMemory переводит не более 50000 символов в день. Выделите меньше текста или выберите Google Translate либо другой сервис в разделе «Настройки → Перевод».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>MyMemory translates only 5000 characters per day without an email address. Select less text, add an email address in Settings → Translation, or choose Google Translate.</source>
+        <extracomment>src/provider/mymemory.rs</extracomment>
+        <translation>Без адреса эл. почты MyMemory переводит только 5000 символов в день. Выделите меньше текста, добавьте адрес эл. почты в разделе «Настройки → Перевод» или выберите Google Translate.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>MyMemory&apos;s free daily quota is used up for this network. Add an email address in Settings → Translation to raise it, or choose Google Translate or another provider.</source>
+        <extracomment>src/provider/mymemory.rs</extracomment>
+        <translation>Бесплатная дневная квота MyMemory для этой сети исчерпана. Добавьте адрес эл. почты в разделе «Настройки → Перевод», чтобы её увеличить, или выберите Google Translate либо другой сервис.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>MyMemory&apos;s free daily quota is used up for this network. It resets in %1 h %2 min. Add an email address in Settings → Translation to raise it, or choose Google Translate or another provider.</source>
+        <extracomment>src/provider/mymemory.rs</extracomment>
+        <translation>Бесплатная дневная квота MyMemory для этой сети исчерпана. Она обновится через %1 ч %2 мин. Добавьте адрес эл. почты в разделе «Настройки → Перевод», чтобы её увеличить, или выберите Google Translate либо другой сервис.</translation>
+    </message>
+    <message>
         <source>TinEye does not accept uploads from apps; paste the image on its page.</source>
         <extracomment>src/modes/visual_search.rs</extracomment>
         <translation type="vanished">TinEye не принимает загрузки из приложений; вставьте изображение на его странице.</translation>
     </message>
     <message>
-        <location line="+2"/>
+        <location line="-112"/>
         <source>Apple Vision could not read this image. To use the bundled engine instead, choose Tesseract in Settings → Text recognition.</source>
         <extracomment>src/ocr.rs</extracomment>
         <translation>Apple Vision не смог прочитать это изображение. Чтобы использовать встроенный движок, выберите Tesseract в разделе «Настройки → Распознавание текста».</translation>
@@ -1466,13 +1490,31 @@
         <translation>Этот сервис не предоставляет список моделей.</translation>
     </message>
     <message>
-        <location line="+2"/>
-        <source>Translation service returned no text</source>
-        <extracomment>src/provider.rs</extracomment>
-        <translation>Сервис перевода не вернул текст</translation>
+        <location line="+22"/>
+        <source>LibreTranslate refused the request: %1. Check the server URL and languages in Settings → Translation, or choose another provider.</source>
+        <extracomment>src/provider/libretranslate.rs</extracomment>
+        <translation>LibreTranslate отклонил запрос: %1. Проверьте адрес сервера и языки в разделе «Настройки → Перевод» или выберите другой сервис.</translation>
     </message>
     <message>
         <location line="+2"/>
+        <source>This LibreTranslate server rejected the API key (%1). Check the key in Settings → Translation, or choose another provider.</source>
+        <extracomment>src/provider/libretranslate.rs</extracomment>
+        <translation>Этот сервер LibreTranslate отклонил ключ API (%1). Проверьте ключ в разделе «Настройки → Перевод» или выберите другой сервис.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>This LibreTranslate server requires an API key (%1). Enter the key in Settings → Translation, or choose Google Translate or another provider.</source>
+        <extracomment>src/provider/libretranslate.rs</extracomment>
+        <translation>Этому серверу LibreTranslate нужен ключ API (%1). Введите ключ в разделе «Настройки → Перевод» или выберите Google Translate либо другой сервис.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Translation service returned no text</source>
+        <extracomment>src/provider/libretranslate.rs</extracomment>
+        <translation>Сервис перевода не вернул текст</translation>
+    </message>
+    <message>
+        <location line="-26"/>
         <source>Unsupported provider</source>
         <extracomment>src/provider.rs</extracomment>
         <translation>Неподдерживаемый сервис</translation>
@@ -1532,10 +1574,22 @@
         <translation>%1 вернул неожиданный или слишком большой ответ. Возможно, сервис недоступен или блокирует автоматические запросы. %2</translation>
     </message>
     <message>
-        <location line="+2"/>
+        <location line="+10"/>
         <source>The Lingva instance returned no translation. It may be overloaded; try another instance URL. %1</source>
         <extracomment>src/provider/lingva.rs</extracomment>
         <translation>Сервер Lingva не вернул перевод. Возможно, он перегружен; попробуйте другой адрес сервера. %1</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The Lingva server %1 is not responding. Choose another Lingva server in Settings → Translation, or use Google Translate, which Lingva uses behind the scenes.</source>
+        <extracomment>src/provider/lingva.rs</extracomment>
+        <translation>Сервер Lingva %1 не отвечает. Выберите другой сервер Lingva в разделе «Настройки → Перевод» или используйте Google Translate: Lingva всё равно переводит через него.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The Lingva server %1 refused the request, possibly with a bot check. Choose another Lingva server in Settings → Translation, or use Google Translate, which Lingva uses behind the scenes.</source>
+        <extracomment>src/provider/lingva.rs</extracomment>
+        <translation>Сервер Lingva %1 отклонил запрос, возможно из-за проверки на бота. Выберите другой сервер Lingva в разделе «Настройки → Перевод» или используйте Google Translate: Lingva всё равно переводит через него.</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -1568,19 +1622,17 @@
         <translation>MyMemory не вернул перевод. %1</translation>
     </message>
     <message>
-        <location line="+2"/>
         <source>MyMemory&apos;s free daily quota is used up for this network.%1 Add an email address in Settings → Translation to raise it, or choose Google Translate or another provider.</source>
         <extracomment>src/provider/mymemory.rs</extracomment>
-        <translation>Бесплатная дневная квота MyMemory для этой сети исчерпана.%1 Добавьте адрес эл. почты в разделе «Настройки → Перевод», чтобы её увеличить, или выберите Google Translate либо другой сервис.</translation>
+        <translation type="vanished">Бесплатная дневная квота MyMemory для этой сети исчерпана.%1 Добавьте адрес эл. почты в разделе «Настройки → Перевод», чтобы её увеличить, или выберите Google Translate либо другой сервис.</translation>
     </message>
     <message>
-        <location line="+2"/>
         <source>MyMemory&apos;s free service allows only a few thousand characters per day. Select less text, or choose Google Translate or another provider in Settings → Translation.</source>
         <extracomment>src/provider/mymemory.rs</extracomment>
-        <translation>Бесплатный MyMemory позволяет переводить лишь несколько тысяч символов в день. Выделите меньше текста или выберите Google Translate либо другой сервис в разделе «Настройки → Перевод».</translation>
+        <translation type="vanished">Бесплатный MyMemory позволяет переводить лишь несколько тысяч символов в день. Выделите меньше текста или выберите Google Translate либо другой сервис в разделе «Настройки → Перевод».</translation>
     </message>
     <message>
-        <location line="+2"/>
+        <location line="+10"/>
         <source>The source and target languages are the same. Choose another target language, or the correct source language on the translation card.</source>
         <extracomment>src/provider/mymemory.rs</extracomment>
         <translation>Исходный язык и язык перевода совпадают. Выберите другой язык перевода или правильный исходный язык на карточке перевода.</translation>

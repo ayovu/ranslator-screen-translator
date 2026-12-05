@@ -1461,13 +1461,55 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+2"/>
-        <source>Translation service returned no text</source>
-        <extracomment>src/provider.rs</extracomment>
+        <location line="+22"/>
+        <source>LibreTranslate refused the request: %1. Check the server URL and languages in Settings → Translation, or choose another provider.</source>
+        <extracomment>src/provider/libretranslate.rs</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+2"/>
+        <source>This LibreTranslate server rejected the API key (%1). Check the key in Settings → Translation, or choose another provider.</source>
+        <extracomment>src/provider/libretranslate.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>This LibreTranslate server requires an API key (%1). Enter the key in Settings → Translation, or choose Google Translate or another provider.</source>
+        <extracomment>src/provider/libretranslate.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Translation service returned no text</source>
+        <extracomment>src/provider/libretranslate.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+18"/>
+        <source>MyMemory translates at most 50000 characters per day. Select less text, or choose Google Translate or another provider in Settings → Translation.</source>
+        <extracomment>src/provider/mymemory.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>MyMemory translates only 5000 characters per day without an email address. Select less text, add an email address in Settings → Translation, or choose Google Translate.</source>
+        <extracomment>src/provider/mymemory.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>MyMemory&apos;s free daily quota is used up for this network. Add an email address in Settings → Translation to raise it, or choose Google Translate or another provider.</source>
+        <extracomment>src/provider/mymemory.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>MyMemory&apos;s free daily quota is used up for this network. It resets in %1 h %2 min. Add an email address in Settings → Translation to raise it, or choose Google Translate or another provider.</source>
+        <extracomment>src/provider/mymemory.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="-50"/>
         <source>Unsupported provider</source>
         <extracomment>src/provider.rs</extracomment>
         <translation type="unfinished"></translation>
@@ -1527,8 +1569,20 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+2"/>
+        <location line="+10"/>
         <source>The Lingva instance returned no translation. It may be overloaded; try another instance URL. %1</source>
+        <extracomment>src/provider/lingva.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The Lingva server %1 is not responding. Choose another Lingva server in Settings → Translation, or use Google Translate, which Lingva uses behind the scenes.</source>
+        <extracomment>src/provider/lingva.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The Lingva server %1 refused the request, possibly with a bot check. Choose another Lingva server in Settings → Translation, or use Google Translate, which Lingva uses behind the scenes.</source>
         <extracomment>src/provider/lingva.rs</extracomment>
         <translation type="unfinished"></translation>
     </message>
@@ -1563,19 +1617,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+2"/>
-        <source>MyMemory&apos;s free daily quota is used up for this network.%1 Add an email address in Settings → Translation to raise it, or choose Google Translate or another provider.</source>
-        <extracomment>src/provider/mymemory.rs</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+2"/>
-        <source>MyMemory&apos;s free service allows only a few thousand characters per day. Select less text, or choose Google Translate or another provider in Settings → Translation.</source>
-        <extracomment>src/provider/mymemory.rs</extracomment>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+2"/>
+        <location line="+10"/>
         <source>The source and target languages are the same. Choose another target language, or the correct source language on the translation card.</source>
         <extracomment>src/provider/mymemory.rs</extracomment>
         <translation type="unfinished"></translation>

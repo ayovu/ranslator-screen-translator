@@ -59,6 +59,21 @@ pub(crate) fn send_with(
     }
 }
 
+/// Turns an error status into [`ureq::Error::StatusCode`] unless `keep` accepts it, so the
+/// caller can read the service's own explanation (quota, missing key) from that response's
+/// body. Requests must disable `http_status_as_error` for this to see error statuses.
+pub(crate) fn keep_status(
+    result: Result<Response, ureq::Error>,
+    keep: impl Fn(u16) -> bool,
+) -> Result<Response, ureq::Error> {
+    let response = result?;
+    let status = response.status().as_u16();
+    if status >= 400 && !keep(status) {
+        return Err(ureq::Error::StatusCode(status));
+    }
+    Ok(response)
+}
+
 pub(crate) fn send(
     name: &str,
     cancel: &Cancellation,

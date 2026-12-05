@@ -1,45 +1,80 @@
 //! MyMemory (Translated). Limits: 500 bytes of `q` per request, a concrete source language
-//! (`auto` is rejected; `autodetect` is accepted), and a small anonymous daily quota that an
-//! optional contact address (`de=`) raises. Failures are often reported in the body of an
+//! (`auto` is rejected; `autodetect` is accepted), and a daily quota of 5000 characters
+//! (50000 with a contact address in `de=`). Failures are often reported in the body of an
 //! HTTP 200 response, sometimes in place of the translated text, with `responseStatus` given
-//! as a number or a string.
+//! as a number or a string; an exhausted quota comes as HTTP 429 with the same JSON body.
 use super::{Fetched, chunk, http};
 use crate::{config::Config, language, process::Cancellation};
 use anyhow::{Result, bail};
 use serde_json::Value;
 
 pub const DEFAULT_ENDPOINT: &str = "https://api.mymemory.translated.net/get";
+/// MyMemory's per-request limit on `q`.
 pub const CHUNK_BYTES: usize = 500;
-/// Roughly the anonymous daily quota; longer passages would fail part-way.
-pub const MAX_BYTES: usize = 6000;
+/// The anonymous daily quota in characters; a longer passage would fail part-way.
+pub const MAX_CHARS: usize = 5000;
+/// The daily quota with a contact address.
+pub const MAX_CHARS_WITH_EMAIL: usize = 50_000;
 /// Each 500-byte request is small; a stuck one should not look like a hang.
 pub const TIMEOUT_SECONDS: u64 = 20;
 const NAME: &str = "MyMemory";
 
-/// `wait` is MyMemory's own "NEXT AVAILABLE IN …" interval, when it reported one.
-fn quota(wait: Option<String>) -> anyhow::Error {
-    let wait = wait
-        .map(|wait| format!(" It resets in {wait}."))
-        .unwrap_or_default();
-    anyhow::anyhow!(
-        "MyMemory's free daily quota is used up for this network.{wait} Add an email address in Settings → Translation to raise it, or choose Google Translate or another provider."
-    )
+/// `wait` is MyMemory's own "NEXT AVAILABLE IN …" interval as hours and minutes, when it
+/// reported one.
+fn quota(wait: Option<(u64, u64)>) -> anyhow::Error {
+    match wait {
+        Some((hours, minutes)) => anyhow::anyhow!(
+            "MyMemory's free daily quota is used up for this network. It resets in {hours} h {minutes} min. Add an email address in Settings → Translation to raise it, or choose Google Translate or another provider."
+        ),
+        None => anyhow::anyhow!(
+            "MyMemory's free daily quota is used up for this network. Add an email address in Settings → Translation to raise it, or choose Google Translate or another provider."
+        ),
+    }
 }
 
-/// Extracts e.g. "10 hours 05 minutes 07 seconds" from MyMemory's quota warning.
-fn reset_interval(message: &str) -> Option<String> {
+/// Reads e.g. "NEXT AVAILABLE IN  10 HOURS 05 MINUTES 07 SECONDS" from an upper-cased quota
+/// warning as (10, 5); seconds are dropped.
+fn reset_interval(message: &str) -> Option<(u64, u64)> {
     let rest = message.split("NEXT AVAILABLE IN").nth(1)?;
-    let words: Vec<&str> = rest
-        .split_whitespace()
-        .take_while(|word| {
-            word.chars().all(|c| c.is_ascii_digit())
-                || matches!(
-                    word.trim_end_matches(['.', ',']),
-                    "HOUR" | "HOURS" | "MINUTE" | "MINUTES" | "SECOND" | "SECONDS"
-                )
-        })
-        .collect();
-    (!words.is_empty()).then(|| words.join(" ").trim_end_matches(['.', ',']).to_lowercase())
+    let words: Vec<&str> = rest.split_whitespace().collect();
+    let (mut hours, mut minutes, mut found) = (0, 0, false);
+    for pair in words.chunks(2) {
+        let [number, unit] = pair else { break };
+        let Ok(number) = number.parse::<u64>() else {
+            break;
+        };
+        match unit.trim_end_matches(['.', ',']) {
+            "HOUR" | "HOURS" => hours = number,
+            "MINUTE" | "MINUTES" => minutes = number,
+            "SECOND" | "SECONDS" => {}
+            _ => break,
+        }
+        found = true;
+    }
+    found.then_some((hours, minutes))
+}
+
+/// Upper-cased failure text MyMemory reports in the details and in place of the translation.
+fn failure_text(value: &Value) -> String {
+    let translated = value["responseData"]["translatedText"]
+        .as_str()
+        .unwrap_or_default();
+    let details = value["responseDetails"].as_str().unwrap_or_default();
+    format!("{details} {translated}").to_uppercase()
+}
+
+/// The error for an HTTP 429 response, with the reset time from its body when readable.
+pub fn quota_error(body: Option<&Value>) -> anyhow::Error {
+    quota(body.and_then(|value| reset_interval(&failure_text(value))))
+}
+
+/// Characters MyMemory translates per day, which depends on whether an email address is set.
+pub fn daily_limit(email: &str) -> usize {
+    if email.trim().is_empty() {
+        MAX_CHARS
+    } else {
+        MAX_CHARS_WITH_EMAIL
+    }
 }
 
 /// Returns the translated text, or an actionable error for MyMemory's in-body failures.
@@ -55,8 +90,7 @@ pub fn parse_with_language(value: &Value) -> Result<(String, Option<String>)> {
     let translated = value["responseData"]["translatedText"]
         .as_str()
         .unwrap_or_default();
-    let details = value["responseDetails"].as_str().unwrap_or_default();
-    let message = format!("{details} {translated}").to_uppercase();
+    let message = failure_text(value);
     if value["quotaFinished"].as_bool() == Some(true)
         || message.contains("MYMEMORY WARNING")
         || message.contains("USED ALL AVAILABLE FREE TRANSLATIONS")
@@ -117,9 +151,15 @@ pub(crate) fn translate(
             "The source and target languages are the same. Choose another target language, or the correct source language on the translation card."
         );
     }
-    if text.len() > MAX_BYTES {
+    let email = config.email.trim();
+    if text.chars().count() > daily_limit(email) {
+        if email.is_empty() {
+            bail!(
+                "MyMemory translates only 5000 characters per day without an email address. Select less text, add an email address in Settings → Translation, or choose Google Translate."
+            );
+        }
         bail!(
-            "MyMemory's free service allows only a few thousand characters per day. Select less text, or choose Google Translate or another provider in Settings → Translation."
+            "MyMemory translates at most 50000 characters per day. Select less text, or choose Google Translate or another provider in Settings → Translation."
         );
     }
     let endpoint = config
@@ -129,7 +169,6 @@ pub(crate) fn translate(
     super::validate_endpoint(endpoint)?;
     // `auto` is rejected; `autodetect` lets the service detect text we could not.
     let pair = format!("{}|{target}", source.unwrap_or("autodetect"));
-    let email = config.email.trim();
     let mut detected = None;
     let translated = chunk::translate(text, CHUNK_BYTES, chunk::Measure::Bytes, cancel, |piece| {
         let response = http::send_with(
@@ -137,18 +176,25 @@ pub(crate) fn translate(
             || {
                 let mut request = agent
                     .get(endpoint)
+                    .config()
+                    .http_status_as_error(false)
+                    .build()
                     .query("q", piece)
                     .query("langpair", &pair);
                 if !email.is_empty() {
                     request = request.query("de", email);
                 }
-                request.call()
+                // The 429 body says when the quota resets.
+                http::keep_status(request.call(), |status| status == 429)
             },
             |error| match error {
                 ureq::Error::StatusCode(429) => quota(None),
                 other => http::service_error(NAME, other),
             },
         )?;
+        if response.status() == 429 {
+            return Err(quota_error(http::read_json(NAME, response).ok().as_ref()));
+        }
         let (text, language) = parse_with_language(&http::read_json(NAME, response)?)?;
         detected = detected.take().or(language);
         Ok(text)

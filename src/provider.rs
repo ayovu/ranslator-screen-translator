@@ -15,6 +15,7 @@ pub mod chunk;
 pub mod deepl;
 pub mod google;
 pub(crate) mod http;
+pub mod libretranslate;
 pub mod lingva;
 pub mod mymemory;
 
@@ -655,27 +656,7 @@ fn fetch(
         "deepl" => deepl::translate(config, &agent, text, explicit_source, target, cancel)?,
         "lingva" => lingva::translate(config, &agent, text, explicit_source, target, cancel)?,
         "libretranslate" => {
-            let mut body = json!({"q":text, "source":explicit_source.unwrap_or("auto"), "target":target, "format":"text"});
-            let key = config.key();
-            if !key.is_empty() {
-                body["api_key"] = json!(key);
-            }
-            let value = post(
-                &agent,
-                &format!("{}/translate", config.endpoint.trim_end_matches('/')),
-                "",
-                &body,
-                cancel,
-            )?;
-            Fetched {
-                text: value["translatedText"]
-                    .as_str()
-                    .context("Translation service returned no text")?
-                    .to_owned(),
-                detected: value["detectedLanguage"]["language"]
-                    .as_str()
-                    .map(language::normalize),
-            }
+            libretranslate::translate(config, &agent, text, explicit_source, target, cancel)?
         }
         // MyMemory rejects `auto`; it receives the explicit or locally detected source.
         "mymemory" => mymemory::translate(config, &agent, text, source, target, cancel)?,

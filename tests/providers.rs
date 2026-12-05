@@ -3,7 +3,7 @@
 use ranslator::{
     config::Config,
     language,
-    provider::{self, chunk, deepl, google, lingva, mymemory},
+    provider::{self, chunk, deepl, google, libretranslate, lingva, mymemory},
 };
 use serde_json::{Value, json};
 use std::{
@@ -213,7 +213,7 @@ fn mymemory_in_body_errors_are_actionable() {
     let quota = mymemory::parse(&json!({"responseStatus":200,"responseData":{"translatedText":"MYMEMORY WARNING: YOU USED ALL AVAILABLE FREE TRANSLATIONS FOR TODAY. NEXT AVAILABLE IN  10 HOURS 05 MINUTES 07 SECONDS VISIT X"}}))
         .unwrap_err()
         .to_string();
-    assert!(quota.contains("10 hours 05 minutes 07 seconds"), "{quota}");
+    assert!(quota.contains("It resets in 10 h 5 min."), "{quota}");
     let (text, detected) = mymemory::parse_with_language(
         &json!({"responseStatus":200,"responseData":{"translatedText":"Привет","detectedLanguage":"en"}}),
     )
@@ -823,4 +823,131 @@ fn old_settings_load_with_new_provider_fields_defaulted() {
     invalid = config.clone();
     invalid.email = "not an email".into();
     assert!(invalid.validate().is_err());
+}
+
+// ---------- service failures seen in a live audit ----------
+
+#[test]
+fn unresponsive_lingva_server_is_named_with_alternatives() {
+    for status in [503, 429] {
+        let (base, _) = serve(vec![(status, "{}".into()), (status, "{}".into())]);
+        let config = Config {
+            provider: "lingva".into(),
+            endpoint: base,
+            ..Config::default()
+        };
+        let error = provider::translate(&config, "Good morning", None, Some("de"), &never())
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("The Lingva server 127.0.0.1 is not responding."),
+            "{status}: {error}"
+        );
+        assert!(error.contains("Google Translate"), "{error}");
+    }
+    let refused = lingva::failure("https://lingva.example", ureq::Error::ConnectionFailed);
+    assert!(
+        refused
+            .to_string()
+            .starts_with("The Lingva server lingva.example is not responding."),
+        "{refused}"
+    );
+    let blocked = lingva::failure("https://lingva.example", ureq::Error::StatusCode(403));
+    assert!(blocked.to_string().contains("bot check"), "{blocked}");
+}
+
+fn libretranslate_config(base: &str, key: &str) -> Config {
+    Config {
+        provider: "libretranslate".into(),
+        endpoint: base.into(),
+        api_key: key.into(),
+        api_key_env: String::new(),
+        ..Config::default()
+    }
+}
+
+#[test]
+fn libretranslate_shows_the_server_explanation_for_a_missing_key() {
+    // Body as libretranslate.com sent it with HTTP 400 during the audit.
+    let (base, log) = serve(vec![(
+        400,
+        json!({"error":"Visit https://portal.libretranslate.com to get an API key"}).to_string(),
+    )]);
+    let config = libretranslate_config(&base, "");
+    let error = provider::translate(&config, "Good morning", None, Some("de"), &never())
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("requires an API key"), "{error}");
+    assert!(error.contains("portal.libretranslate.com"), "{error}");
+    assert!(!error.contains("model"), "{error}");
+    assert!(log.lock().unwrap()[0].line.starts_with("POST /translate "));
+}
+
+#[test]
+fn libretranslate_refusals_are_specific_and_never_echo_the_key() {
+    let wrong = libretranslate::refusal(
+        403,
+        Some(&json!({"error":"Invalid API key: secret-key-123"})),
+        "secret-key-123",
+    )
+    .to_string();
+    assert!(wrong.contains("rejected the API key"), "{wrong}");
+    assert!(!wrong.contains("secret-key-123"), "{wrong}");
+    let language =
+        libretranslate::refusal(400, Some(&json!({"error":"zz is not supported"})), "").to_string();
+    assert!(
+        language.contains("LibreTranslate refused the request: zz is not supported."),
+        "{language}"
+    );
+    let long = libretranslate::refusal(400, Some(&json!({"error":"x".repeat(1000)})), "");
+    assert!(long.to_string().len() < 500, "{long}");
+    let plain = libretranslate::refusal(429, None, "").to_string();
+    assert!(plain.contains("rate limit"), "{plain}");
+
+    let (base, _) = serve(vec![(500, "{}".into()), (500, "{}".into())]);
+    let config = libretranslate_config(&base, "");
+    let unavailable = provider::translate(&config, "Good morning", None, Some("de"), &never())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        unavailable.contains("temporarily unavailable"),
+        "{unavailable}"
+    );
+}
+
+#[test]
+fn mymemory_http_429_reports_when_the_quota_resets() {
+    // Body as MyMemory sent it with HTTP 429 during the audit.
+    let body = r#"{"responseData":{"translatedText":"MYMEMORY WARNING: YOU USED ALL AVAILABLE FREE TRANSLATIONS FOR TODAY. NEXT AVAILABLE IN  24 HOURS 00 MINUTES 00 SECONDS VISIT HTTPS:\/\/MYMEMORY.TRANSLATED.NET\/DOC\/USAGELIMITS.PHP TO TRANSLATE MORE"},"quotaFinished":null,"mtLangSupported":null,"responseDetails":"MYMEMORY WARNING: YOU USED ALL AVAILABLE FREE TRANSLATIONS FOR TODAY. NEXT AVAILABLE IN  24 HOURS 00 MINUTES 00 SECONDS VISIT HTTPS:\/\/MYMEMORY.TRANSLATED.NET\/DOC\/USAGELIMITS.PHP TO TRANSLATE MORE","responseStatus":429,"responderId":null,"exception_code":null,"matches":""}"#;
+    let (base, _) = serve(vec![(429, body.into()), (429, "not json".into())]);
+    let config = with_services(&[("mymemory", &base)], "mymemory");
+    let error = provider::translate(&config, "Good morning", Some("en"), None, &never())
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("It resets in 24 h 0 min."), "{error}");
+    assert!(!error.to_uppercase().contains("MYMEMORY.TRANSLATED.NET"));
+    let unreadable = provider::translate(&config, "Good evening", Some("en"), None, &never())
+        .unwrap_err()
+        .to_string();
+    assert!(unreadable.contains("quota"), "{unreadable}");
+    assert!(!unreadable.contains("resets"), "{unreadable}");
+}
+
+#[test]
+fn mymemory_rejects_more_than_the_daily_quota_without_a_request() {
+    assert_eq!(mymemory::daily_limit(""), mymemory::MAX_CHARS);
+    assert_eq!(
+        mymemory::daily_limit("me@example.com"),
+        mymemory::MAX_CHARS_WITH_EMAIL
+    );
+    assert_eq!((mymemory::MAX_CHARS, mymemory::CHUNK_BYTES), (5000, 500));
+    let (base, log) = serve(vec![(200, "{}".into())]);
+    let config = with_services(&[("mymemory", &base)], "mymemory");
+    let text = "Good morning. ".repeat(400);
+    let error = provider::translate(&config, &text, Some("en"), None, &never())
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("5000 characters"), "{error}");
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(log.lock().unwrap().is_empty());
 }
