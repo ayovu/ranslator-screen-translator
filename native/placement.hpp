@@ -23,6 +23,11 @@ namespace Placement {
 QPoint popupPosition(const QRect &area, const QSize &size, const QPoint &pointer);
 // Where a popup goes when the pointer is unknown: centred, in the upper third of `area`.
 QPoint fallbackPosition(const QRect &area, const QSize &size);
+// Top-left corner for a popup that was at `placed` and now has `size`: the edge nearest
+// `pointer` stays put (a popup above the pointer grows upward), and it stays inside `area`. A
+// popup below the pointer that no longer fits there moves above it, as popupPosition() would.
+QPoint grownPosition(const QRect &area, const QRect &placed, const QSize &size,
+                     const QPoint &pointer, bool pointerKnown);
 
 // True in a KDE Plasma Wayland session, where KWin can report the pointer position.
 bool pointerQueryAvailable();
@@ -35,7 +40,8 @@ QString pointerScript(const QString &service, int id);
 
 // Turns `widget` (a top-level that has not been shown yet) into a layer-shell overlay surface
 // when LayerShellQt is available and the session is KDE Plasma Wayland. Set
-// RANSLATOR_LAYER_SHELL=0 to keep an ordinary window. Returns whether it did.
+// RANSLATOR_LAYER_SHELL=0 to keep an ordinary window. Child widgets are refused: making one
+// native would turn it into a subsurface. Returns whether it did.
 bool useLayerShell(QWidget *widget);
 bool isLayerShell(const QWidget *widget);
 // Shows `widget` with its top-left corner at `topLeft` (global logical coordinates).

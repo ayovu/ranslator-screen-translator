@@ -289,15 +289,9 @@ class Card : public QWidget {
     void growWindow(int delta) {
         if (!delta || !grow)
             return;
+        // The popup re-places itself beside the pointer and on its screen as it grows.
         grow(delta);
         grown += delta;
-        // Keep a grown popup on its screen.
-        auto *window = this->window();
-        if (auto *screen = window->screen(); screen && window->isVisible()) {
-            const auto area = screen->availableGeometry();
-            if (window->frameGeometry().bottom() > area.bottom())
-                window->move(window->x(), qMax(area.top(), area.bottom() - window->height()));
-        }
     }
 
   public:
