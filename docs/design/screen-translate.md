@@ -49,13 +49,71 @@ Done well within one sitting:
 Out of scope now (documented as limitations): real inpainting of photos/gradients, rotated or
 vertical text, word-level hand-over to Snapshot selection, per-block retry, text-to-speech.
 
+## Iteration 2
+
+1. **Light text on dark backgrounds.** Tesseract thresholds the whole screen at once, so white
+   text on a blue header, a red button or a dark footer becomes part of a solid blob. The
+   overlay now writes a second image (`dark_path`): dark regions (grey < 170, ≥ 1200 px, ≥ 30 %
+   solid) are found as connected components, and they and the light text they enclose are
+   inverted and stretched to dark text on white; everything else is blank. Rust reads both
+   images in parallel (`ocr::recognize_passes`) and merges them with cross-pass non-maximum
+   suppression: words overlapping by IoU ≥ 0.3 or 60 % containment keep the reading with the
+   higher confidence plus 2 points per letter (fragments such as "Im" lose to "Impressum").
+   No dark region means no second image and no extra cost. Apple Vision reads only the first
+   image.
+2. **Background patch.** The flat median fill is replaced by a Coons patch between the four
+   sides, each sampled in a 3 px band just outside the block (median across the band, running
+   median and box filter along it). It reproduces flat fills and linear gradients exactly; a
+   side that runs through neighbouring glyphs falls back to the line between the top and
+   bottom bands' ends; the band's own grain (median absolute deviation, ≤ 14) is added back
+   so patches on photos do not look like plastic.
+3. **Interaction.** Hover washes the block; double-click (or Enter on a focused block) hands
+   its original to the translator and closes the overlay; right-click on a block opens Copy
+   translation / Copy original / Open in translator (right-click elsewhere still closes);
+   Tab / Shift+Tab walk the blocks in reading order and show each original; Ctrl+C copies the
+   focused block or, with none, everything; Esc first leaves the block, then the overlay.
+4. **Toolbar.** The snapshot toolbar's style: translucent at rest, solid under the pointer,
+   while dragged or holding focus; a ⋮⋮ grip (double-click resets); the position is kept for
+   the session as fractions of the free space. Until moved, it sits at whichever of bottom
+   centre, top centre or a corner covers the least text. A progress line runs along its
+   bottom edge and the status reads "Translating 7/20…".
+5. **Fixes from end-to-end QA.** Blocks without a reliably detected language are sent one per
+   request (a batch makes the provider detect one language for all of them, which left
+   Italian labels half translated among Spanish ones); a weak target-language guess skips a
+   block only with whatlang confidence ≥ 0.15; OCR words below 45 confidence, and tokens of
+   ≤ 3 characters below 75 or with jumbled case ("gO" from icons), are dropped; a heading
+   ≥ 1.17× its paragraph's size is a separate block; x-height-only words ("am") stay on the
+   line of taller words; bold is the mean horizontal glyph run ≥ 0.16 em (regular Noto Sans
+   0.11–0.13, bold 0.19–0.21 at 13–40 px).
+
+### Measurements (x86-64, 32 hardware threads, Arch Linux, Tesseract 5.5.5, `eng+deu+rus`, debug build)
+
+Synthetic 1920×1080 German page with 26 blocks: blue header, dark card, gradient banner,
+noisy photo with a caption, orange/green buttons, dark footer. OCR at 2× (3840×2160).
+
+| Step | v1 | Now |
+| --- | --- | --- |
+| Tesseract, screen image, 1× / 2× | 0.33 s / 0.48 s | same |
+| Dark-region image pass (parallel) | — | 0.23 s alone; wall clock of both 0.45–0.65 s |
+| Truth tokens recognised | 126 / 149 (2×) | 140 / 149 |
+| Overlay: dark image + both PNGs (capture → request) | — | 230–320 ms |
+| Translation, Google, 25 blocks | — | 2.6 s (unknown-language blocks one by one, 4 workers) |
+
+Upscaling stays 2× on 1× screens: it costs about 0.15 s of OCR and recognises more small text.
+PNGs are written with zlib level 1 (quality 80).
+
+Remaining limitations: text Tesseract does not read at all stays (a word below confidence 20
+leaves a gap that splits a line; text on mid-tone gradients such as a yellow-to-blue banner is
+partly missed); a patch can clip a neighbouring glyph that OCR missed; sending unknown-language
+blocks one by one roughly doubles provider time with batching-friendly providers.
+
 ## Protocol
 
 Native → Rust
 
 | Message | Fields |
 | --- | --- |
-| `screen_translate_request` | `session`, `path` (PNG of the monitor; may be upscaled), `target` (`"auto"` or a code) |
+| `screen_translate_request` | `session`, `path` (PNG of the monitor; may be upscaled), optional `dark_path` (same size: light-on-dark regions as dark text on white), `target` (`"auto"` or a code) |
 | `screen_translate_cancel` | `session` |
 
 Rust → native
@@ -64,7 +122,7 @@ Rust → native
 | --- | --- |
 | `screen_translate_blocks` | `session`, `target`, `blocks: [{id, rect:[x,y,w,h], lines:[[x,y,w,h]…], text, source, align, translate}]` (image pixels of `path`) |
 | `screen_translate_block` | `session`, `id`, `text`, `source`, `target`, `unchanged` or `error` |
-| `screen_translate_done` | `session`, `translated`, `unchanged`, `failed` |
+| `screen_translate_done` | `session`, `translated`, `unchanged`, `failed`, `ocr_ms`, `translate_ms` |
 | `screen_translate_error` | `session`, `text` |
 
 ## Options (`modes.screen_translate`)
