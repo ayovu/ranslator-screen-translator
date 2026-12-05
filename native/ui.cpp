@@ -2477,6 +2477,13 @@ class Window : public GlassWindow {
         const auto count = text.size();
         characterCount->setText(count ? QLocale().toString(qlonglong(count)) : QString());
         clearButton->setVisible(count > 0);
+        // With translate as you type the button is only a shortcut for "now", so it steps back
+        // from the accent style that suggests it is required.
+        const auto role = config["translate_as_you_type"].toBool(true) ? QString() : "primary";
+        if (translateButton->objectName() != role) {
+            translateButton->setObjectName(role);
+            translateButton->update();
+        }
         listenSource->setVisible(speechAvailable() && !text.trimmed().isEmpty());
         listenResult->setVisible(speechAvailable() && !translated->toPlainText().isEmpty());
     }
@@ -2852,6 +2859,11 @@ class Window : public GlassWindow {
             send({{"type", "ui_state"}, {"welcome_shown", true}});
         });
         card->adjustSize();
+        // Wrapped descriptions need the height for the card's actual width (longer in Russian),
+        // which adjustSize() alone underestimates, squeezing the rows into each other.
+        if (auto *cardLayout = card->layout(); cardLayout && cardLayout->hasHeightForWidth())
+            card->resize(card->width(),
+                         qMax(card->height(), cardLayout->totalHeightForWidth(card->width())));
         if (!smokeMode)
             Activation::bringToFront(card);
     }
@@ -5219,7 +5231,7 @@ class Window : public GlassWindow {
         copyButton->setEnabled(true);
         setLanguage(targetLanguage, "en");
         updateTargetChips();
-        route->setText("CHINESE  →  ENGLISH");
+        route->setText(routeText("zh", "en").toUpper());
         providerLabel->setText("●  On-device · Ollama");
         status->setText(readyHint());
         sourceText->clearFocus();
@@ -5241,7 +5253,7 @@ class Window : public GlassWindow {
         translationError->hide();
         translated->setPlainText(
             "Before there was time, before there was anything, there was nothing");
-        route->setText("CHINESE  →  ENGLISH");
+        route->setText(routeText("zh", "en").toUpper());
         if (auto *picker = qobject_cast<LanguagePicker *>(targetLanguage)) {
             // The searchable language list, filtered as a person types "ger".
             picker->lineEdit()->setText("ger");
@@ -5580,6 +5592,7 @@ class Window : public GlassWindow {
             registerShortcuts();
             updateLanguageHint();
             updateTargetChips();
+            updateSourceChrome();
             setStatus(UiText::tr("Settings saved."));
             working(false);
             if (settings && settingsSaved)
