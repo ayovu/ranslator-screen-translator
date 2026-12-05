@@ -62,26 +62,6 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 }
 
 #[test]
-fn google_lens_upload_sends_the_image_and_follows_its_redirect() {
-    let results = "https://www.google.com/search?vsrid=fixture&udm=26";
-    let (origin, worker) = server("302 Found", &format!("Location: {results}\r\n"), "");
-    let url = visual_search::upload_at("google", &origin, PNG, Duration::from_secs(5)).unwrap();
-    assert_eq!(url, results);
-    let request = worker.join().unwrap();
-    assert!(
-        request.head.starts_with("POST /upload?ep=ccm&s=&st="),
-        "{}",
-        request.head
-    );
-    assert!(request.head.contains("multipart/form-data; boundary="));
-    assert!(contains(
-        &request.body,
-        b"name=\"encoded_image\"; filename=\"image.png\"\r\nContent-Type: image/png"
-    ));
-    assert!(contains(&request.body, PNG));
-}
-
-#[test]
 fn bing_upload_sends_base64_and_resolves_a_relative_redirect() {
     let (origin, worker) = server(
         "302 Found",
@@ -137,12 +117,12 @@ fn server_failures_and_redirects_elsewhere_are_reported_without_opening_them() {
         ),
         (
             "302 Found",
-            "Location: https://consent.google.com/m?continue=x\r\n",
+            "Location: https://consent.bing.com/m?continue=x\r\n",
             "cookie consent",
         ),
     ] {
         let (origin, worker) = server(status, headers, "");
-        let error = visual_search::upload_at("google", &origin, PNG, Duration::from_secs(5))
+        let error = visual_search::upload_at("bing", &origin, PNG, Duration::from_secs(5))
             .unwrap_err()
             .to_string();
         assert!(error.contains(expected), "{status}: {error}");
@@ -170,13 +150,21 @@ fn unresponsive_engine_times_out_with_an_actionable_message() {
     hold.join().unwrap();
 }
 
+/// Google Lens only shows results to the client that uploaded the image, and TinEye answers
+/// apps with a bot check, so the browser uploads to both: the app never does.
 #[test]
-fn tineye_is_never_uploaded_to() {
-    let error =
-        visual_search::upload_at("tineye", "http://127.0.0.1:9", PNG, Duration::from_secs(1))
-            .unwrap_err()
-            .to_string();
-    assert!(error.contains("paste"), "{error}");
+fn google_and_tineye_are_never_uploaded_to() {
+    for engine in ["google", "tineye"] {
+        let error =
+            visual_search::upload_at(engine, "http://127.0.0.1:9", PNG, Duration::from_secs(1))
+                .unwrap_err()
+                .to_string();
+        assert!(error.contains("paste the image"), "{error}");
+        assert!(
+            error.starts_with(visual_search::engine_name(engine)),
+            "{error}"
+        );
+    }
 }
 
 /// Manual check against the real engines with a synthetic picture (never a screenshot):
@@ -186,7 +174,7 @@ fn tineye_is_never_uploaded_to() {
 fn live_engines_return_result_pages() {
     let path = std::env::var("RANSLATOR_LIVE_IMAGE").expect("Set RANSLATOR_LIVE_IMAGE");
     let image = std::fs::read(path).unwrap();
-    for engine in ["google", "bing", "yandex"] {
+    for engine in ["bing", "yandex"] {
         let url = visual_search::upload(engine, &image).unwrap();
         println!("{engine}: {url}");
     }

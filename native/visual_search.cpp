@@ -61,6 +61,9 @@ QString engineName(const QString &id) {
             return engine.name;
     return engines().first().name;
 }
+// Engines the browser uploads to itself: the overlay copies the image and opens the engine's
+// page, where the user pastes it (see PASTE_ENGINES in src/modes/visual_search.rs).
+bool pastesImage(const QString &id) { return id == "google" || id == "tineye"; }
 // Search engines do not need more detail than this; smaller uploads are faster and more private.
 constexpr int uploadLimit = 2048;
 
@@ -599,8 +602,9 @@ class Overlay final : public QWidget {
     void selectArea(QRectF area) { select(area); }
     void updateSearchTip() {
         searchButton->setToolTip(
-            engine == "tineye"
-                ? UiText::tr("Copy the selected area and open TinEye to paste it")
+            pastesImage(engine)
+                ? UiText::tr("Copy the selected area and open %1 to paste it with Ctrl+V")
+                      .arg(engineName(engine))
                 : UiText::tr("Upload the selected area to %1 and open the results in your "
                              "browser")
                       .arg(engineName(engine)));
@@ -611,7 +615,7 @@ class Overlay final : public QWidget {
         const auto path = writeSelection();
         if (path.isEmpty())
             return;
-        setBusy(true, engine == "tineye"
+        setBusy(true, pastesImage(engine)
                           ? UiText::tr("Opening %1…").arg(engineName(engine))
                           : UiText::tr("Searching with %1…").arg(engineName(engine)));
         lastRequest = "upload";
@@ -676,8 +680,10 @@ class Overlay final : public QWidget {
             if (paste)
                 QApplication::clipboard()->setImage(selectedImage());
             close();
+            // TinEye may first show a browser check; the image stays on the clipboard.
             if (open(message["url"].toString()) && paste)
-                notify(UiText::tr("Image copied. Paste it on %1 with Ctrl+V.").arg(name));
+                notify(UiText::tr("Image copied. When %1 has opened, paste it with Ctrl+V.")
+                           .arg(name));
         } else if (type == "visual_search_text") {
             const auto text = message["text"].toString();
             close();
@@ -933,9 +939,11 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &options) {
     const auto explain = [engine, privacy] {
         const auto id = engine->currentData().toString();
         privacy->setText(
-            id == "tineye"
-                ? UiText::tr("TinEye does not accept uploads from apps. Search image copies the "
-                             "selected area and opens TinEye, where you paste it with Ctrl+V.")
+            pastesImage(id)
+                ? UiText::tr("Search image copies the selected area and opens %1, where you "
+                             "paste it with Ctrl+V. Your browser then uploads it; nothing is "
+                             "sent before that.")
+                      .arg(engineName(id))
                 : UiText::tr("Search image uploads the selected area to %1 and opens the results "
                              "in your browser. Nothing is sent until you select an area and "
                              "choose a search.")
