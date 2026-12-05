@@ -533,7 +533,14 @@ static QString symbolName(const QString &glyph) {
                                                {"speak", "speaker.wave.2"},
                                                {"stop", "stop.fill"},
                                                {"check", "checkmark"},
-                                               {"power", "power"}};
+                                               {"power", "power"},
+                                               {"select-all", "selection.pin.in.out"},
+                                               {"open", "arrow.up.forward.app"},
+                                               {"search", "magnifyingglass"},
+                                               {"zoom-in", "plus.magnifyingglass"},
+                                               {"zoom-out", "minus.magnifyingglass"},
+                                               {"screen", "display"},
+                                               {"more", "ellipsis"}};
     return names.value(glyph);
 }
 static bool drawSymbol(QPainter &p, const QString &glyph, QRectF rect, QColor color) {
@@ -585,7 +592,13 @@ static bool drawDesktopSymbol(QPainter &p, const QString &glyph, QRectF rect, QC
         {"speak", {"audio-volume-high-symbolic", "audio-volume-high"}},
         {"stop", {"media-playback-stop-symbolic", "media-playback-stop"}},
         {"check", {"object-select-symbolic", "dialog-ok"}},
-        {"power", {"system-shutdown-symbolic", "system-shutdown"}}};
+        {"power", {"system-shutdown-symbolic", "system-shutdown"}},
+        {"select-all", {"edit-select-all-symbolic", "edit-select-all"}},
+        {"open", {"external-link-symbolic"}},
+        {"search", {"edit-find-symbolic", "edit-find"}},
+        {"zoom-in", {"zoom-in-symbolic", "zoom-in"}},
+        {"zoom-out", {"zoom-out-symbolic", "zoom-out"}},
+        {"screen", {"video-display-symbolic", "video-display"}}};
     // Keep our language and appearance outlines: KDE can resolve even a "-symbolic"
     // request to a colored tile whose alpha mask loses its detail when tinted.
     for (const auto &name : names.value(glyph)) {
@@ -754,13 +767,64 @@ void drawGlyph(QPainter &p, const QString &name, QRectF rect, QColor color, bool
     } else if (name == "check") {
         p.drawLine(QPointF(5, 12.5), QPointF(10, 17.5));
         p.drawLine(QPointF(10, 17.5), QPointF(19, 7));
+    } else if (name == "select-all") {
+        // A dashed selection frame around a solid block of content.
+        QPen dashed = p.pen();
+        dashed.setCapStyle(Qt::FlatCap);
+        dashed.setDashPattern({2.2, 1.6});
+        p.setPen(dashed);
+        p.drawRoundedRect(QRectF(3.5, 3.5, 17, 17), 3.5, 3.5);
+        p.setPen(Qt::NoPen);
+        p.setBrush(color);
+        p.drawRoundedRect(QRectF(8, 8, 8, 8), 1.6, 1.6);
+    } else if (name == "open") {
+        // A window open at its top-right corner, with an arrow leaving through it.
+        QPainterPath frame;
+        frame.moveTo(11, 4.5);
+        frame.lineTo(7.5, 4.5);
+        frame.quadTo(4.5, 4.5, 4.5, 7.5);
+        frame.lineTo(4.5, 16.5);
+        frame.quadTo(4.5, 19.5, 7.5, 19.5);
+        frame.lineTo(16.5, 19.5);
+        frame.quadTo(19.5, 19.5, 19.5, 16.5);
+        frame.lineTo(19.5, 13);
+        p.drawPath(frame);
+        p.drawLine(QPointF(11.5, 12.5), QPointF(19.5, 4.5));
+        p.drawLine(QPointF(14, 4.5), QPointF(19.5, 4.5));
+        p.drawLine(QPointF(19.5, 4.5), QPointF(19.5, 10));
+    } else if (name == "search" || name == "zoom-in" || name == "zoom-out") {
+        p.drawEllipse(QPointF(10.5, 10.5), 6.2, 6.2);
+        p.drawLine(QPointF(15.2, 15.2), QPointF(20, 20));
+        if (name != "search")
+            p.drawLine(QPointF(7.8, 10.5), QPointF(13.2, 10.5));
+        if (name == "zoom-in")
+            p.drawLine(QPointF(10.5, 7.8), QPointF(10.5, 13.2));
+    } else if (name == "screen") {
+        // A display with lines of text: the whole screen, as opposed to a selection.
+        p.drawRoundedRect(QRectF(3, 4, 18, 12.5), 2.5, 2.5);
+        p.drawLine(QPointF(12, 16.5), QPointF(12, 20));
+        p.drawLine(QPointF(8.5, 20), QPointF(15.5, 20));
+        p.drawLine(QPointF(7, 8.5), QPointF(17, 8.5));
+        p.drawLine(QPointF(7, 12), QPointF(13.5, 12));
+    } else if (name == "more" || name == "grip") {
+        p.setPen(Qt::NoPen);
+        p.setBrush(color);
+        if (name == "more")
+            for (const qreal x : {6.0, 12.0, 18.0})
+                p.drawEllipse(QPointF(x, 12), 1.7, 1.7);
+        else
+            for (const qreal x : {9.5, 14.5})
+                for (const qreal y : {7.0, 12.0, 17.0})
+                    p.drawEllipse(QPointF(x, y), 1.45, 1.45);
     }
     p.restore();
 }
 QImage glyphSheet() {
-    const QStringList names{"select",     "loop",   "scan",     "arrow", "swap",     "copy",
-                            "close",      "expand", "settings", "spark", "language", "keyboard",
-                            "appearance", "power",  "pin",      "speak", "stop",     "check"};
+    const QStringList names{"select",     "loop",   "scan",     "arrow",   "swap",     "copy",
+                            "close",      "expand", "settings", "spark",   "language", "keyboard",
+                            "appearance", "power",  "pin",      "speak",   "stop",     "check",
+                            "select-all", "open",   "search",   "zoom-in", "zoom-out", "screen",
+                            "more",       "grip"};
     const QList<int> sizes{16, 20, 24, 48};
     const int cell = 60, label = 96, scale = 2;
     const int columns = sizes.size() * 2;
@@ -878,7 +942,8 @@ GlassButton::GlassButton(const QString &text, QWidget *parent) : QPushButton(tex
 }
 QSize GlassButton::sizeHint() const {
     return QSize(fontMetrics().horizontalAdvance(text()) +
-                     (property("glyph").toString().isEmpty() ? 32 : 60),
+                     (property("glyph").toString().isEmpty() ? 32 : 60) +
+                     (property("dropdown").toBool() ? 13 : 0),
                  40);
 }
 void GlassButton::enterEvent(QEnterEvent *event) {
@@ -914,6 +979,9 @@ static void paintGlassButton(GlassButton *button, QPainter &p, qreal hover) {
                nav = button->property("navigation").toBool(),
                segment = button->property("segment").toBool();
     const bool selected = button->isChecked() && !segment;
+    // An on/off tool (such as Keep open) shows its on state with an accent tint, which stays
+    // visible on light and translucent bars where a white "selected" fill would not.
+    const bool toggled = selected && button->property("toggle").toBool();
     QRectF r = QRectF(button->rect()).adjusted(1, 1, -1, -1);
     if (!button->isEnabled())
         p.setOpacity(.35);
@@ -927,6 +995,9 @@ static void paintGlassButton(GlassButton *button, QPainter &p, qreal hover) {
     QColor fill = Qt::transparent, edge = Qt::transparent;
     if (primary) {
         fill = t.accent.lighter(button->isDown() ? 90 : 100 + int(hover * 8));
+    } else if (toggled) {
+        fill = t.accent;
+        fill.setAlpha((t.dark ? 62 : 34) + int(hover * 14));
     } else if (nav && selected) {
         fill = t.accent;
     } else if (selected) {
@@ -959,6 +1030,8 @@ static void paintGlassButton(GlassButton *button, QPainter &p, qreal hover) {
     }
     const bool onAccent = primary || (nav && selected);
     QColor ink = onAccent ? t.onAccent() : t.ink();
+    if (toggled && !t.highContrast)
+        ink = t.dark ? t.accent.lighter(150) : t.accent.darker(115);
     if (quiet && button->text().isEmpty() && !selected) {
         // Toolbar icons stay quiet until they are hovered.
         QColor muted = t.secondary();
@@ -975,7 +1048,9 @@ static void paintGlassButton(GlassButton *button, QPainter &p, qreal hover) {
     const qreal textWidth = metrics.horizontalAdvance(button->text());
     const qreal icon = button->text().isEmpty() ? std::min<qreal>(17, r.height() * .62) : 17;
     const qreal gap = button->text().isEmpty() || glyph.isEmpty() ? 0 : 7;
-    const qreal content = (glyph.isEmpty() ? 0 : icon) + gap + textWidth;
+    // A chevron after the label marks a control that opens a list, such as a language chip.
+    const bool dropdown = button->property("dropdown").toBool();
+    const qreal content = (glyph.isEmpty() ? 0 : icon) + gap + textWidth + (dropdown ? 13 : 0);
     qreal x = nav ? 12 : (button->width() - content) / 2.0;
     if (!glyph.isEmpty()) {
         Design::drawGlyph(p, glyph, QRectF(x, (button->height() - icon) / 2.0, icon, icon),
@@ -985,6 +1060,16 @@ static void paintGlassButton(GlassButton *button, QPainter &p, qreal hover) {
     p.setPen(ink);
     p.drawText(QRectF(x, 0, button->width() - x - 8, button->height()),
                Qt::AlignVCenter | Qt::AlignLeft, button->text());
+    if (dropdown) {
+        const QPointF at(x + textWidth + 6, button->height() / 2.0 + .5);
+        QPainterPath chevron(at + QPointF(0, -1.8));
+        chevron.lineTo(at + QPointF(3.5, 1.8));
+        chevron.lineTo(at + QPointF(7, -1.8));
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(onAccent || t.highContrast ? ink : t.secondary(), 1.5, Qt::SolidLine,
+                      Qt::RoundCap, Qt::RoundJoin));
+        p.drawPath(chevron);
+    }
 }
 
 void GlassButton::paintEvent(QPaintEvent *) {

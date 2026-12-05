@@ -40,6 +40,57 @@ static QJsonObject defaults() {
     file.open(QIODevice::ReadOnly);
     return QJsonDocument::fromJson(file.readAll()).object();
 }
+// A synthetic article page the size of a monitor, with browser-like chrome along the top edge
+// where the snapshot toolbar floats, and a recognized word box for every drawn word.
+static QImage syntheticPage(QSize size, bool dark, QJsonArray &words) {
+    QImage image(size, QImage::Format_RGB32);
+    image.fill(dark ? QColor("#1f2023") : QColor("#f6f4ef"));
+    QPainter p(&image);
+    p.setRenderHint(QPainter::TextAntialiasing);
+    p.fillRect(QRect(0, 0, size.width(), 46), dark ? QColor("#2c2d31") : QColor("#e6e2d8"));
+    const QColor ink = dark ? QColor("#e8e6e1") : QColor("#1d1d1f");
+    const int margin = size.width() / 9, scale = size.width() >= 1280 ? 2 : 1;
+    int y = 0, line = 0;
+    const auto write = [&](const QString &text, int pixels, bool bold, int baseline) {
+        QFont font("DejaVu Sans");
+        font.setPixelSize(pixels * (scale + 2) / 3);
+        font.setBold(bold);
+        p.setFont(font);
+        p.setPen(ink);
+        const QFontMetrics metrics(font);
+        int x = margin;
+        ++line;
+        for (const auto &word : text.split(' ', Qt::SkipEmptyParts)) {
+            const int advance = metrics.horizontalAdvance(word);
+            if (x + advance > size.width() - margin) {
+                x = margin;
+                baseline += metrics.lineSpacing();
+                ++line;
+            }
+            p.drawText(QPoint(x, baseline), word);
+            words.append(QJsonObject{{"x", x},
+                                     {"y", baseline - metrics.ascent()},
+                                     {"width", advance},
+                                     {"height", metrics.height()},
+                                     {"line", QString::number(line)},
+                                     {"text", word}});
+            x += advance + metrics.horizontalAdvance(' ');
+        }
+        return baseline + metrics.lineSpacing();
+    };
+    write("Home News Science Culture Travel Weather", 15, false, 29);
+    y = write("Northern lights were seen unusually far south", 38, true, 130);
+    y = write("Observers across the region reported green and violet arcs after a strong solar "
+              "storm reached Earth late on Tuesday evening.",
+              20, false, y + 24);
+    y = write("Forecasters expect more displays tonight if skies stay clear. The best views are "
+              "away from city lights, looking north after midnight.",
+              20, false, y + 18);
+    write("Photographs shared by readers show the glow reflected in lakes and over snowy "
+          "fields, with colors stronger on camera than to the naked eye.",
+          20, false, y + 18);
+    return image;
+}
 class UiTests : public QObject {
     Q_OBJECT
   private slots:
@@ -2919,6 +2970,8 @@ class UiTests : public QObject {
         dialog->close();
     }
     void snapshot_toolbar_floats_moves_and_offers_session_actions() {
+        // Earlier tests leave the Modes host bound to a translator window that no longer exists.
+        Modes::setHost({});
         QImage image(1200, 800, QImage::Format_RGB32);
         image.fill(QColor("#f4f1ea"));
         QPainter painter(&image);
@@ -2948,17 +3001,35 @@ class UiTests : public QObject {
                                     {"height", 36},
                                     {"line", "1"},
                                     {"text", "world"}}});
-        auto *translateSelection = named(view, "Translate selection");
-        QVERIFY(translateSelection && !translateSelection->isEnabled());
+        // One primary action translates everything until there is a selection.
+        auto *primary = named(view, "Translate all");
+        QVERIFY(primary && primary->isEnabled() && !named(view, "Translate selection"));
+        QTest::keyClick(view, Qt::Key_A, Qt::ControlModifier);
+        QCOMPARE(primary->accessibleName(), "Translate selection");
+        QCOMPARE(primary->text(), "Translate");
+        QCOMPARE(primary->width(), named(view, "Translate selection")->width());
         named(view, "Copy text")->click();
         QCOMPARE(QApplication::clipboard()->text(), "Hello world");
-        for (const auto &name : {"Open in translator", "Keep open", "Zoom in", "Zoom out", "Fit"})
+        for (const auto &name : {"Select all", "Copy text", "Open in translator", "Keep open"})
             QVERIFY2(named(view, name) && named(view, name)->isVisible(), name);
-        QVERIFY(view->findChild<QPushButton *>("snapshotScreenTranslate"));
-        QVERIFY(view->findChild<QPushButton *>("snapshotVisualSearch"));
+        // Zoom and the other modes wait in the overflow menu.
+        QVERIFY(!named(view, "Zoom in")->isVisible());
+        view->findChild<QPushButton *>("snapshotMore")->click();
+        for (const auto &name : {"Zoom in", "Zoom out", "Fit"})
+            QVERIFY2(named(view, name) && named(view, name)->isVisible(), name);
+        QVERIFY(view->findChild<QPushButton *>("snapshotScreenTranslate")->isVisible());
+        QVERIFY(view->findChild<QPushButton *>("snapshotVisualSearch")->isVisible());
+        named(view, "Zoom in")->click();
+        QCOMPARE(view->findChild<QLabel *>("zoomLevel")->text(), "140%");
+        named(view, "Fit")->click();
+        QCOMPARE(view->findChild<QLabel *>("zoomLevel")->text(), "100%");
         if (const auto directory = qEnvironmentVariable("RANSLATOR_TEST_RENDER_DIR");
             !directory.isEmpty())
             view->grab().save(directory + "/snapshot-toolbar.png");
+        // A press on the screenshot closes the menu without selecting text.
+        QTest::mouseClick(view, Qt::LeftButton, Qt::NoModifier,
+                          view->rect().bottomRight() - QPoint(20, 20));
+        QVERIFY(!view->findChild<QWidget *>("snapshotMoreMenu")->isVisible());
         // The grip moves the bar; the place is kept for the next snapshot in this session.
         auto *grip = view->findChild<QLabel *>("snapshotBarGrip");
         const QPoint before = bar->pos();
@@ -2976,6 +3047,18 @@ class UiTests : public QObject {
         auto *target = view->findChild<QComboBox *>("snapshotSessionTarget");
         target->setCurrentIndex(target->findData("de"));
         QMetaObject::invokeMethod(target, "activated", Q_ARG(int, target->currentIndex()));
+        // The target chip names the language and opens the shared picker in a small panel;
+        // Escape closes the list, then the panel, before it would leave the snapshot.
+        auto *chip = view->findChild<QPushButton *>("snapshotTargetChip");
+        QCOMPARE(chip->text(), "→ DE");
+        chip->click();
+        auto *targetMenu = view->findChild<QWidget *>("snapshotTargetMenu");
+        QVERIFY(targetMenu->isVisible() && targetMenu->isAncestorOf(target));
+        QTRY_VERIFY(LanguagePicker::active() == target);
+        QTest::keyClick(view, Qt::Key_Escape);
+        QVERIFY(!LanguagePicker::active() && targetMenu->isVisible());
+        QTest::keyClick(view, Qt::Key_Escape);
+        QVERIFY(!targetMenu->isVisible() && view->isVisible());
         QTest::mousePress(view, Qt::LeftButton, Qt::NoModifier,
                           origin + QPoint(130 * scale, 385 * scale));
         QTest::mouseMove(view, origin + QPoint(340 * scale, 430 * scale));
@@ -2996,6 +3079,116 @@ class UiTests : public QObject {
         view->close();
         toolbarFraction = {.5, -1};
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    }
+    void snapshot_menu_offers_only_modes_that_are_turned_on() {
+        auto config = defaults();
+        QJsonObject modes;
+        modes["visual_search"] = QJsonObject{{"enabled", false}};
+        config["modes"] = modes;
+        QStringList statuses;
+        Modes::Host host;
+        host.config = [&] { return config; };
+        host.status = [&](QString text) { statuses.append(text); };
+        Modes::setHost(host);
+        const auto restore = qScopeGuard([] { Modes::setHost({}); });
+        QImage image(800, 600, QImage::Format_RGB32);
+        image.fill(Qt::white);
+        auto *view = new SnapshotView(image, false, {});
+        auto *screenMode = view->findChild<QPushButton *>("snapshotScreenTranslate");
+        auto *searchMode = view->findChild<QPushButton *>("snapshotVisualSearch");
+        view->findChild<QPushButton *>("snapshotMore")->click();
+        QVERIFY(screenMode->isVisible() && !searchMode->isVisible());
+        QTest::keyClick(view, Qt::Key_Escape);
+        // The menu is checked each time it opens, after Settings change.
+        modes["screen_translate"] = QJsonObject{{"enabled", false}};
+        config["modes"] = modes;
+        view->findChild<QPushButton *>("snapshotMore")->click();
+        QVERIFY(!screenMode->isVisible() && !searchMode->isVisible());
+        QVERIFY(view->findChild<QWidget *>("snapshotMoreMenu")->isVisible());
+        // A mode turned off after the menu opened explains itself in the overlay.
+        modes["screen_translate"] = QJsonObject{{"enabled", true}};
+        config["modes"] = modes;
+        QTest::keyClick(view, Qt::Key_Escape);
+        view->findChild<QPushButton *>("snapshotMore")->click();
+        modes["screen_translate"] = QJsonObject{{"enabled", false}};
+        config["modes"] = modes;
+        screenMode->click();
+        QVERIFY(view->isVisible());
+        auto *status = view->findChild<QLabel *>("snapshotStatus");
+        QVERIFY(status->isVisible() && status->text().contains("turned off"));
+        QVERIFY(!statuses.isEmpty() && statuses.last().contains("turned off"));
+        view->close();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    }
+    // The bar is one short pill on small and large monitors in both themes; with
+    // RANSLATOR_TEST_RENDER_DIR set, each state is saved for review.
+    void snapshot_toolbar_is_one_compact_row_on_every_screen_width() {
+        Modes::setHost({});
+        const auto restore = qScopeGuard([] {
+            Design::configure(defaults());
+            toolbarFraction = {.5, -1};
+        });
+        const auto directory = qEnvironmentVariable("RANSLATOR_TEST_RENDER_DIR");
+        for (const bool dark : {false, true}) {
+            auto config = defaults();
+            config["appearance"] = dark ? "dark" : "light";
+            config["reduce_transparency"] = false;
+            config["reduce_motion"] = true;
+            Design::configure(config);
+            for (const int width : {800, 1280, 1920}) {
+                const QSize size(width, width * 10 / 16);
+                QJsonArray words;
+                const auto image = syntheticPage(size, dark, words);
+                toolbarFraction = {.5, -1};
+                auto *view = new SnapshotView(image, false, {});
+                view->setWindowState(Qt::WindowNoState);
+                view->setGeometry(QRect(QPoint(), size));
+                QTest::qWait(20);
+                QCOMPARE(view->size(), size);
+                view->setWords(words);
+                QCoreApplication::processEvents();
+                const QString name = QString("%1/snapshot-toolbar-%2-%3")
+                                         .arg(directory, dark ? "dark" : "light")
+                                         .arg(width);
+                if (!directory.isEmpty())
+                    view->grab().save(name + ".png");
+                auto *bar = view->findChild<QWidget *>("snapshotBar");
+                QVERIFY(bar && bar->isVisible());
+                QVERIFY(view->rect().contains(bar->geometry()));
+                QVERIFY2(bar->height() <= 48, "The toolbar is a single short row");
+                QVERIFY2(bar->width() <= 600, "The toolbar leaves the screen to the screenshot");
+                for (auto *button : bar->findChildren<QPushButton *>())
+                    if (button->isVisible())
+                        QVERIFY2(qAbs(button->geometry().center().y() - bar->height() / 2) <= 2,
+                                 qPrintable(button->accessibleName()));
+                // The secondary controls wait in the overflow menu until it is opened.
+                QVERIFY(!named(view, "Zoom in")->isVisible());
+                auto *more = view->findChild<QPushButton *>("snapshotMore");
+                QVERIFY(more);
+                more->click();
+                QCoreApplication::processEvents();
+                for (const auto &control : {"Zoom in", "Zoom out", "Fit"})
+                    QVERIFY2(named(view, control)->isVisible(), control);
+                auto *menu = view->findChild<QWidget *>("snapshotMoreMenu");
+                QVERIFY(menu && menu->isVisible() && view->rect().contains(menu->geometry()));
+                if (!directory.isEmpty())
+                    view->grab().save(name + "-more.png");
+                QTest::keyClick(view, Qt::Key_Escape);
+                QVERIFY(!menu->isVisible() && view->isVisible());
+                // Keep open on, a selection, and the target picker open from its chip.
+                named(view, "Keep open")->click();
+                QTest::keyClick(view, Qt::Key_A, Qt::ControlModifier);
+                view->findChild<QPushButton *>("snapshotTargetChip")->click();
+                QCoreApplication::processEvents();
+                auto *targetMenu = view->findChild<QWidget *>("snapshotTargetMenu");
+                QVERIFY(targetMenu->isVisible() && view->rect().contains(targetMenu->geometry()));
+                QCOMPARE(bar->height(), bar->sizeHint().height());
+                if (!directory.isEmpty())
+                    view->grab().save(name + "-target.png");
+                view->close();
+                QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            }
+        }
     }
 };
 QTEST_MAIN(UiTests)
