@@ -1898,8 +1898,14 @@ class Window : public GlassWindow {
                     geometries.append(output->geometry());
                 const auto crops = Capture::desktopCrops(img.size(), geometries);
                 const int index = outputs.indexOf(screen);
-                if (index >= 0 && index < crops.size())
+                if (index >= 0 && index < crops.size()) {
                     shot = img.copy(crops[index]);
+                } else if (desktopImage) {
+                    // As in Snapshot: never squash the whole desktop onto one monitor.
+                    showCaptureError(UiText::tr("The screenshot does not match the monitor "
+                                                "layout. Try Current monitor or System picker."));
+                    return;
+                }
             }
             closeSnapshots();
             hide();

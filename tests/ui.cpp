@@ -2942,6 +2942,57 @@ class UiTests : public QObject {
         QSKIP("The session-scoped runtime directory is a Linux/BSD convention.");
 #endif
     }
+    void modes_reject_a_desktop_screenshot_that_does_not_match_the_monitors() {
+#ifdef Q_OS_LINUX
+        // A fake Spectacle saves a fixture as the "All monitors" screenshot.
+        QTemporaryDir temporary;
+        QFile script(temporary.filePath("spectacle"));
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write("#!/bin/sh\nout=; while [ \"$#\" -gt 0 ]; do [ \"$1\" = --output ] && "
+                     "out=$2; shift; done\ncp -- \"$RANSLATOR_TEST_IMAGE\" \"$out\"\n");
+        script.close();
+        QVERIFY(script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        const auto oldPath = qgetenv("PATH"), oldDesktop = qgetenv("XDG_CURRENT_DESKTOP");
+        qputenv("PATH", temporary.path().toUtf8() + ":" + oldPath);
+        qputenv("XDG_CURRENT_DESKTOP", "KDE");
+        const auto restore = qScopeGuard([=] {
+            qputenv("PATH", oldPath);
+            qputenv("XDG_CURRENT_DESKTOP", oldDesktop);
+            qunsetenv("RANSLATOR_TEST_IMAGE");
+            if (auto *overlay = VisualSearch::overlay())
+                overlay->close();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            Modes::setHost({});
+        });
+        auto config = defaults();
+        config["capture_mode"] = "desktop";
+        Window window(config, true);
+        QRect desktop;
+        for (auto *screen : QGuiApplication::screens())
+            desktop |= screen->geometry();
+        // A region-sized image instead of the whole desktop: Snapshot refuses it, and so must
+        // the modes instead of squashing it onto one monitor.
+        const auto wrong = temporary.filePath("wrong.png");
+        QImage image(desktop.width(), desktop.height() / 3, QImage::Format_RGB32);
+        image.fill(Qt::white);
+        QVERIFY(image.save(wrong));
+        qputenv("RANSLATOR_TEST_IMAGE", wrong.toUtf8());
+        auto *status = window.findChild<QLabel *>("status");
+        Modes::action("visual_search");
+        QTRY_VERIFY_WITH_TIMEOUT(status->text().contains("monitor layout"), 5000);
+        QVERIFY(!VisualSearch::overlay());
+        // A desktop image that matches the layout opens the mode on its monitor.
+        const auto right = temporary.filePath("right.png");
+        image = QImage(desktop.size(), QImage::Format_RGB32);
+        image.fill(Qt::white);
+        QVERIFY(image.save(right));
+        qputenv("RANSLATOR_TEST_IMAGE", right.toUtf8());
+        Modes::action("visual_search");
+        QTRY_VERIFY_WITH_TIMEOUT(VisualSearch::overlay(), 5000);
+#else
+        QSKIP("The fake capture uses the Linux Spectacle backend.");
+#endif
+    }
     void mode_temporary_directory_returns_after_tmpfiles_removes_it() {
         Window window(defaults(), true);
         const auto path = Modes::host().temporaryDirectory();
