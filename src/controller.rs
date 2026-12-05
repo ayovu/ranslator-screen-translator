@@ -1,6 +1,6 @@
 use ranslator::{
     config::Config,
-    history, ocr, packs,
+    dictionary, history, ocr, packs,
     process::Cancellation,
     provider, snapshot,
     state::{ListenMode, SelectionState, TapCounter, canonical_modifier},
@@ -30,6 +30,7 @@ pub enum Event {
     RegionCompleted(snapshot::Key, Value),
     Models(u64, Result<Vec<String>, String>),
     Packs(u64, Result<(), String>),
+    Dictionary(u64, Value),
 }
 #[derive(Clone)]
 enum Work {
@@ -80,10 +81,12 @@ impl Jobs {
                 Work::Translation { request_id, .. } => Some(request_id.clone()),
                 Work::Ocr(_) => None,
             };
+            let mut lookup = None;
             let result = match work {
                 Work::Translation { text, source, target, request_id } => provider::translate(&config, &text, Some(&source), Some(&target), &cancel)
                     // A request replaced by a newer one (typing, a new selection) is not history.
                     .inspect(|r| if !cancel.load(Ordering::Relaxed) { history::record(&config, history::origin(&request_id), &text, (&source, &target), r) })
+                    .inspect(|r| lookup = dictionary::Request::new(&config, &text, r, &request_id))
                     .map(|r| json!({"type":"translation", "text":r.text, "source":r.source, "target":r.target, "provider":r.provider})),
                 Work::Ocr(path) => ocr::recognize(&config, std::path::Path::new(&path), &cancel).map(|words| json!({"type":"ocr", "path":path, "words":words})),
             };
@@ -97,6 +100,11 @@ impl Jobs {
             } else {
                 Event::Completed(id, value)
             });
+            // After the translation is shown, so the card never arrives before its text. The
+            // controller is free to start the next job meanwhile; that job cancels this lookup.
+            if let Some(entry) = lookup.and_then(|lookup| lookup.run(&cancel)) {
+                let _ = tx.send(Event::Dictionary(id, entry));
+            }
         });
     }
 }
@@ -292,7 +300,8 @@ impl App {
             Work::Translation {
                 text,
                 source: "auto".into(),
-                target: "auto".into(),
+                // A target chosen by hand in the translator or popup stays chosen.
+                target: self.config.last_target.clone(),
                 request_id,
             },
         );
@@ -579,6 +588,17 @@ pub fn run(config: Config, tx: Sender<Event>, rx: Receiver<Event>) {
                             app.arm(ListenMode::Off);
                             crate::emit(json!({"type":"cancelled"}));
                         }
+                        // Remembered interface state (welcome card, last target language).
+                        // Saved without restarting work: these fields never affect requests
+                        // already running or the registered shortcuts.
+                        "ui_state" => {
+                            app.config.apply_ui_state(&value);
+                            if let Err(error) = app.config.save() {
+                                eprintln!(
+                                    "Ranslator: could not remember interface state: {error:#}"
+                                );
+                            }
+                        }
                         "save_config" => {
                             let result = serde_json::from_value::<Config>(value["config"].clone())
                                 .map_err(anyhow::Error::from)
@@ -660,6 +680,11 @@ pub fn run(config: Config, tx: Sender<Event>, rx: Receiver<Event>) {
                 Event::Packs(id, result) => {
                     app.packs_busy = false;
                     crate::emit(json!({"type":"packs_done", "id":id, "error":result.err()}));
+                }
+                Event::Dictionary(id, value) => {
+                    if id == app.jobs.generation {
+                        crate::emit(value);
+                    }
                 }
             }
         }
@@ -834,6 +859,25 @@ mod tests {
         for counter in &mut app.taps {
             assert!(!counter.press(Instant::now(), 2, Duration::from_secs(1)));
         }
+    }
+
+    #[test]
+    fn selections_translate_into_the_remembered_target_language() {
+        let (tx, rx) = mpsc::channel();
+        let mut config = Config {
+            provider: "cli".into(),
+            cli_program: "/bin/cat".into(),
+            ..Config::default()
+        };
+        config.apply_ui_state(&json!({"last_target": "de", "recent_targets": ["de"]}));
+        let mut app = new_app(config.clone(), tx);
+        app.resolved = config;
+        app.selected("Synthetic selection".into());
+        let Event::Completed(_, reply) = rx.recv_timeout(Duration::from_secs(3)).unwrap() else {
+            panic!("Expected translation completion")
+        };
+        assert_eq!(reply["type"], "translation");
+        assert_eq!(reply["target"], "de");
     }
 
     #[test]
