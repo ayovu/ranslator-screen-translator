@@ -54,6 +54,8 @@ Set **1–3 presses** separately, then **Save**. Recording suppresses Ranslator'
 shortcut actions. Desktop-reserved keys may be intercepted; a portal-assigned
 shortcut whose actual keys are unknown is reported instead of guessed.
 
+**History:** the clock button in the translator header, or `Ctrl+H`, opens your translation history: translations from the translator, selections and Snapshot cards, newest first, each with its languages, where it came from and when. Type to search both the original and the translation. Click an entry to show it in the translator again without a new request; hover it to copy the translation, star it or delete it. Translate as you type keeps one entry per text while you edit it, and repeating the latest translation adds nothing. Screen translate fills a whole screen at once and is not recorded. **Clear all** asks before deleting everything. History is stored only on this computer in `$XDG_DATA_HOME/ranslator/history.jsonl` (normally `~/.local/share/ranslator/`), readable only by you; it keeps the newest 500 entries (`history.max_entries`) and at most 2 MB, never removing starred ones, and stores text longer than 8 KB shortened. Turn off **Settings → Modes → Keep translation history** to stop saving new translations; **Clear history** there deletes what is already saved.
+
 ### Start at login
 
 Use **Start at login** in the tray menu or **Settings → Startup**. This switch
@@ -204,7 +206,7 @@ To check per-monitor snapshot windows and live material on an isolated KDE compo
 
 ## Configuration and maintenance
 
-Settings live in `$XDG_CONFIG_HOME/ranslator/config.json` (normally `~/.config/ranslator/config.json`), or Flatpak's private config directory. `RANSLATOR_CONFIG` overrides the path. Settings are atomically replaced with mode 0600. `RANSLATOR_API_KEY` overrides the saved key by default; the variable name is configurable. No selection history or translation cache is written to disk. Screenshots use a private temporary directory and are removed after loading the selection view or on normal exit.
+Settings live in `$XDG_CONFIG_HOME/ranslator/config.json` (normally `~/.config/ranslator/config.json`), or Flatpak's private config directory. `RANSLATOR_CONFIG` overrides the path. Settings are atomically replaced with mode 0600. `RANSLATOR_API_KEY` overrides the saved key by default; the variable name is configurable. Translation history (below) is the only record of translated text written to disk; there is no translation cache. Screenshots use a private temporary directory and are removed after loading the selection view or on normal exit.
 
 `provider_profiles` stores saved engine drafts under provider IDs (`ollama`, `compatible`, etc.) or `cli/<runtime>`. The top-level fields remain authoritative for translation and preserve compatibility with existing configurations. Old settings acquire profiles on their next save. Remembered credentials remain in the same private configuration file; use environment variables if you prefer not to save them.
 

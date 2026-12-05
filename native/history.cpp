@@ -1,0 +1,780 @@
+#include "history.hpp"
+#include "design.hpp"
+#include "i18n.hpp"
+#include "modes.hpp"
+
+#include <QtWidgets>
+
+namespace {
+
+constexpr int EntryRole = Qt::UserRole + 1;
+// Transparent margin around the panel body for its soft shadow.
+constexpr int shadowMargin = 12;
+constexpr int rowHeight = 82;
+constexpr int listLimit = 200;
+
+enum class Action { None, Copy, Star, Delete };
+
+QString originLabel(const QString &origin) {
+    if (origin == "selection")
+        return UiText::tr("Selection");
+    if (origin == "snapshot")
+        return UiText::tr("Snapshot");
+    if (origin == "dictation")
+        return UiText::tr("Dictation");
+    return {};
+}
+QString routeLabel(const QJsonObject &entry) {
+    auto source = entry["source"].toString();
+    if (source.isEmpty() || source == "auto")
+        source = UiText::tr("Auto");
+    return source.toUpper() + QStringLiteral(" → ") + entry["target"].toString().toUpper();
+}
+QColor starColor() { return Design::theme().dark ? QColor("#ffcc4d") : QColor("#e0a100"); }
+
+// Hover actions sit in the top-right corner of a row, where the time is shown otherwise.
+QRect actionRect(const QRect &row, Action action) {
+    const int size = 28, slot = action == Action::Delete ? 0 : action == Action::Star ? 1 : 2;
+    return {row.right() - 14 - (slot + 1) * size - slot * 2, row.top() + 7, size, size};
+}
+Action actionAt(const QRect &row, const QPoint &point) {
+    for (auto action : {Action::Copy, Action::Star, Action::Delete})
+        if (actionRect(row, action).contains(point))
+            return action;
+    return Action::None;
+}
+
+class HistoryView : public QListView {
+  public:
+    QPersistentModelIndex hoverIndex;
+    Action hoverAction = Action::None;
+    std::function<void(const QModelIndex &, Action)> act;
+    std::function<void(const QModelIndex &)> open;
+
+    explicit HistoryView(QWidget *parent) : QListView(parent) {
+        setMouseTracking(true);
+        setAttribute(Qt::WA_Hover);
+    }
+    void moveCurrent(int step) {
+        const int rows = model()->rowCount();
+        if (!rows)
+            return;
+        const int row =
+            std::clamp(currentIndex().isValid() ? currentIndex().row() + step : 0, 0, rows - 1);
+        setCurrentIndex(model()->index(row, 0));
+        scrollTo(currentIndex());
+    }
+
+  protected:
+    void setHover(const QModelIndex &index, Action action) {
+        if (index == hoverIndex && action == hoverAction)
+            return;
+        if (hoverIndex.isValid())
+            viewport()->update(visualRect(hoverIndex));
+        hoverIndex = index;
+        hoverAction = action;
+        if (index.isValid())
+            viewport()->update(visualRect(index));
+        viewport()->setCursor(index.isValid() ? Qt::PointingHandCursor : Qt::ArrowCursor);
+    }
+    void mouseMoveEvent(QMouseEvent *event) override {
+        const auto index = indexAt(event->position().toPoint());
+        setHover(index, index.isValid() ? actionAt(visualRect(index), event->position().toPoint())
+                                        : Action::None);
+        QListView::mouseMoveEvent(event);
+    }
+    void leaveEvent(QEvent *event) override {
+        setHover({}, Action::None);
+        QListView::leaveEvent(event);
+    }
+    void mouseReleaseEvent(QMouseEvent *event) override {
+        QListView::mouseReleaseEvent(event);
+        const auto index = indexAt(event->position().toPoint());
+        if (event->button() != Qt::LeftButton || !index.isValid())
+            return;
+        const auto action = actionAt(visualRect(index), event->position().toPoint());
+        if (action != Action::None) {
+            if (act)
+                act(index, action);
+        } else if (open) {
+            open(index);
+        }
+    }
+    void keyPressEvent(QKeyEvent *event) override {
+        if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) &&
+            currentIndex().isValid() && open) {
+            open(currentIndex());
+            return;
+        }
+        if (event->key() == Qt::Key_Delete && currentIndex().isValid() && act) {
+            act(currentIndex(), Action::Delete);
+            return;
+        }
+        QListView::keyPressEvent(event);
+    }
+    bool viewportEvent(QEvent *event) override {
+        if (event->type() == QEvent::ToolTip) {
+            auto *help = static_cast<QHelpEvent *>(event);
+            const auto index = indexAt(help->pos());
+            const auto entry = index.data(EntryRole).toJsonObject();
+            QString tip;
+            switch (index.isValid() ? actionAt(visualRect(index), help->pos()) : Action::None) {
+            case Action::Copy:
+                tip = UiText::tr("Copy translation");
+                break;
+            case Action::Star:
+                tip = entry["pinned"].toBool() ? UiText::tr("Remove star")
+                                               : UiText::tr("Star this translation");
+                break;
+            case Action::Delete:
+                tip = UiText::tr("Delete from history");
+                break;
+            case Action::None:
+                break;
+            }
+            if (tip.isEmpty())
+                QToolTip::hideText();
+            else
+                QToolTip::showText(help->globalPos(), tip, viewport());
+            return true;
+        }
+        return QListView::viewportEvent(event);
+    }
+};
+
+// Route and origin, then the original and its translation, each on one line.
+class EntryDelegate : public QStyledItemDelegate {
+    HistoryView *view;
+
+  public:
+    explicit EntryDelegate(HistoryView *owner) : QStyledItemDelegate(owner), view(owner) {}
+    QSize sizeHint(const QStyleOptionViewItem &, const QModelIndex &) const override {
+        return {320, rowHeight};
+    }
+    void paint(QPainter *p, const QStyleOptionViewItem &option,
+               const QModelIndex &index) const override {
+        const auto &t = Design::theme();
+        const auto entry = index.data(EntryRole).toJsonObject();
+        const QRect row = option.rect.adjusted(0, 2, 0, -2);
+        const bool hovered = view->hoverIndex == index;
+        const bool selected = option.state & QStyle::State_Selected;
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing);
+        if (selected || hovered) {
+            QColor fill = t.accent;
+            fill.setAlpha(selected ? (t.dark ? 70 : 30) : (t.dark ? 34 : 16));
+            p->setPen(Qt::NoPen);
+            p->setBrush(fill);
+            p->drawRoundedRect(QRectF(row), 12, 12);
+        }
+        const QRect inner = row.adjusted(14, 0, -14, 0);
+        QFont font = option.font;
+        // Route as a small accent capsule.
+        QFont chip = font;
+        chip.setPixelSize(10);
+        chip.setWeight(QFont::DemiBold);
+        chip.setLetterSpacing(QFont::AbsoluteSpacing, .6);
+        const QString route = routeLabel(entry);
+        const QFontMetrics chipMetrics(chip);
+        const QRect chipRect(inner.left(), row.top() + 12,
+                             chipMetrics.horizontalAdvance(route) + 14, 19);
+        QColor chipFill = t.accent;
+        chipFill.setAlpha(t.dark ? 56 : 26);
+        p->setPen(Qt::NoPen);
+        p->setBrush(chipFill);
+        p->drawRoundedRect(QRectF(chipRect), 9.5, 9.5);
+        p->setFont(chip);
+        p->setPen(t.dark ? t.accent.lighter(150) : t.accent.darker(115));
+        p->drawText(chipRect, Qt::AlignCenter, route);
+        QFont small = font;
+        small.setPixelSize(11);
+        p->setFont(small);
+        p->setPen(t.secondary());
+        const QString origin = originLabel(entry["origin"].toString());
+        if (!origin.isEmpty())
+            p->drawText(QRect(chipRect.right() + 9, chipRect.top(), 140, chipRect.height()),
+                        Qt::AlignLeft | Qt::AlignVCenter, origin);
+        if (hovered) {
+            for (auto action : {Action::Copy, Action::Star, Action::Delete}) {
+                const QRectF box = actionRect(row, action);
+                if (view->hoverAction == action) {
+                    p->setPen(Qt::NoPen);
+                    p->setBrush(t.dark ? QColor(255, 255, 255, 30) : QColor(0, 0, 0, 16));
+                    p->drawEllipse(box);
+                }
+                const bool starred = action == Action::Star && entry["pinned"].toBool();
+                const QString glyph = action == Action::Copy   ? "copy"
+                                      : action == Action::Star ? (starred ? "starred" : "star")
+                                                               : "trash";
+                QColor ink = view->hoverAction == action ? t.ink() : t.secondary();
+                if (starred)
+                    ink = starColor();
+                Design::drawGlyph(*p, glyph, box.adjusted(6, 6, -6, -6), ink);
+            }
+        } else {
+            const QString when = History::relativeTime(qint64(entry["time"].toDouble()),
+                                                       QDateTime::currentMSecsSinceEpoch());
+            const QRect timeRect(inner.right() - 160, chipRect.top(), 160, chipRect.height());
+            p->drawText(timeRect, Qt::AlignRight | Qt::AlignVCenter, when);
+            if (entry["pinned"].toBool()) {
+                const int width = QFontMetrics(small).horizontalAdvance(when);
+                Design::drawGlyph(*p, "starred",
+                                  QRectF(inner.right() - width - 19, chipRect.top() + 2, 14, 14),
+                                  starColor());
+            }
+        }
+        // The original in full ink, its translation quieter, in the target's font.
+        QFont text = font;
+        text.setPixelSize(13);
+        const QRect sourceRect(inner.left(), row.top() + 37, inner.width(), 19);
+        const QRect resultRect(inner.left(), row.top() + 57, inner.width(), 19);
+        const QString source = entry["source_text"].toString().simplified();
+        const QString result = entry["text"].toString().simplified();
+        QFont sourceFont = Design::textFont(text, entry["source"].toString());
+        sourceFont.setPixelSize(13);
+        sourceFont.setWeight(QFont::Medium);
+        p->setFont(sourceFont);
+        p->setPen(t.ink());
+        p->drawText(
+            sourceRect, Qt::AlignLeft | Qt::AlignVCenter,
+            QFontMetrics(sourceFont).elidedText(source, Qt::ElideRight, sourceRect.width()));
+        QFont resultFont = Design::textFont(text, entry["target"].toString());
+        resultFont.setPixelSize(13);
+        p->setFont(resultFont);
+        p->setPen(t.secondary());
+        p->drawText(
+            resultRect, Qt::AlignLeft | Qt::AlignVCenter,
+            QFontMetrics(resultFont).elidedText(result, Qt::ElideRight, resultRect.width()));
+        p->restore();
+    }
+};
+
+GlassButton *iconButton(const QString &glyph, const QString &name, int size = 30) {
+    auto *button = new GlassButton;
+    button->setProperty("glyph", glyph);
+    button->setProperty("quiet", true);
+    button->setFixedSize(size, size);
+    button->setCursor(Qt::PointingHandCursor);
+    button->setAccessibleName(name);
+    button->setToolTip(name);
+    return button;
+}
+
+class HistoryPanel;
+QList<QPointer<HistoryPanel>> &panels() {
+    static QList<QPointer<HistoryPanel>> list;
+    return list;
+}
+
+// The history sheet lives inside the translator window, like the language list: it never needs
+// a separate Wayland surface, and keyboard focus stays in the window.
+class HistoryPanel : public QFrame {
+    QPointer<QWidget> owner;
+    QPointer<QWidget> returnFocus;
+    QLabel *summary, *notice, *emptyTitle, *emptyDetail;
+    QLineEdit *search;
+    GlassButton *starredOnly, *clearAll, *closeButton, *confirmClear;
+    QWidget *confirm, *emptyState;
+    HistoryView *view;
+    QStandardItemModel model;
+    QTimer debounce, flashTimer;
+    QString requestedQuery;
+    bool requestedPinned = false;
+    int total = 0;
+    QString summaryText;
+
+    static void send(const QJsonObject &message) {
+        if (Modes::host().send)
+            Modes::host().send(message);
+    }
+    void place() {
+        if (!owner)
+            return;
+        // Below the header row and inside the window's content margins.
+        // From the margins, not the layout's rectangle: adding this panel invalidates that.
+        QRect area = owner->layout()
+                         ? owner->rect().marginsRemoved(owner->layout()->contentsMargins())
+                         : owner->rect().adjusted(44, 42, -44, -40);
+        int top = area.top() + 46;
+        if (auto *button = owner->findChild<QWidget *>("historyButton"))
+            top = button->mapTo(owner, QPoint(0, button->height())).y() + 10;
+        area.setTop(top);
+        setGeometry(area.adjusted(-shadowMargin, -shadowMargin, shadowMargin, shadowMargin + 4));
+    }
+    void updateSummary() {
+        summaryText = UiText::tr("%n saved", nullptr, total);
+        if (!flashTimer.isActive())
+            summary->setText(total ? summaryText : QString());
+        clearAll->setEnabled(total > 0);
+    }
+    void flash(const QString &text) {
+        summary->setText(text);
+        flashTimer.start(1400);
+    }
+    void updateEmptyState(bool enabled) {
+        const bool empty = model.rowCount() == 0;
+        view->setVisible(!empty);
+        emptyState->setVisible(empty);
+        notice->setVisible(!enabled);
+        if (!empty)
+            return;
+        if (!enabled && total == 0) {
+            emptyTitle->setText(UiText::tr("History is off"));
+            emptyDetail->setText(UiText::tr("Turn on “Keep translation history” in Settings → "
+                                            "Modes to find your translations here later."));
+        } else if (!requestedQuery.trimmed().isEmpty()) {
+            emptyTitle->setText(UiText::tr("No matches"));
+            emptyDetail->setText(
+                UiText::tr("Nothing in your history contains “%1”.").arg(requestedQuery.trimmed()));
+        } else if (requestedPinned) {
+            emptyTitle->setText(UiText::tr("No starred translations"));
+            emptyDetail->setText(
+                UiText::tr("Star a translation to keep it here. Starred entries are never "
+                           "removed to make room."));
+        } else {
+            emptyTitle->setText(UiText::tr("No translations yet"));
+            emptyDetail->setText(UiText::tr("Your translations appear here, newest first.\n"
+                                            "They stay on this computer."));
+        }
+    }
+    void setConfirming(bool confirming) {
+        confirm->setVisible(confirming);
+        clearAll->setVisible(!confirming);
+        if (confirming)
+            confirmClear->setFocus();
+        else if (isVisible())
+            search->setFocus();
+    }
+    void act(const QModelIndex &index, Action action) {
+        auto entry = index.data(EntryRole).toJsonObject();
+        const auto id = entry["id"].toString();
+        switch (action) {
+        case Action::Copy:
+            QGuiApplication::clipboard()->setText(entry["text"].toString());
+            flash(UiText::tr("Translation copied"));
+            break;
+        case Action::Star: {
+            const bool pinned = !entry["pinned"].toBool();
+            entry["pinned"] = pinned;
+            model.setData(index, QVariant(entry), EntryRole);
+            send({{"type", "history_pin"}, {"id", id}, {"pinned", pinned}});
+            break;
+        }
+        case Action::Delete:
+            model.removeRow(index.row());
+            total = std::max(0, total - 1);
+            updateSummary();
+            updateEmptyState(notice->isHidden());
+            send({{"type", "history_delete"}, {"id", id}});
+            break;
+        case Action::None:
+            break;
+        }
+    }
+    void open(const QModelIndex &index) {
+        const auto entry = index.data(EntryRole).toJsonObject();
+        dismiss();
+        if (Modes::host().showTranslation)
+            Modes::host().showTranslation(entry);
+    }
+
+  protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const auto &t = Design::theme();
+        const QRectF body =
+            QRectF(rect()).adjusted(shadowMargin, shadowMargin, -shadowMargin, -shadowMargin - 4);
+        const qreal radius = 20;
+        // A soft, slightly lowered shadow so the sheet reads as lifted above the panes.
+        p.setPen(Qt::NoPen);
+        for (int i = shadowMargin; i > 0; --i) {
+            const qreal fade = 1 - qreal(i) / shadowMargin;
+            p.setBrush(QColor(0, 0, 0, int((t.dark ? 9 : 5) * fade * fade + .5)));
+            p.drawRoundedRect(body.adjusted(-i, -i + 3, i, i + 3), radius + i, radius + i);
+        }
+        // Opaque: without a backdrop blur, text from the panes underneath would only add noise.
+        p.setBrush(t.dark ? QColor("#2a2a2e") : QColor("#fbfbfd"));
+        p.setPen(QPen(t.highContrast ? t.ink()
+                      : t.dark       ? QColor(255, 255, 255, 30)
+                                     : QColor(0, 0, 0, 26),
+                      1));
+        p.drawRoundedRect(body.adjusted(.5, .5, -.5, -.5), radius, radius);
+    }
+    bool eventFilter(QObject *watched, QEvent *event) override {
+        if (watched == owner) {
+            if (event->type() == QEvent::Resize && isVisible())
+                place();
+            else if (event->type() == QEvent::Hide)
+                dismiss(false);
+            return false;
+        }
+        if (event->type() == QEvent::ShortcutOverride) {
+            // Escape belongs to the panel, not the window's "hide translator" shortcut.
+            if (static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape) {
+                event->accept();
+                return true;
+            }
+        } else if (event->type() == QEvent::KeyPress) {
+            auto *key = static_cast<QKeyEvent *>(event);
+            if (key->key() == Qt::Key_Escape) {
+                if (confirm->isVisible())
+                    setConfirming(false);
+                else if (watched == search && !search->text().isEmpty())
+                    search->clear();
+                else
+                    dismiss();
+                return true;
+            }
+            if (watched == search && (key->key() == Qt::Key_Down || key->key() == Qt::Key_Up)) {
+                view->moveCurrent(key->key() == Qt::Key_Down ? 1 : -1);
+                return true;
+            }
+            if (watched == search &&
+                (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter)) {
+                if (!view->currentIndex().isValid())
+                    view->moveCurrent(0);
+                if (view->currentIndex().isValid())
+                    open(view->currentIndex());
+                return true;
+            }
+        }
+        return QFrame::eventFilter(watched, event);
+    }
+
+  public:
+    explicit HistoryPanel(QWidget *window) : QFrame(window), owner(window) {
+        setObjectName("historyPanel");
+        setAttribute(Qt::WA_TranslucentBackground);
+        setAccessibleName(UiText::tr("Translation history"));
+        setStyleSheet("QLabel#historyTitle, QLabel#historyEmptyTitle { font-size: 15px; "
+                      "font-weight: 600; letter-spacing: -0.2px; }"
+                      "QListView { background: transparent; border: none; }");
+        auto *layout = new QVBoxLayout(this);
+        layout->setContentsMargins(shadowMargin + 14, shadowMargin + 12, shadowMargin + 10,
+                                   shadowMargin + 14);
+        layout->setSpacing(10);
+
+        auto *header = new QHBoxLayout;
+        header->setSpacing(6);
+        auto *title = new QLabel(UiText::tr("History"));
+        title->setObjectName("historyTitle");
+        header->addWidget(title);
+        summary = new QLabel;
+        summary->setObjectName("muted");
+        summary->setAccessibleName(UiText::tr("History status"));
+        header->addSpacing(4);
+        header->addWidget(summary);
+        header->addStretch();
+        starredOnly = iconButton("star", UiText::tr("Show starred only"));
+        starredOnly->setObjectName("historyStarredOnly");
+        starredOnly->setCheckable(true);
+        header->addWidget(starredOnly);
+        clearAll = new GlassButton(UiText::tr("Clear all"));
+        clearAll->setObjectName("historyClearAll");
+        clearAll->setProperty("quiet", true);
+        clearAll->setCursor(Qt::PointingHandCursor);
+        clearAll->setFixedHeight(30);
+        header->addWidget(clearAll);
+        closeButton = iconButton("close", UiText::tr("Close history"));
+        closeButton->setObjectName("historyClose");
+        header->addWidget(closeButton);
+        layout->addLayout(header);
+
+        search = new QLineEdit;
+        search->setObjectName("historySearch");
+        search->setPlaceholderText(UiText::tr("Search history"));
+        search->setAccessibleName(UiText::tr("Search history"));
+        search->setClearButtonEnabled(true);
+        search->addAction(Design::icon("search"), QLineEdit::LeadingPosition);
+        layout->addWidget(search);
+
+        confirm = new QWidget;
+        confirm->setObjectName("historyConfirm");
+        auto *confirmRow = new QHBoxLayout(confirm);
+        confirmRow->setContentsMargins(4, 0, 0, 0);
+        confirmRow->setSpacing(6);
+        auto *question = new QLabel(UiText::tr("Delete all history? Starred entries too."));
+        question->setWordWrap(true);
+        confirmRow->addWidget(question, 1);
+        auto *cancel = new GlassButton(UiText::tr("Cancel"));
+        cancel->setObjectName("historyConfirmCancel");
+        cancel->setFixedHeight(30);
+        confirmRow->addWidget(cancel);
+        auto *clear = confirmClear = new GlassButton(UiText::tr("Clear all"));
+        // The accent "primary" style marks the one deliberate action in this strip.
+        clear->setObjectName("primary");
+        clear->setFixedHeight(30);
+        clear->setAccessibleName(UiText::tr("Confirm clearing all history"));
+        confirmRow->addWidget(clear);
+        confirm->hide();
+        layout->addWidget(confirm);
+
+        notice = new QLabel(UiText::tr("History is off. New translations are not saved."));
+        notice->setObjectName("muted");
+        notice->setWordWrap(true);
+        notice->hide();
+        layout->addWidget(notice);
+
+        view = new HistoryView(this);
+        view->setObjectName("historyList");
+        view->setAccessibleName(UiText::tr("Saved translations"));
+        view->setFrameShape(QFrame::NoFrame);
+        view->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        view->setSelectionMode(QAbstractItemView::SingleSelection);
+        view->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        view->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        view->setUniformItemSizes(true);
+        view->viewport()->setAutoFillBackground(false);
+        view->setItemDelegate(new EntryDelegate(view));
+        view->setModel(&model);
+        view->act = [this](const QModelIndex &index, Action action) { act(index, action); };
+        view->open = [this](const QModelIndex &index) { open(index); };
+        layout->addWidget(view, 1);
+
+        emptyState = new QWidget;
+        auto *emptyLayout = new QVBoxLayout(emptyState);
+        emptyLayout->setContentsMargins(36, 0, 36, 40);
+        emptyLayout->setSpacing(6);
+        emptyLayout->addStretch();
+        emptyTitle = new QLabel;
+        emptyTitle->setObjectName("historyEmptyTitle");
+        emptyTitle->setAlignment(Qt::AlignCenter);
+        emptyLayout->addWidget(emptyTitle);
+        emptyDetail = new QLabel;
+        emptyDetail->setObjectName("muted");
+        emptyDetail->setAlignment(Qt::AlignCenter);
+        emptyDetail->setWordWrap(true);
+        emptyLayout->addWidget(emptyDetail);
+        emptyLayout->addStretch();
+        layout->addWidget(emptyState, 1);
+        emptyState->hide();
+
+        debounce.setSingleShot(true);
+        debounce.setInterval(90);
+        flashTimer.setSingleShot(true);
+        connect(&flashTimer, &QTimer::timeout, this,
+                [this] { summary->setText(total ? summaryText : QString()); });
+        connect(&debounce, &QTimer::timeout, this, [this] { request(); });
+        connect(search, &QLineEdit::textChanged, this, [this] { debounce.start(); });
+        connect(starredOnly, &QPushButton::toggled, this, [this](bool on) {
+            starredOnly->setProperty("glyph", on ? "starred" : "star");
+            starredOnly->update();
+            request();
+        });
+        connect(clearAll, &QPushButton::clicked, this, [this] { setConfirming(true); });
+        connect(cancel, &QPushButton::clicked, this, [this] { setConfirming(false); });
+        connect(clear, &QPushButton::clicked, this, [this] {
+            setConfirming(false);
+            model.clear();
+            total = 0;
+            updateSummary();
+            updateEmptyState(notice->isHidden());
+            send({{"type", "history_clear"}});
+        });
+        connect(closeButton, &QPushButton::clicked, this, [this] { dismiss(); });
+        for (QObject *child : {static_cast<QObject *>(search), static_cast<QObject *>(view),
+                               static_cast<QObject *>(clearAll), static_cast<QObject *>(cancel),
+                               static_cast<QObject *>(clear), static_cast<QObject *>(starredOnly),
+                               static_cast<QObject *>(closeButton)})
+            child->installEventFilter(this);
+        window->installEventFilter(this);
+        panels().append(this);
+        hide();
+    }
+    ~HistoryPanel() override { panels().removeAll(this); }
+    void request() {
+        debounce.stop();
+        requestedQuery = search->text();
+        requestedPinned = starredOnly->isChecked();
+        send({{"type", "history_list"},
+              {"query", requestedQuery},
+              {"limit", listLimit},
+              {"pinned", requestedPinned}});
+    }
+    void present() {
+        returnFocus = QApplication::focusWidget();
+        place();
+        show();
+        raise();
+        Design::fadeIn(this);
+        setConfirming(false);
+        search->setFocus(Qt::ShortcutFocusReason);
+        search->selectAll();
+        request();
+    }
+    void dismiss(bool restoreFocus = true) {
+        if (isHidden())
+            return;
+        debounce.stop();
+        hide();
+        if (restoreFocus && returnFocus && returnFocus->isVisible())
+            returnFocus->setFocus(Qt::OtherFocusReason);
+        else if (restoreFocus && owner)
+            if (auto *source = owner->findChild<QPlainTextEdit *>("sourceText"))
+                source->setFocus(Qt::OtherFocusReason);
+    }
+    void receive(const QJsonObject &message) {
+        const auto type = message["type"].toString();
+        if (type == "history_changed") {
+            if (isVisible())
+                request();
+        } else if (type == "history_error") {
+            flash(message["text"].toString());
+        } else if (type == "history_items") {
+            // Typing faster than the reply: only the answer to the latest query is shown.
+            if (message["query"].toString() != requestedQuery ||
+                message["pinned"].toBool() != requestedPinned)
+                return;
+            const QJsonValue current =
+                view->currentIndex().data(EntryRole).toJsonObject().value("id");
+            model.clear();
+            int currentRow = -1;
+            for (const auto &value : message["items"].toArray()) {
+                const auto entry = value.toObject();
+                auto *item = new QStandardItem;
+                item->setData(QVariant(entry), EntryRole);
+                // What a screen reader announces for the row.
+                item->setData(UiText::tr("%1: %2 — %3")
+                                  .arg(routeLabel(entry), entry["source_text"].toString(),
+                                       entry["text"].toString()),
+                              Qt::DisplayRole);
+                item->setEditable(false);
+                if (entry["id"] == current)
+                    currentRow = model.rowCount();
+                model.appendRow(item);
+            }
+            if (currentRow >= 0)
+                view->setCurrentIndex(model.index(currentRow, 0));
+            total = message["total"].toInt();
+            updateSummary();
+            updateEmptyState(message["enabled"].toBool(true));
+        }
+    }
+};
+
+HistoryPanel *panelFor(QWidget *window) {
+    for (const auto &panel : panels())
+        if (panel && panel->parentWidget() == window)
+            return panel;
+    return nullptr;
+}
+
+} // namespace
+
+namespace History {
+
+QString relativeTime(qint64 time, qint64 now) {
+    const qint64 seconds = std::max<qint64>(0, (now - time) / 1000);
+    if (seconds < 60)
+        return UiText::tr("Just now");
+    if (seconds < 3600)
+        return UiText::tr("%n min ago", nullptr, int(seconds / 60));
+    const QDate then = QDateTime::fromMSecsSinceEpoch(time).date();
+    const QDate today = QDateTime::fromMSecsSinceEpoch(now).date();
+    const qint64 days = then.daysTo(today);
+    if (days <= 0)
+        return UiText::tr("%n h ago", nullptr, int(seconds / 3600));
+    if (days == 1)
+        return UiText::tr("Yesterday");
+    if (days < 7)
+        return QLocale().standaloneDayName(then.dayOfWeek(), QLocale::LongFormat);
+    return QLocale().toString(then, then.year() == today.year() ? "d MMM" : "d MMM yyyy");
+}
+
+void toggle(QWidget *window) {
+    if (!window)
+        return;
+    auto *panel = panelFor(window);
+    if (!panel)
+        panel = new HistoryPanel(window);
+    if (panel->isVisible())
+        panel->dismiss();
+    else
+        panel->present();
+}
+
+QWidget *panel(QWidget *window) { return panelFor(window); }
+
+void attachButton(QBoxLayout *layout, int index) {
+    const QKeySequence keys(Qt::CTRL | Qt::Key_H);
+    auto *button = iconButton("history", UiText::tr("Translation history"), 34);
+    button->setObjectName("historyButton");
+    button->setToolTip(
+        UiText::tr("Translation history · %1").arg(keys.toString(QKeySequence::NativeText)));
+    layout->insertWidget(index, button);
+    QObject::connect(button, &QPushButton::clicked, button, [button] { toggle(button->window()); });
+    auto *shortcut = new QShortcut(keys, button);
+    shortcut->setContext(Qt::WindowShortcut);
+    QObject::connect(shortcut, &QShortcut::activated, button,
+                     [button] { toggle(button->window()); });
+}
+
+bool receive(const QJsonObject &message) {
+    if (!message["type"].toString().startsWith("history_"))
+        return false;
+    const auto open = panels();
+    for (const auto &panel : open)
+        if (panel)
+            panel->receive(message);
+    return true;
+}
+
+void addSettings(const Modes::SettingsPage &page, const QJsonObject &config) {
+    const auto options = config["history"].toObject();
+    page.addWidget(page.heading(UiText::tr("Translation history")));
+    auto *keep = new QCheckBox(UiText::tr("Keep translation history"));
+    keep->setObjectName("historyEnabled");
+    keep->setChecked(options["enabled"].toBool(true));
+    page.addWidget(keep);
+    page.addWidget(page.help(
+        UiText::tr("Saves translations on this computer only, so you can search and reopen "
+                   "them with %1. Turning this off stops saving; existing entries stay until "
+                   "you clear them.")
+            .arg(QKeySequence(Qt::CTRL | Qt::Key_H).toString(QKeySequence::NativeText))));
+    auto *row = new QWidget;
+    auto *rowLayout = new QHBoxLayout(row);
+    rowLayout->setContentsMargins(0, 0, 0, 0);
+    auto *clear = new GlassButton(UiText::tr("Clear history…"));
+    clear->setObjectName("historyClear");
+    clear->setCursor(Qt::PointingHandCursor);
+    rowLayout->addWidget(clear);
+    rowLayout->addStretch();
+    page.addWidget(row);
+    // Two presses: the first asks, the second clears. The question expires on its own.
+    auto *expire = new QTimer(clear);
+    expire->setSingleShot(true);
+    expire->setInterval(5000);
+    const auto reset = [clear] {
+        clear->setText(UiText::tr("Clear history…"));
+        clear->setProperty("armed", false);
+    };
+    QObject::connect(expire, &QTimer::timeout, clear, reset);
+    QObject::connect(clear, &QPushButton::clicked, clear, [clear, expire, reset] {
+        if (!clear->property("armed").toBool()) {
+            clear->setText(UiText::tr("Delete all history? Press again"));
+            clear->setProperty("armed", true);
+            expire->start();
+            return;
+        }
+        expire->stop();
+        if (Modes::host().send)
+            Modes::host().send({{"type", "history_clear"}});
+        reset();
+        clear->setText(UiText::tr("History cleared"));
+        clear->setEnabled(false);
+        QTimer::singleShot(2000, clear, [clear, reset] {
+            clear->setEnabled(true);
+            reset();
+        });
+    });
+    page.collectors->append([keep, options](QJsonObject &candidate) {
+        auto history = options;
+        history["enabled"] = keep->isChecked();
+        if (!history.contains("max_entries"))
+            history["max_entries"] = 500;
+        candidate["history"] = history;
+    });
+}
+
+} // namespace History

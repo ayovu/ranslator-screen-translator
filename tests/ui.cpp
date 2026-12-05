@@ -3290,6 +3290,234 @@ class UiTests : public QObject {
             }
         }
     }
+
+    static QJsonObject historyEntry(const QString &id, qint64 age, const QString &source,
+                                    const QString &text, const QString &from, const QString &to,
+                                    const QString &origin, bool pinned = false) {
+        return {{"id", id},
+                {"time", double(QDateTime::currentMSecsSinceEpoch() - age)},
+                {"origin", origin},
+                {"source_text", source},
+                {"text", text},
+                {"source", from},
+                {"target", to},
+                {"requested_source", "auto"},
+                {"requested_target", to == "de" ? "de" : "auto"},
+                {"provider", "google"},
+                {"pinned", pinned}};
+    }
+    static QJsonArray historyItems() {
+        return {historyEntry("e1", 40 * 1000, "Good morning, see you at the station at nine.",
+                             "Доброе утро, увидимся на вокзале в девять.", "en", "ru", "selection"),
+                historyEntry(
+                    "e2", 25 * 60 * 1000, "The repository is configured for reproducible builds.",
+                    "Репозиторий настроен для воспроизводимых сборок.", "en", "ru", "window", true),
+                historyEntry("e3", 5 * 3600 * 1000, "Wie geht es dir heute?", "How are you today?",
+                             "de", "en", "snapshot"),
+                historyEntry("e4", 2 * 86400 * 1000, "明日の会議は十時からです。",
+                             "Tomorrow's meeting starts at ten.", "ja", "en", "window"),
+                historyEntry("e5", 9 * 86400 * 1000, "Merci pour votre aide précieuse.",
+                             "Thank you for your valuable help.", "fr", "de", "dictation")};
+    }
+    static void historyReply(const QJsonArray &items, const QString &query = {},
+                             bool enabled = true, bool pinned = false, int total = 5) {
+        History::receive({{"type", "history_items"},
+                          {"items", items},
+                          {"query", query},
+                          {"pinned", pinned},
+                          {"total", total},
+                          {"enabled", enabled}});
+    }
+    // Centre of a row's hover action: 0 delete, 1 star, 2 copy (right to left).
+    static QPoint historyAction(QListView *list, int row, int slot) {
+        const QRect rect = list->visualRect(list->model()->index(row, 0)).adjusted(0, 2, 0, -2);
+        return {rect.right() - 14 - (slot + 1) * 28 - slot * 2 + 14, rect.top() + 7 + 14};
+    }
+    void history_relative_times_read_naturally() {
+        const qint64 now = QDateTime(QDate(2026, 12, 5), QTime(15, 0)).toMSecsSinceEpoch();
+        QCOMPARE(History::relativeTime(now - 20 * 1000, now), "Just now");
+        QCOMPARE(History::relativeTime(now - 5 * 60 * 1000, now), "5 min ago");
+        QCOMPARE(History::relativeTime(now - 3 * 3600 * 1000, now), "3 h ago");
+        QCOMPARE(History::relativeTime(now - 20 * 3600 * 1000, now), "Yesterday");
+        QVERIFY(!History::relativeTime(now - 3 * 86400 * 1000, now).isEmpty());
+        QVERIFY(History::relativeTime(now - 400LL * 86400 * 1000, now).contains("2025"));
+    }
+    void history_panel_searches_stars_copies_deletes_and_reopens_without_translating() {
+        auto config = defaults();
+        Window window(config, true);
+        window.resize(564, 720);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto *button = window.findChild<QPushButton *>("historyButton");
+        QVERIFY(button && button->isVisible());
+        messages.clear();
+        button->click();
+        auto *panel = History::panel(&window);
+        QVERIFY(panel && panel->isVisible());
+        QCOMPARE(sent["type"].toString(), "history_list");
+        QCOMPARE(sent["query"].toString(), "");
+        // The panel sits below the header and inside the window.
+        QVERIFY(panel->geometry().top() > button->geometry().bottom() - 12);
+        QVERIFY(window.rect().contains(panel->geometry()));
+        historyReply(historyItems());
+        auto *list = panel->findChild<QListView *>("historyList");
+        QVERIFY(list && list->isVisible());
+        QCOMPARE(list->model()->rowCount(), 5);
+
+        // Search sends the query; a late answer to an older query is ignored.
+        auto *search = panel->findChild<QLineEdit *>("historySearch");
+        QVERIFY(search && search->hasFocus());
+        QTest::keyClicks(search, "station");
+        QTRY_COMPARE(sent["query"].toString(), "station");
+        historyReply({});
+        QCOMPARE(list->model()->rowCount(), 5);
+        historyReply({historyItems()[0]}, "station");
+        QCOMPARE(list->model()->rowCount(), 1);
+        historyReply({}, "station");
+        QVERIFY(!list->isVisible());
+        auto *emptyTitle = panel->findChild<QLabel *>("historyEmptyTitle");
+        QVERIFY(emptyTitle && emptyTitle->isVisible());
+        QCOMPARE(emptyTitle->text(), "No matches");
+        // Escape clears the search first.
+        QTest::keyClick(search, Qt::Key_Escape);
+        QVERIFY(search->text().isEmpty() && panel->isVisible());
+        QTRY_COMPARE(sent["query"].toString(), "");
+        historyReply(historyItems());
+
+        // Hover actions: star, copy, delete.
+        QTest::mouseMove(list->viewport(), historyAction(list, 0, 1));
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, historyAction(list, 0, 1));
+        QCOMPARE(sent["type"].toString(), "history_pin");
+        QCOMPARE(sent["id"].toString(), "e1");
+        QCOMPARE(sent["pinned"].toBool(), true);
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, historyAction(list, 1, 1));
+        QCOMPARE(sent["id"].toString(), "e2");
+        QCOMPARE(sent["pinned"].toBool(), false);
+        QGuiApplication::clipboard()->clear();
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, historyAction(list, 2, 2));
+        QCOMPARE(QGuiApplication::clipboard()->text(), "How are you today?");
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, historyAction(list, 4, 0));
+        QCOMPARE(sent["type"].toString(), "history_delete");
+        QCOMPARE(sent["id"].toString(), "e5");
+        QCOMPARE(list->model()->rowCount(), 4);
+        // A change reported by the controller refreshes the open list.
+        History::receive({{"type", "history_changed"}});
+        QCOMPARE(sent["type"].toString(), "history_list");
+
+        // Choosing an entry shows it in the translator as it was, without a new request.
+        historyReply(historyItems());
+        messages.clear();
+        const QRect third = list->visualRect(list->model()->index(2, 0));
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, third.center() + QPoint(0, 20));
+        QVERIFY(!panel->isVisible());
+        for (const auto &message : messages)
+            QVERIFY(message["type"].toString() != "translate");
+        auto *source = window.findChild<QPlainTextEdit *>("sourceText");
+        auto *translation = window.findChild<QPlainTextEdit *>("translation");
+        QVERIFY(source && translation);
+        QCOMPARE(source->toPlainText(), "Wie geht es dir heute?");
+        QCOMPARE(translation->toPlainText(), "How are you today?");
+        QCOMPARE(window.findChild<QComboBox *>("language")->currentData().toString(), "auto");
+
+        // Clear all asks first; Escape closes the panel but not the translator.
+        History::toggle(&window);
+        QVERIFY(panel->isVisible());
+        historyReply(historyItems());
+        auto *clearAll = panel->findChild<QPushButton *>("historyClearAll");
+        auto *confirm = panel->findChild<QWidget *>("historyConfirm");
+        QVERIFY(clearAll && confirm && !confirm->isVisible());
+        messages.clear();
+        clearAll->click();
+        QVERIFY(confirm->isVisible());
+        QVERIFY(messages.isEmpty());
+        named(confirm, "Confirm clearing all history")->click();
+        QCOMPARE(sent["type"].toString(), "history_clear");
+        QVERIFY(!confirm->isVisible());
+        QCOMPARE(list->model()->rowCount(), 0);
+        QTest::keyClick(search, Qt::Key_Escape);
+        QVERIFY(!panel->isVisible());
+        QVERIFY(window.isVisible());
+
+        // Ctrl+H toggles the panel in the active translator window.
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        QTest::keyClick(&window, Qt::Key_H, Qt::ControlModifier);
+        QVERIFY(panel->isVisible());
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_H, Qt::ControlModifier);
+        QVERIFY(!panel->isVisible());
+    }
+    void history_settings_switch_and_clear_button() {
+        QWidget page;
+        auto *form = new QFormLayout(&page);
+        QList<std::function<void(QJsonObject &)>> collectors;
+        Modes::SettingsPage rows;
+        rows.addWidget = [form](QWidget *widget) { form->addRow(widget); };
+        rows.addField = [form](const QString &title, QWidget *field) {
+            form->addRow(title, field);
+        };
+        rows.setRowVisible = [form](QWidget *field, bool visible) {
+            form->setRowVisible(field, visible);
+        };
+        rows.heading = [](const QString &text) { return new QLabel(text); };
+        rows.help = [](const QString &text) { return new QLabel(text); };
+        rows.collectors = &collectors;
+        QList<QJsonObject> sentByPage;
+        const auto previous = Modes::host();
+        auto restore = qScopeGuard([previous] { Modes::setHost(previous); });
+        Modes::Host host;
+        host.send = [&sentByPage](QJsonObject message) { sentByPage.append(message); };
+        Modes::setHost(host);
+        Modes::addSettings(
+            rows, QJsonObject{{"history", QJsonObject{{"enabled", true}, {"max_entries", 300}}}});
+        auto *keep = page.findChild<QCheckBox *>("historyEnabled");
+        auto *clear = page.findChild<QPushButton *>("historyClear");
+        QVERIFY(keep && clear && keep->isChecked());
+        keep->setChecked(false);
+        QJsonObject candidate;
+        for (const auto &collect : collectors)
+            collect(candidate);
+        QCOMPARE(candidate["history"].toObject()["enabled"].toBool(), false);
+        QCOMPARE(candidate["history"].toObject()["max_entries"].toInt(), 300);
+        // Clearing takes a second, deliberate press.
+        clear->click();
+        QVERIFY(sentByPage.isEmpty());
+        clear->click();
+        QCOMPARE(sentByPage.size(), 1);
+        QCOMPARE(sentByPage[0]["type"].toString(), "history_clear");
+    }
+    void history_panel_renders_for_review() {
+        // Writes build/history-*.png for visual review in both themes.
+        for (const bool dark : {false, true}) {
+            auto config = defaults();
+            config["appearance"] = dark ? "dark" : "light";
+            Design::configure(config);
+            Window window(config, true);
+            window.resize(564, 720);
+            window.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&window));
+            const QString theme = dark ? "dark" : "light";
+            const QString prefix = QString(RANSLATOR_SOURCE_DIR) + "/build/history-";
+            History::toggle(&window);
+            auto *panel = History::panel(&window);
+            QVERIFY(panel);
+            historyReply({}, {}, true, false, 0);
+            Design::preview(&window).save(prefix + "empty-" + theme + ".png");
+            historyReply(historyItems());
+            auto *list = panel->findChild<QListView *>("historyList");
+            QTest::mouseMove(list->viewport(), historyAction(list, 1, 1));
+            const auto image = Design::preview(&window);
+            QVERIFY(image.save(prefix + "list-" + theme + ".png"));
+            named(panel, "Clear all")->click();
+            historyReply(historyItems(), {}, false);
+            Design::preview(&window).save(prefix + "confirm-off-" + theme + ".png");
+            window.resize(980, 720);
+            QCoreApplication::processEvents();
+            Design::preview(&window).save(prefix + "wide-" + theme + ".png");
+        }
+        // The panel's glyphs, drawn and from the desktop theme, among the others.
+        Design::glyphSheet().save(QString(RANSLATOR_SOURCE_DIR) + "/build/history-glyphs.png");
+        Design::configure(defaults());
+    }
 };
 QTEST_MAIN(UiTests)
 #include "ui.moc"

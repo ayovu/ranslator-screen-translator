@@ -1,4 +1,5 @@
 #include "modes.hpp"
+#include "history.hpp"
 #include "i18n.hpp"
 
 #include <QCheckBox>
@@ -43,6 +44,8 @@ bool receive(const QJsonObject &message) {
         return VisualSearch::receive(message);
     if (type.startsWith("dictate_"))
         return Dictation::receive(message);
+    if (type.startsWith("history_"))
+        return History::receive(message);
     return false;
 }
 void addSettings(const SettingsPage &page, const QJsonObject &config) {
@@ -77,5 +80,7 @@ void addSettings(const SettingsPage &page, const QJsonObject &config) {
             candidate["modes"] = modes;
         });
     }
+    // Translation history is not a mode, but its privacy switch belongs with these options.
+    History::addSettings(page, config);
 }
 } // namespace Modes
