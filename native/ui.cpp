@@ -15,7 +15,6 @@
 #include "placement.hpp"
 #include "portal.hpp"
 #include "reader.hpp"
-#include "search_panel.hpp"
 #include "shortcut_recorder.hpp"
 #include "x11.hpp"
 #ifdef Q_OS_MACOS
@@ -2656,9 +2655,6 @@ class Window : public GlassWindow {
             if (focus && isVisible() && QApplication::activeWindow() == this)
                 focus->setFocus(Qt::OtherFocusReason);
         });
-        // Search area may have opened its results window; it stays in front.
-        if (auto *results = SearchPanel::window(); results && results->isVisible())
-            Activation::bringToFront(results);
     }
     // A capture mode's button, tray entry or shortcut pressed while that mode runs ends it.
     void endCaptureMode(const QString &id) {
