@@ -106,7 +106,7 @@ struct App {
     #[cfg(target_os = "linux")]
     watcher: Option<ranslator::platform::linux::SelectionWatch>,
     focus: bool,
-    taps: [TapCounter; 4],
+    taps: [TapCounter; ranslator::config::BINDING_COUNT],
     shortcut_recording: bool,
     shortcut_resume_at: Option<Instant>,
     jobs: Jobs,
@@ -233,6 +233,21 @@ impl App {
                 self.ocr_jobs.stop();
                 self.regions.stop();
                 crate::emit(json!({"type":"capture"}));
+            }
+            // Optional modes. A disabled mode explains where to turn it on instead of
+            // silently ignoring the shortcut.
+            "screen_translate" | "visual_search" | "dictate" => {
+                if !self.config.modes.enabled(action) {
+                    crate::emit(json!({"type":"mode_disabled", "mode":action}));
+                    return;
+                }
+                if action != "dictate" {
+                    self.arm(ListenMode::Off);
+                    self.jobs.stop();
+                    self.ocr_jobs.stop();
+                    self.regions.stop();
+                }
+                crate::emit(json!({"type":"mode", "mode":action}));
             }
             _ => (),
         }
@@ -578,6 +593,17 @@ pub fn run(config: Config, tx: Sender<Event>, rx: Receiver<Event>) {
                                     json!({"type":"config_error", "text":e.to_string()}),
                                 ),
                             }
+                        }
+                        kind if ranslator::modes::IDS
+                            .iter()
+                            .any(|id| kind.starts_with(&format!("{id}_"))) =>
+                        {
+                            let context = ranslator::modes::Context {
+                                config: &app.config,
+                                resolved: &app.resolved,
+                                emit: std::sync::Arc::new(crate::emit),
+                            };
+                            ranslator::modes::handle(&context, &value);
                         }
                         _ => (),
                     }

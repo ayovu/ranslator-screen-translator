@@ -2,6 +2,7 @@ pub mod config;
 pub mod discovery;
 pub mod host;
 pub mod language;
+pub mod modes;
 pub mod ocr;
 pub mod packs;
 pub mod platform;

@@ -5,6 +5,7 @@
 #include "design.hpp"
 #include "gnome.hpp"
 #include "i18n.hpp"
+#include "modes.hpp"
 #include "portal.hpp"
 #include "reader.hpp"
 #include "shortcut_recorder.hpp"
@@ -1538,6 +1539,24 @@ class Window : public GlassWindow {
         }
         auto *screen = Capture::imageScreen(
             img, targetScreen ? targetScreen : Capture::fallbackScreen(), imageMetadata);
+        if (const auto purpose = std::exchange(capturePurpose, "snapshot"); purpose != "snapshot") {
+            // Optional modes work on the monitor the shortcut was used on.
+            QImage shot = img;
+            if (desktopImage || (imageMetadata && img.text("screen").isEmpty())) {
+                QList<QRect> geometries;
+                const auto outputs = QGuiApplication::screens();
+                for (auto *output : outputs)
+                    geometries.append(output->geometry());
+                const auto crops = Capture::desktopCrops(img.size(), geometries);
+                const int index = outputs.indexOf(screen);
+                if (index >= 0 && index < crops.size())
+                    shot = img.copy(crops[index]);
+            }
+            closeSnapshots();
+            hide();
+            Modes::captured(purpose, shot, screen);
+            return;
+        }
         auto outputs = QGuiApplication::screens();
         QList<QRect> geometries;
         for (auto *output : outputs)
@@ -1646,7 +1665,10 @@ class Window : public GlassWindow {
         return readingSelection ||
                (ignoreClipboardUntil.isValid() && ignoreClipboardUntil.elapsed() < 1500);
     }
-    void capture() {
+    // Who receives the next screenshot: Snapshot, or an optional mode (see modes.hpp).
+    QString capturePurpose = "snapshot";
+    void capture(const QString &purpose = "snapshot") {
+        capturePurpose = purpose;
         captureNeedsFrameDelay =
             isVisible() || (quick && quick->isVisible()) || (overlay && overlay->isVisible());
         ++quickPlacementGeneration;
@@ -1832,7 +1854,7 @@ class Window : public GlassWindow {
         QSet<QString> used;
         for (const auto &id : shortcutActions) {
             const auto sequence = candidate[id].toObject()["sequence"].toString().trimmed();
-            if (id == "translate_selection" && sequence.isEmpty())
+            if (optionalShortcutAction(id) && sequence.isEmpty())
                 continue;
             if (modifierOnly(sequence))
                 continue;
@@ -2251,8 +2273,8 @@ class Window : public GlassWindow {
             nav->setProperty("quiet", true);
             nav->setProperty(
                 "glyph",
-                QStringList{"language", "spark", "keyboard", "scan", "appearance", "power"}.value(
-                    index));
+                QStringList{"language", "spark", "keyboard", "scan", "appearance", "power", "select"}
+                    .value(index));
             nav->setMinimumHeight(42);
             nav->setCheckable(true);
             group->addButton(nav, index);
@@ -2609,7 +2631,8 @@ class Window : public GlassWindow {
             const QString title = id == "translate_selection" ? UiText::tr("Translate selection")
                                   : id == "once"              ? UiText::tr("Select once")
                                   : id == "continuous"        ? UiText::tr("Toggle continuous")
-                                                              : UiText::tr("Snapshot");
+                                  : id == "snapshot"          ? UiText::tr("Snapshot")
+                                                              : Modes::title(id);
             auto *row = new QWidget;
             auto *h = new QHBoxLayout(row);
             h->setContentsMargins(0, 0, 0, 0);
@@ -2632,10 +2655,10 @@ class Window : public GlassWindow {
             tap->setAccessibleName(QString(UiText::tr("Shortcut presses: %1")).arg(title));
             h->addWidget(seq, 1);
             h->addWidget(tap);
-            if (id == "translate_selection") {
+            if (optionalShortcutAction(id)) {
                 // Optional: the other actions remain available without it.
                 auto *off = button(UiText::tr("Turn off"));
-                off->setObjectName("shortcutClear_translate_selection");
+                off->setObjectName(QString("shortcutClear_%1").arg(id));
                 off->setAccessibleName(UiText::tr("Turn off shortcut: %1").arg(title));
                 connect(off, &QPushButton::clicked, seq, [seq] { seq->clear(); });
                 h->addWidget(off);
@@ -2842,6 +2865,26 @@ class Window : public GlassWindow {
         connect(autostartToggle, &QCheckBox::toggled, dialog,
                 [this](bool enabled) { changeAutostart(enabled); });
         syncAutostart();
+        auto *modesPage = page(UiText::tr("Modes"),
+                               UiText::tr("Choose which tools Ranslator offers, and how they work."));
+        auto modeCollectors =
+            std::make_shared<QList<std::function<void(QJsonObject &)>>>();
+        Modes::SettingsPage modeRows;
+        modeRows.addWidget = [modesPage](QWidget *widget) { modesPage->addRow(widget); };
+        modeRows.addField = [modesPage](const QString &title, QWidget *field) {
+            modesPage->addRow(title, field);
+        };
+        modeRows.setRowVisible = [modesPage](QWidget *field, bool visible) {
+            modesPage->setRowVisible(field, visible);
+        };
+        modeRows.heading = [](const QString &text) { return label(text, "sectionHeading"); };
+        modeRows.help = [](const QString &text) {
+            auto *help = label(text, "muted");
+            help->setWordWrap(true);
+            return help;
+        };
+        modeRows.collectors = modeCollectors.get();
+        Modes::addSettings(modeRows, config);
         navigation->addStretch();
         auto *error = label("", "error");
         error->setWordWrap(true);
@@ -2855,6 +2898,8 @@ class Window : public GlassWindow {
         connect(buttons, &QDialogButtonBox::accepted, dialog, [=, this] {
             error->setStyleSheet("");
             auto candidate = config;
+            for (const auto &collect : *modeCollectors)
+                collect(candidate);
             candidate["preferred_language"] = languageValue(preferred);
             candidate["popup_mode"] = popupMode->isChecked();
             candidate["fallback_language"] = languageValue(fallback);
@@ -3179,6 +3224,12 @@ class Window : public GlassWindow {
         menu->addAction(UiText::tr("Toggle continuous translation"), this,
                         [] { action("continuous"); });
         menu->addAction(UiText::tr("Snapshot"), this, [] { action("snapshot"); });
+        for (const QString id : {"screen_translate", "visual_search"}) {
+            auto *entry = menu->addAction(Modes::title(id), this, [id] { action(id); });
+            entry->setObjectName(QString("trayMode_%1").arg(id));
+            connect(menu, &QMenu::aboutToShow, entry,
+                    [this, entry, id] { entry->setVisible(Modes::enabled(config, id)); });
+        }
         menu->addAction(UiText::tr("Open image…"), this, [this] {
             QString path = QFileDialog::getOpenFileName(
                 this, UiText::tr("Translate text in an image"), {},
@@ -3236,6 +3287,25 @@ class Window : public GlassWindow {
                 send({{"type", "dismiss_popup"}});
             });
         sourceText->setFocus();
+        Modes::Host modeHost;
+        modeHost.window = this;
+        modeHost.config = [this] { return config; };
+        modeHost.send = [](QJsonObject message) { send(std::move(message)); };
+        modeHost.status = [this](QString text) {
+            setStatus(text);
+            if (!isVisible() && tray && !smokeMode)
+                tray->showMessage(QStringLiteral("Ranslator"), text, QSystemTrayIcon::Information,
+                                  5000);
+        };
+        modeHost.capture = [this](QString purpose) { capture(purpose); };
+        modeHost.translateText = [this](QString text) {
+            showCard();
+            sourceText->setPlainText(text);
+            translate();
+        };
+        modeHost.temporaryDirectory = [this] { return shots.path(); };
+        modeHost.openSettings = [this] { openSettings(); };
+        Modes::setHost(std::move(modeHost));
         registerShortcuts();
     }
     void launch(const QJsonObject &command) {
@@ -3334,7 +3404,18 @@ class Window : public GlassWindow {
     }
     void receive(const QJsonObject &value) {
         const QString type = value["type"].toString();
-        if (type == "snapshot_region") {
+        if (Modes::receive(value))
+            return;
+        if (type == "mode") {
+            Modes::action(value["mode"].toString());
+        } else if (type == "mode_disabled") {
+            const auto text = UiText::tr("%1 is turned off. Enable it in Settings → Modes.")
+                                  .arg(Modes::title(value["mode"].toString()));
+            setStatus(text);
+            if (!isVisible() && tray && !smokeMode)
+                tray->showMessage(QStringLiteral("Ranslator"), text, QSystemTrayIcon::Information,
+                                  5000);
+        } else if (type == "snapshot_region") {
             for (auto view : snapshotViews)
                 if (view && view->isVisible())
                     view->receiveRegion(value);

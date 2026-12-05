@@ -44,6 +44,9 @@ impl Default for Binding {
         }
     }
 }
+/// Number of shortcut actions returned by [`Config::bindings`].
+pub const BINDING_COUNT: usize = 7;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -67,6 +70,14 @@ pub struct Config {
     pub once: Binding,
     pub continuous: Binding,
     pub snapshot: Binding,
+    /// Translates everything on the screen in place (Lens-style). Empty disables the shortcut.
+    pub screen_translate: Binding,
+    /// Selects an area and searches it on the web (Circle to Search-style). Empty disables it.
+    pub visual_search: Binding,
+    /// Starts or stops dictation into the translator. Empty disables the shortcut.
+    pub dictate: Binding,
+    /// Which optional modes are offered, and their mode-specific settings.
+    pub modes: crate::modes::Modes,
     pub tap_window_ms: u64,
     pub selection_delay_ms: u64,
     pub watch_clipboard: bool,
@@ -110,6 +121,19 @@ impl Default for Config {
                 sequence: "Ctrl+Alt+O".into(),
                 taps: 1,
             },
+            screen_translate: Binding {
+                sequence: "Ctrl+Alt+E".into(),
+                taps: 1,
+            },
+            visual_search: Binding {
+                sequence: "Ctrl+Alt+F".into(),
+                taps: 1,
+            },
+            dictate: Binding {
+                sequence: String::new(),
+                taps: 1,
+            },
+            modes: crate::modes::Modes::default(),
             tap_window_ms: 450,
             selection_delay_ms: 500,
             watch_clipboard: false,
@@ -151,28 +175,65 @@ impl Config {
         config.validate()?;
         Ok(config)
     }
-    /// Settings saved before Translate selection existed receive its default chord. When another
-    /// action already uses that chord, Translate selection is disabled rather than failing to load.
+    /// Settings saved before an optional action existed receive its default chord. When another
+    /// action already uses that chord, the newer action is disabled rather than failing to load.
     pub fn adopt_new_bindings(&mut self) {
         let chord = |binding: &Binding| {
             crate::state::canonical_modifier(&binding.sequence)
                 .unwrap_or_else(|| binding.sequence.to_lowercase().replace(' ', ""))
         };
-        let taken = [&self.once, &self.continuous, &self.snapshot]
-            .into_iter()
-            .any(|binding| chord(binding) == chord(&self.translate_selection));
-        if taken {
-            self.translate_selection.sequence.clear();
+        // Older actions win; each optional action is checked against everything before it.
+        let ids: Vec<&'static str> = self.bindings().iter().map(|(id, _)| *id).collect();
+        for (index, id) in ids.iter().enumerate() {
+            if !Self::optional_binding(id) {
+                continue;
+            }
+            let bindings = self.bindings();
+            let current = chord(bindings[index].1);
+            let taken = !bindings[index].1.sequence.trim().is_empty()
+                && bindings
+                    .iter()
+                    .enumerate()
+                    .any(|(other, (other_id, binding))| {
+                        other != index
+                            && (!Self::optional_binding(other_id) || other < index)
+                            && !binding.sequence.trim().is_empty()
+                            && chord(binding) == current
+                    });
+            if taken {
+                self.binding_mut(id).sequence.clear();
+            }
+        }
+    }
+    /// Optional actions may have an empty sequence, which leaves them unbound.
+    pub fn optional_binding(id: &str) -> bool {
+        matches!(
+            id,
+            "translate_selection" | "screen_translate" | "visual_search" | "dictate"
+        )
+    }
+    fn binding_mut(&mut self, id: &str) -> &mut Binding {
+        match id {
+            "once" => &mut self.once,
+            "continuous" => &mut self.continuous,
+            "snapshot" => &mut self.snapshot,
+            "translate_selection" => &mut self.translate_selection,
+            "screen_translate" => &mut self.screen_translate,
+            "visual_search" => &mut self.visual_search,
+            _ => &mut self.dictate,
         }
     }
     /// Shortcut actions with the IDs every shortcut backend uses. The position indexes the
     /// controller's tap counters; the settings dialog orders its rows separately.
-    pub fn bindings(&self) -> [(&'static str, &Binding); 4] {
+    pub fn bindings(&self) -> [(&'static str, &Binding); BINDING_COUNT] {
         [
             ("once", &self.once),
             ("continuous", &self.continuous),
             ("snapshot", &self.snapshot),
             ("translate_selection", &self.translate_selection),
+            ("screen_translate", &self.screen_translate),
+            ("visual_search", &self.visual_search),
+            ("dictate", &self.dictate),
         ]
     }
     pub fn validate(&self) -> Result<()> {
@@ -210,7 +271,7 @@ impl Config {
         }
         let mut seen = std::collections::HashSet::new();
         for (id, binding) in self.bindings() {
-            if id == "translate_selection" && binding.sequence.trim().is_empty() {
+            if Self::optional_binding(id) && binding.sequence.trim().is_empty() {
                 continue;
             }
             if !(1..=3).contains(&binding.taps) || binding.sequence.trim().is_empty() {
@@ -251,6 +312,7 @@ impl Config {
         if self.provider == "compatible" && self.model.trim().is_empty() {
             bail!("Enter the model identifier.");
         }
+        self.modes.validate()?;
         let languages: Vec<_> = self.ocr_languages.split('+').collect();
         if languages
             .iter()

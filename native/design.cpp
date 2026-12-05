@@ -232,6 +232,7 @@ void configure(const QJsonObject &config) {
       QWidget { color: %1; background: transparent; font-size: 14px; selection-color: white; }
       QLabel { background: transparent; border: none; }
       QLabel#heading { font-size: 26px; font-weight: 600; letter-spacing: -0.7px; }
+      QLabel#sectionHeading { font-size: 16px; font-weight: 600; letter-spacing: -0.2px; padding-top: 14px; }
       QLabel#brand { font-size: 17px; font-weight: 600; letter-spacing: -0.4px; }
       QLabel#muted, QLabel#status { color: %2; font-size: 12px; }
       QLabel#eyebrow { color: %2; font-size: 10px; font-weight: 600; letter-spacing: 1.5px; }

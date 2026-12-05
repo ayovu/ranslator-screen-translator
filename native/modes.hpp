@@ -1,0 +1,86 @@
+#pragma once
+// Optional interaction modes: Screen translate (Lens-style in-place translation), Visual search
+// (Circle to Search-style) and Dictation. The main window (`ui.cpp`) owns capture, settings and
+// the tray; each mode lives in its own file and talks to the window only through `Modes::Host`.
+//
+// Protocol: the Rust controller emits {"type":"mode","mode":<id>} when a mode's action fires and
+// the mode is enabled ({"type":"mode_disabled","mode":<id>} otherwise). Messages whose type starts
+// with "<id>_" travel both ways: native → Rust is handled by `src/modes/<id>.rs`, Rust → native
+// by `<Mode>::receive`.
+#include <QImage>
+#include <QJsonObject>
+#include <QList>
+#include <QPointer>
+#include <QString>
+#include <functional>
+
+class QLabel;
+class QScreen;
+class QWidget;
+
+namespace Modes {
+
+// Services the main window provides to modes.
+struct Host {
+    QWidget *window = nullptr;
+    // Current saved settings (the full config object).
+    std::function<QJsonObject()> config;
+    // Sends a message to the Rust controller.
+    std::function<void(QJsonObject)> send;
+    // Shows a short status/error in the translator UI (tray message when hidden).
+    std::function<void(QString)> status;
+    // Starts the shared screen capture pipeline (Settings → Screen text decides how). When the
+    // screenshot is ready, `Modes::captured(purpose, ...)` is called instead of opening Snapshot.
+    std::function<void(QString purpose)> capture;
+    // Shows the translator with this source text and translates it.
+    std::function<void(QString text)> translateText;
+    // Directory for temporary files; removed when the app quits.
+    std::function<QString()> temporaryDirectory;
+    std::function<void()> openSettings;
+};
+void setHost(Host host);
+const Host &host();
+
+// Rows a mode may add to Settings → Modes. Collectors write the mode's values into the
+// candidate config when the user presses Save.
+struct SettingsPage {
+    std::function<void(QWidget *)> addWidget;
+    std::function<void(const QString &title, QWidget *field)> addField;
+    std::function<void(QWidget *field, bool visible)> setRowVisible;
+    std::function<QLabel *(const QString &text)> heading;
+    std::function<QLabel *(const QString &text)> help;
+    QList<std::function<void(QJsonObject &candidate)>> *collectors = nullptr;
+};
+
+// Called by the window. `id` is "screen_translate", "visual_search" or "dictate".
+void action(const QString &id);
+// The screenshot requested with `Host::capture(purpose)`: the image of `screen` (device pixels).
+void captured(const QString &purpose, const QImage &image, QScreen *screen);
+// Rust → native messages with a mode prefix. Returns true when handled.
+bool receive(const QJsonObject &message);
+void addSettings(const SettingsPage &page, const QJsonObject &config);
+// Human-readable mode name for menus and shortcut rows.
+QString title(const QString &id);
+bool enabled(const QJsonObject &config, const QString &id);
+
+} // namespace Modes
+
+namespace ScreenTranslate {
+void start();
+void captured(const QImage &image, QScreen *screen);
+bool receive(const QJsonObject &message);
+void addSettings(const Modes::SettingsPage &page, const QJsonObject &options);
+} // namespace ScreenTranslate
+
+namespace VisualSearch {
+void start();
+void captured(const QImage &image, QScreen *screen);
+bool receive(const QJsonObject &message);
+void addSettings(const Modes::SettingsPage &page, const QJsonObject &options);
+} // namespace VisualSearch
+
+namespace Dictation {
+void start();
+bool receive(const QJsonObject &message);
+void addSettings(const Modes::SettingsPage &page, const QJsonObject &options);
+} // namespace Dictation
