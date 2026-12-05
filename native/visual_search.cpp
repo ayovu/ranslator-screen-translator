@@ -227,8 +227,11 @@ class Overlay final : public QWidget {
                 position.setY(anchor.top() - bar->height() - 14);
             if (position.y() < area.top() + 56)
                 position.setY(anchor.bottom() - bar->height() - 14);
-            position.setX(qBound(area.left(), position.x(), area.right() - bar->width()));
-            position.setY(qBound(area.top(), position.y(), area.bottom() - bar->height()));
+            // A bar wider (or taller) than the screen keeps its start edge on screen.
+            position.setX(
+                qBound(area.left(), position.x(), qMax(area.left(), area.right() - bar->width())));
+            position.setY(
+                qBound(area.top(), position.y(), qMax(area.top(), area.bottom() - bar->height())));
             bar->move(position);
         }
         bar->show();
