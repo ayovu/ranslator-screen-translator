@@ -481,6 +481,62 @@ class DictationTests : public QObject {
         window.hide();
     }
 
+    // A docked pill that has to shrink must not relayout its window over and over: it once
+    // kept a core busy in the narrow quick popup for the whole dictation.
+    void docked_pill_settles_in_a_narrow_window() {
+        struct LayoutCounter : QObject {
+            int requests = 0;
+            bool eventFilter(QObject *watched, QEvent *event) override {
+                if (event->type() == QEvent::LayoutRequest)
+                    ++requests;
+                return QObject::eventFilter(watched, event);
+            }
+        } counter;
+        const auto size = window.size();
+        window.resize(360, 420);
+        window.show();
+        window.installEventFilter(&counter);
+        const auto restore = qScopeGuard([&] {
+            window.removeEventFilter(&counter);
+            if (Dictation::isBusy())
+                QTest::keyClick(source, Qt::Key_Escape);
+            window.hide();
+            window.resize(size);
+        });
+        const auto settled = [&](const char *look) {
+            auto *pill = Dictation::pill();
+            QTRY_VERIFY(pill && pill->isVisible());
+            QCOMPARE(pill->parentWidget(), &window);
+            QTest::qWait(100);
+            counter.requests = 0;
+            QTest::qWait(300);
+            QVERIFY2(counter.requests < 5,
+                     qPrintable(QString("%1 pill: %2 layout requests in 300 ms")
+                                    .arg(look)
+                                    .arg(counter.requests)));
+            // The body fits; only the shadow canvas around it may be clipped.
+            QVERIFY(pill->width() - 2 * int(Design::windowInset) <= window.width());
+        };
+
+        setOptions({{"stop_on_silence", false}});
+        const auto raw = writeRaw("narrow.raw", synthetic(100, 0));
+        Dictation::setRecorderCommand(
+            {"/bin/sh", "-c", "while :; do cat \"$1\"; sleep 0.1; done", "fake", raw});
+        Dictation::start();
+        QVERIFY(Dictation::isRecording());
+        settled("listening");
+        QTest::keyClick(source, Qt::Key_Escape);
+        QVERIFY(!Dictation::isBusy());
+
+        statuses.clear();
+        Dictation::setRecorderCommand(
+            {"/bin/sh", "-c",
+             "echo 'error: pw_context_connect() failed: Host is down' >&2; exit 1"});
+        Dictation::start();
+        QTRY_VERIFY(!statuses.isEmpty());
+        settled("failed");
+    }
+
     void settings_collect_engine_options() {
         QWidget page;
         auto *form = new QFormLayout(&page);
