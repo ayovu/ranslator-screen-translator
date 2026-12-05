@@ -3859,9 +3859,32 @@ class UiTests : public QObject {
             press(mode);
             QTRY_VERIFY_WITH_TIMEOUT(view(mode), 5000);
             QVERIFY(!window.isVisible());
+            messages.clear();
             QTest::keyClick(view(mode), Qt::Key_Escape);
             settle();
             returned(size, what);
+            if (mode == "snapshot") {
+                // Leaving Snapshot stops its work and names nothing as stopped when nothing
+                // was running.
+                QVERIFY(std::any_of(messages.begin(), messages.end(), [](const auto &message) {
+                    return message["type"] == "cancel";
+                }));
+                auto *progress = window.findChild<QProgressBar *>();
+                QVERIFY(progress);
+                const auto stopped = UiText::tr("Stopped. Your text stays here.");
+                // A translation typed before is still running: it is named as stopped.
+                window.receive({{"type", "busy"}, {"text", "Working…"}});
+                window.receive({{"type", "cancelled"}});
+                QCOMPARE(status->text(), stopped);
+                QVERIFY(progress->isHidden());
+                // Nothing running, as after Snapshot's text was read: the status no longer
+                // says "Working…" and names nothing as stopped.
+                window.receive({{"type", "listening"}, {"mode", "off"}});
+                window.receive({{"type", "busy"}, {"text", "Working…"}});
+                window.receive({{"type", "ocr"}, {"path", "/nonexistent.png"}});
+                window.receive({{"type", "cancelled"}});
+                QCOMPARE(status->text(), UiText::tr("Ready"));
+            }
             // The same button, tray entry or shortcut pressed again.
             prepare();
             size = window.size();

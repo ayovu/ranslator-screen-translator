@@ -2878,6 +2878,13 @@ class Window : public GlassWindow {
         selectionFocus = focused;
         send({{"type", "focus"}, {"active", focused}});
     }
+    // The status line while nothing runs: what the translator listens for.
+    QString listenStatus() const {
+        return listenMode == "once"
+                   ? UiText::tr("Select text in another app to translate it · Esc stops waiting")
+               : listenMode == "continuous" ? UiText::tr("Auto translate is on · Esc turns it off")
+                                            : UiText::tr("Ready");
+    }
     void working(bool busy) {
         progress->setVisible(busy);
         translateButton->setText(busy ? UiText::tr("Translate again") : UiText::tr("Translate"));
@@ -6416,13 +6423,16 @@ class Window : public GlassWindow {
             } else
                 showCard();
         } else if (type == "cancelled") {
+            // Leaving Snapshot also cancels, often after its text was read: the status names
+            // only work that was stopped, and otherwise no longer says "Working…".
+            const bool stopped = !progress->isHidden() || resultPending || quickPending;
             ++quickPlacementGeneration;
             quickPending = false;
             cancelCapture();
             closeSnapshots();
             working(false);
             resultSettled();
-            setStatus(UiText::tr("Stopped. Your text stays here."));
+            setStatus(stopped ? UiText::tr("Stopped. Your text stays here.") : listenStatus());
         } else if (type == "provider")
             providerLabel->setText(value["text"].toString());
         else if (type == "listening") {
@@ -6461,16 +6471,11 @@ class Window : public GlassWindow {
             syncListenState();
             syncSelectionFocus();
             stopButton->setEnabled(mode != "off" || progress->isVisible());
-            QString text =
-                mode == "once"
-                    ? UiText::tr("Select text in another app to translate it · Esc stops waiting")
-                : mode == "continuous" ? UiText::tr("Auto translate is on · Esc turns it off")
-                                       : UiText::tr("Ready");
             tray->setToolTip(UiText::tr("Ranslator — %1")
                                  .arg(mode == "once" ? UiText::tr("Waiting for a selection…")
                                       : mode == "continuous" ? UiText::tr("Auto translate is on")
                                                              : UiText::tr("Ready")));
-            setStatus(text);
+            setStatus(listenStatus());
         } else if (type == "ocr") {
             working(false);
             const auto path = value["path"].toString();
