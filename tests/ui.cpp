@@ -1920,6 +1920,11 @@ class UiTests : public QObject {
             QCOMPARE(saved[id].toObject()["sequence"].toString(), defaultShortcut(id));
         QCOMPARE(saved["once"].toObject()["sequence"].toString(), QString("Ctrl+Alt+R"));
         dialog->close();
+        // With both selection shortcuts off, the status line names no missing key.
+        auto unbound = defaults();
+        unbound["translate_selection"] = QJsonObject{{"sequence", ""}, {"taps", 1}};
+        unbound["once"] = QJsonObject{{"sequence", ""}, {"taps", 1}};
+        QCOMPARE(Window(unbound, true).findChild<QLabel *>("status")->text(), QString("Ready"));
         // The backend answers a pressed shortcut with the action; it toggles like a tray click.
         window.hide();
         window.receive({{"type", "show_window"}});

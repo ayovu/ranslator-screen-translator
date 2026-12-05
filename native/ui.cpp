@@ -3011,10 +3011,15 @@ class Window : public GlassWindow {
                                 : QStringLiteral("Ctrl+Enter");
     }
     QString readyHint() const {
-        return config["translate_selection"].toObject()["sequence"].toString().isEmpty()
-                   ? UiText::tr("Select anywhere with %1").arg(bindingDescription("once"))
-                   : UiText::tr("Select text, then press %1")
-                         .arg(bindingDescription("translate_selection"));
+        const auto bound = [this](const char *id) {
+            return !config[id].toObject()["sequence"].toString().trimmed().isEmpty();
+        };
+        if (bound("translate_selection"))
+            return UiText::tr("Select text, then press %1")
+                .arg(bindingDescription("translate_selection"));
+        // Both selection shortcuts may be turned off.
+        return bound("once") ? UiText::tr("Select anywhere with %1").arg(bindingDescription("once"))
+                             : UiText::tr("Ready");
     }
     QString bindingDescription(const char *id) const {
         auto b = config[id].toObject();

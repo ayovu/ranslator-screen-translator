@@ -69,7 +69,7 @@ fn run() -> Result<()> {
     }
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!(
-            "Ranslator — native selection translation\n\n  ranslator                     Start in tray (popup mode)\n  ranslator --settings          Open settings\n  ranslator --window            Open full translator\n  ranslator --background        Start in tray\n  ranslator --translate-selection Translate the current selection (desktop keybinding command)\n  ranslator --select            Arm one selection (desktop keybinding command)\n  ranslator --listen            Toggle continuous selection\n  ranslator --snapshot          Capture screen (desktop keybinding command)\n  ranslator --screen-translate  Translate the whole screen in place\n  ranslator --visual-search     Select an area and search it on the web\n  ranslator --dictate           Dictate text into the translator\n  ranslator --translate [LANG]   Translate UTF-8 stdin\n  ranslator --image IMAGE        Open image in the OCR selection view\n  ranslator --quit               Quit the running app\n  ranslator --ocr IMAGE          Print OCR words as JSON\n  ranslator --doctor             Report dependencies and local models\n  ranslator --smoke-test PATH    Render widget to PNG, then exit\n  ranslator --design-preview DIR Render light/dark UI previews\n\nSettings: {}",
+            "Ranslator — native selection translation\n\n  ranslator                     Start in tray (popup mode)\n  ranslator --settings          Open settings\n  ranslator --window            Open full translator\n  ranslator --background        Start in tray\n  ranslator --translate-selection Translate the current selection (desktop keybinding command)\n  ranslator --select            Arm one selection (desktop keybinding command)\n  ranslator --listen            Toggle continuous selection\n  ranslator --snapshot          Capture screen (desktop keybinding command)\n  ranslator --screen-translate  Translate the whole screen in place\n  ranslator --visual-search     Select an area and search it on the web\n  ranslator --dictate           Dictate text into the translator\n  ranslator --toggle-window     Show or hide the full translator\n  ranslator --translate-clipboard Translate the clipboard in the full translator\n  ranslator --translate [LANG]   Translate UTF-8 stdin\n  ranslator --image IMAGE        Open image in the OCR selection view\n  ranslator --quit               Quit the running app\n  ranslator --ocr IMAGE          Print OCR words as JSON\n  ranslator --doctor             Report dependencies and local models\n  ranslator --smoke-test PATH    Render widget to PNG, then exit\n  ranslator --design-preview DIR Render light/dark UI previews\n\nSettings: {}",
             Config::path().display()
         );
         return Ok(());
@@ -123,7 +123,9 @@ fn run() -> Result<()> {
             | "--snapshot"
             | "--screen-translate"
             | "--visual-search"
-            | "--dictate",
+            | "--dictate"
+            | "--toggle-window"
+            | "--translate-clipboard",
         )
         | None => (),
         Some(other) => anyhow::bail!("Unknown option: {other}. Use --help."),
@@ -160,6 +162,8 @@ fn run() -> Result<()> {
         Some("--screen-translate") => startup["_action"] = json!("screen_translate"),
         Some("--visual-search") => startup["_action"] = json!("visual_search"),
         Some("--dictate") => startup["_action"] = json!("dictate"),
+        Some("--toggle-window") => startup["_action"] = json!("show_window"),
+        Some("--translate-clipboard") => startup["_action"] = json!("translate_clipboard"),
         _ => (),
     }
     let settings = CString::new(startup.to_string())?;
