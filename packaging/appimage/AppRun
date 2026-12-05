@@ -1,6 +1,17 @@
 #!/usr/bin/env bash
 set -e
 appdir="$(dirname "$(readlink -f "$0")")"
+# Host programs started by Ranslator (xdg-open and the browser, speech-dispatcher, recorders,
+# Spectacle, CLI translators) must not load the bundle's older libraries. Record the values
+# replaced below; native/desktop.cpp and src/host.rs restore them for those programs. A variable
+# that was unset has no RANSLATOR_HOST_ entry.
+for name in PATH LD_LIBRARY_PATH QT_PLUGIN_PATH QT_QPA_PLATFORM_PLUGIN_PATH QT_QPA_PLATFORMTHEME; do
+    unset "RANSLATOR_HOST_$name"
+    if [ "${!name+set}" = set ]; then
+        export "RANSLATOR_HOST_$name=${!name}"
+    fi
+done
+export RANSLATOR_BUNDLE="$appdir"
 export PATH="$appdir/usr/bin:$PATH"
 export LD_LIBRARY_PATH="$appdir/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export QT_PLUGIN_PATH="$appdir/usr/plugins"

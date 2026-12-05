@@ -95,8 +95,59 @@ fn appimage_directory() -> Option<PathBuf> {
     })
 }
 
+/// The bundle AppRun started from (portable archive, AUR -bin package or AppImage).
+fn bundle_directory() -> Option<PathBuf> {
+    std::env::var_os("RANSLATOR_BUNDLE")
+        .filter(|directory| !directory.is_empty())
+        .map(PathBuf::from)
+        .or_else(appimage_directory)
+}
+
+/// Search paths packaging/appimage/AppRun points at the bundle.
+const BUNDLE_PATHS: [&str; 4] = [
+    "PATH",
+    "LD_LIBRARY_PATH",
+    "QT_PLUGIN_PATH",
+    "QT_QPA_PLATFORM_PLUGIN_PATH",
+];
+
+/// What a host program's environment needs instead of ours inside a bundle: every variable
+/// AppRun changed, with the original value it recorded as `RANSLATOR_HOST_<NAME>`, or `None`
+/// to unset it. A host program must not load the bundle's libraries: its older libsystemd
+/// breaks the system's libmount (native/desktop.cpp does the same for the UI's programs).
+/// Without AppRun's records (another AppImage launcher) only bundle entries are dropped.
+fn host_environment(
+    var: impl Fn(&str) -> Option<OsString>,
+    bundle: Option<&Path>,
+) -> Vec<(String, Option<OsString>)> {
+    let Some(bundle) = bundle else {
+        return vec![];
+    };
+    let recorded = var("RANSLATOR_BUNDLE").is_some_and(|directory| !directory.is_empty());
+    let mut changes = vec![];
+    for name in BUNDLE_PATHS.into_iter().chain(["QT_QPA_PLATFORMTHEME"]) {
+        let record = format!("RANSLATOR_HOST_{name}");
+        if let Some(original) = var(&record) {
+            changes.push((name.to_owned(), Some(original)));
+        } else if recorded {
+            changes.push((name.to_owned(), None));
+        } else if let Some(value) = var(name).filter(|_| BUNDLE_PATHS.contains(&name)) {
+            let kept: Vec<_> = std::env::split_paths(&value)
+                .filter(|path| !path.as_os_str().is_empty() && !path.starts_with(bundle))
+                .collect();
+            let kept = std::env::join_paths(kept)
+                .ok()
+                .filter(|kept| !kept.is_empty());
+            changes.push((name.to_owned(), kept));
+        }
+        changes.push((record, None));
+    }
+    changes.push(("RANSLATOR_BUNDLE".to_owned(), None));
+    changes
+}
+
 fn native_path() -> OsString {
-    let bundle = appimage_directory();
+    let bundle = bundle_directory();
     let paths = std::env::var_os("PATH").unwrap_or_default();
     let paths = std::env::split_paths(&paths).filter(|path| {
         !bundle
@@ -107,24 +158,17 @@ fn native_path() -> OsString {
 }
 
 fn prepare_native(command: &mut Command) {
-    // Bundled Qt libraries/plugins must not replace a host CLI's libraries.
-    // Preserve non-bundle entries in a user's LD_LIBRARY_PATH.
-    let bundle = appimage_directory();
-    if let Some(bundle) = bundle {
-        if let Some(libraries) = std::env::var_os("LD_LIBRARY_PATH") {
-            let filtered =
-                std::env::split_paths(&libraries).filter(|path| !path.starts_with(&bundle));
-            if let Ok(filtered) = std::env::join_paths(filtered) {
-                if filtered.is_empty() {
-                    command.env_remove("LD_LIBRARY_PATH");
-                } else {
-                    command.env("LD_LIBRARY_PATH", filtered);
-                }
-            }
+    // Bundled libraries and Qt plugins must not replace a host CLI's own. Values the caller
+    // set on the command are kept.
+    let bundle = bundle_directory();
+    for (name, value) in host_environment(|name| std::env::var_os(name), bundle.as_deref()) {
+        if command.get_envs().any(|(set, _)| set == name.as_str()) {
+            continue;
         }
-        for name in ["QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH"] {
-            command.env_remove(name);
-        }
+        match value {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        };
     }
 }
 
@@ -252,4 +296,99 @@ pub fn find_programs(names: &[&str]) -> Result<Vec<Option<PathBuf>>> {
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    fn lookup(values: &[(&str, &str)]) -> impl Fn(&str) -> Option<OsString> {
+        let values: HashMap<String, OsString> = values
+            .iter()
+            .map(|(name, value)| (name.to_string(), OsString::from(value)))
+            .collect();
+        move |name| values.get(name).cloned()
+    }
+
+    fn change<'a>(
+        changes: &'a [(String, Option<OsString>)],
+        name: &str,
+    ) -> Option<&'a Option<OsString>> {
+        changes
+            .iter()
+            .find(|(changed, _)| changed == name)
+            .map(|(_, value)| value)
+    }
+
+    #[test]
+    fn apprun_records_are_restored_and_unset_variables_removed() {
+        let changes = host_environment(
+            lookup(&[
+                ("RANSLATOR_BUNDLE", "/opt/ranslator"),
+                ("RANSLATOR_HOST_PATH", "/usr/bin"),
+                ("RANSLATOR_HOST_QT_QPA_PLATFORMTHEME", "kde"),
+                ("PATH", "/opt/ranslator/usr/bin:/usr/bin"),
+                ("LD_LIBRARY_PATH", "/opt/ranslator/usr/lib"),
+                ("QT_PLUGIN_PATH", "/opt/ranslator/usr/plugins"),
+            ]),
+            Some(Path::new("/opt/ranslator")),
+        );
+        assert_eq!(change(&changes, "PATH"), Some(&Some("/usr/bin".into())));
+        assert_eq!(
+            change(&changes, "QT_QPA_PLATFORMTHEME"),
+            Some(&Some("kde".into()))
+        );
+        assert_eq!(change(&changes, "LD_LIBRARY_PATH"), Some(&None));
+        assert_eq!(change(&changes, "QT_PLUGIN_PATH"), Some(&None));
+        assert_eq!(change(&changes, "RANSLATOR_HOST_PATH"), Some(&None));
+        assert_eq!(change(&changes, "RANSLATOR_BUNDLE"), Some(&None));
+    }
+
+    #[test]
+    fn a_users_library_path_is_restored_exactly() {
+        let changes = host_environment(
+            lookup(&[
+                ("RANSLATOR_BUNDLE", "/opt/ranslator"),
+                ("RANSLATOR_HOST_LD_LIBRARY_PATH", "/home/user/lib"),
+                ("LD_LIBRARY_PATH", "/opt/ranslator/usr/lib:/home/user/lib"),
+            ]),
+            Some(Path::new("/opt/ranslator")),
+        );
+        assert_eq!(
+            change(&changes, "LD_LIBRARY_PATH"),
+            Some(&Some("/home/user/lib".into()))
+        );
+    }
+
+    #[test]
+    fn without_records_only_bundle_entries_are_dropped() {
+        let changes = host_environment(
+            lookup(&[
+                ("APPDIR", "/tmp/.mount_r"),
+                ("LD_LIBRARY_PATH", "/tmp/.mount_r/usr/lib:/home/user/lib"),
+                ("QT_PLUGIN_PATH", "/tmp/.mount_r/usr/plugins"),
+                ("QT_QPA_PLATFORMTHEME", "gtk3"),
+            ]),
+            Some(Path::new("/tmp/.mount_r")),
+        );
+        assert_eq!(
+            change(&changes, "LD_LIBRARY_PATH"),
+            Some(&Some("/home/user/lib".into()))
+        );
+        assert_eq!(change(&changes, "QT_PLUGIN_PATH"), Some(&None));
+        assert_eq!(change(&changes, "QT_QPA_PLATFORMTHEME"), None);
+    }
+
+    #[test]
+    fn outside_a_bundle_nothing_changes() {
+        let changes = host_environment(
+            lookup(&[
+                ("LD_LIBRARY_PATH", "/home/user/lib"),
+                ("RANSLATOR_HOST_PATH", "/stale"),
+            ]),
+            None,
+        );
+        assert!(changes.is_empty());
+    }
 }

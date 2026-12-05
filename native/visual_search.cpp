@@ -8,13 +8,13 @@
 #include "visual_search.hpp"
 #include "capture.hpp"
 #include "design.hpp"
+#include "desktop.hpp"
 #include "i18n.hpp"
 
 #include <QApplication>
 #include <QClipboard>
 #include <QComboBox>
 #include <QDateTime>
-#include <QDesktopServices>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFileDialog>
@@ -35,9 +35,7 @@
 #include <cmath>
 
 namespace VisualSearch {
-std::function<bool(const QUrl &)> openUrl = [](const QUrl &url) {
-    return QDesktopServices::openUrl(url);
-};
+std::function<bool(const QUrl &)> openUrl = [](const QUrl &url) { return Desktop::openUrl(url); };
 std::function<QString(QWidget *, const QString &)> savePath = [](QWidget *parent,
                                                                  const QString &suggested) {
     return QFileDialog::getSaveFileName(parent, UiText::tr("Save selected area"), suggested,
