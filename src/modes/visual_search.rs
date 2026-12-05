@@ -1,26 +1,698 @@
 //! Circle to Search-style: select an area of the screen and search it on the web.
+//!
+//! The native overlay saves the selected area as a PNG and asks for one of two things:
+//!
+//! * `visual_search_upload` {id, path, engine?}: upload the image to an image search engine and
+//!   reply `visual_search_url` {id, url, engine, paste} with the results page. `paste` is true
+//!   for engines that cannot receive an upload from a desktop app (TinEye): the native side then
+//!   copies the image and opens the engine so the user pastes it. Failures reply
+//!   `visual_search_error` {id, text, fallback_url, engine}; `fallback_url` is that engine's own
+//!   upload page, where the copied image can be pasted.
+//! * `visual_search_ocr` {id, path, purpose}: read the text in the image and reply
+//!   `visual_search_text` {id, text, url, purpose}, where `url` searches the text with the
+//!   configured text engine. Failures reply `visual_search_error` {id, text}.
+//!
+//! `visual_search_cancel` drops the request in flight. Nothing leaves the computer before the
+//! user has selected an area and chosen to search it; see `docs/design/visual-search.md`.
 use super::Context;
-use anyhow::Result;
+use crate::{config::Config, ocr, process::Cancellation};
+use anyhow::{Context as _, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
+use std::{
+    io::Read,
+    path::Path,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+/// Image search engines, in the order the interface lists them.
+pub const ENGINES: [&str; 4] = ["google", "bing", "yandex", "tineye"];
+/// Web search engines for recognized text.
+pub const TEXT_ENGINES: [&str; 5] = ["google", "bing", "duckduckgo", "yandex", "custom"];
+pub const ACTIONS: [&str; 3] = ["ask", "search", "translate"];
+/// Screenshots above this size are not uploaded; the overlay scales selections far below it.
+const IMAGE_LIMIT: u64 = 16 * 1024 * 1024;
+const RESPONSE_LIMIT: u64 = 2 * 1024 * 1024;
+const UPLOAD_TIMEOUT: Duration = Duration::from_secs(30);
+/// Search engines answer automated clients differently (or not at all); the upload pages are
+/// written for browsers.
+const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) \
+                          Chrome/131.0.0.0 Safari/537.36";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Options {
     pub enabled: bool,
+    /// Image search engine: one of [`ENGINES`].
+    pub engine: String,
+    /// Web search for recognized text: one of [`TEXT_ENGINES`].
+    pub text_engine: String,
+    /// With `text_engine` "custom": an http(s) URL containing `{query}`.
+    pub custom_text_url: String,
+    /// What happens after an area is selected: one of [`ACTIONS`].
+    pub action_after_select: String,
 }
 impl Default for Options {
     fn default() -> Self {
-        Self { enabled: true }
+        Self {
+            enabled: true,
+            engine: "google".into(),
+            text_engine: "google".into(),
+            custom_text_url: String::new(),
+            action_after_select: "ask".into(),
+        }
     }
 }
 impl Options {
     pub fn validate(&self) -> Result<()> {
+        if !ENGINES.contains(&self.engine.as_str()) {
+            bail!("Choose Google Lens, Bing, Yandex or TinEye as the image search engine.");
+        }
+        if !TEXT_ENGINES.contains(&self.text_engine.as_str()) {
+            bail!("Choose Google, Bing, DuckDuckGo, Yandex or a custom URL for text search.");
+        }
+        if !ACTIONS.contains(&self.action_after_select.as_str()) {
+            bail!("Choose what happens after selecting an area: ask, search or translate.");
+        }
+        let template = self.custom_text_url.trim();
+        if self.text_engine == "custom" && template.is_empty() {
+            bail!("Enter a custom search URL containing {{query}}, or choose another text search.");
+        }
+        if !template.is_empty() {
+            validate_template(template)?;
+        }
         Ok(())
+    }
+}
+
+fn validate_template(template: &str) -> Result<()> {
+    let uri: ureq::http::Uri = template
+        .replace("{query}", "query")
+        .parse()
+        .context("The custom search URL is not a valid URL.")?;
+    if !matches!(uri.scheme_str(), Some("https" | "http")) || uri.host().is_none() {
+        bail!("The custom search URL must start with https:// and name a website.");
+    }
+    if !template.contains("{query}") {
+        bail!("Put {{query}} in the custom search URL where the search text belongs.");
+    }
+    Ok(())
+}
+
+/// Human-readable engine name for messages.
+pub fn engine_name(engine: &str) -> &'static str {
+    match engine {
+        "google" => "Google Lens",
+        "bing" => "Bing Visual Search",
+        "yandex" => "Yandex Images",
+        "tineye" => "TinEye",
+        _ => "the search engine",
+    }
+}
+
+/// The site where an image copied to the clipboard can be pasted (Ctrl+V) by hand.
+pub fn paste_url(engine: &str) -> &'static str {
+    match engine {
+        "bing" => "https://www.bing.com/images",
+        "yandex" => "https://yandex.com/images/",
+        "tineye" => "https://tineye.com/",
+        _ => "https://www.google.com/?olud",
+    }
+}
+
+fn origin(engine: &str) -> &'static str {
+    match engine {
+        "bing" => "https://www.bing.com",
+        "yandex" => "https://yandex.com",
+        "tineye" => "https://tineye.com",
+        _ => "https://lens.google.com",
+    }
+}
+
+/// Percent-encodes a URL query component (RFC 3986 unreserved characters stay literal).
+pub fn encode_component(text: &str) -> String {
+    let mut encoded = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            encoded.push(byte as char);
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    encoded
+}
+
+/// The web search URL for recognized text. Whitespace is collapsed and very long text is
+/// shortened at a word boundary: search engines ignore or reject queries of thousands of
+/// characters.
+pub fn text_search_url(options: &Options, text: &str) -> Result<String> {
+    let mut query = String::new();
+    for word in text.split_whitespace() {
+        if query.len() + word.len() > 400 {
+            break;
+        }
+        if !query.is_empty() {
+            query.push(' ');
+        }
+        query.push_str(word);
+    }
+    if query.is_empty() {
+        if let Some(word) = text.split_whitespace().next() {
+            query = word.chars().take(400).collect();
+        } else {
+            bail!("No readable text found. Select a larger area or change the OCR language.");
+        }
+    }
+    let template = match options.text_engine.as_str() {
+        "bing" => "https://www.bing.com/search?q={query}",
+        "duckduckgo" => "https://duckduckgo.com/?q={query}",
+        "yandex" => "https://yandex.com/search/?text={query}",
+        "custom" => {
+            validate_template(options.custom_text_url.trim())?;
+            options.custom_text_url.trim()
+        }
+        _ => "https://www.google.com/search?q={query}",
+    };
+    Ok(template.replace("{query}", &encode_component(&query)))
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let value = (u32::from(chunk[0]) << 16)
+            | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*chunk.get(2).unwrap_or(&0));
+        for index in 0..4 {
+            if index <= chunk.len() {
+                out.push(TABLE[(value >> (18 - 6 * index)) as usize & 63] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+fn image_type(image: &[u8]) -> &'static str {
+    if image.starts_with(b"\x89PNG") {
+        "image/png"
+    } else if image.starts_with(b"\xFF\xD8") {
+        "image/jpeg"
+    } else {
+        "application/octet-stream"
+    }
+}
+
+/// A multipart/form-data body with one field: a file, or (`file` false) a text value.
+fn multipart(field: &str, value: &[u8], file: Option<&str>) -> (String, Vec<u8>) {
+    let boundary = format!(
+        "----RanslatorBoundary{:x}",
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    );
+    let mut body = format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{field}\"");
+    if let Some(content_type) = file {
+        let extension = if content_type == "image/jpeg" {
+            "jpg"
+        } else {
+            "png"
+        };
+        body.push_str(&format!(
+            "; filename=\"image.{extension}\"\r\nContent-Type: {content_type}"
+        ));
+    }
+    body.push_str("\r\n\r\n");
+    let mut bytes = body.into_bytes();
+    bytes.extend_from_slice(value);
+    bytes.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    (format!("multipart/form-data; boundary={boundary}"), bytes)
+}
+
+/// The upload request for `engine` at `origin` (the engine's real origin, or a test server).
+fn upload_request(engine: &str, origin: &str, image: &[u8]) -> (String, String, Vec<u8>) {
+    let (content_type, body) = match engine {
+        "bing" => multipart("imageBin", base64(image).as_bytes(), None),
+        "yandex" => multipart("upfile", image, Some(image_type(image))),
+        _ => multipart("encoded_image", image, Some(image_type(image))),
+    };
+    let url = match engine {
+        "bing" => format!("{origin}/images/search?view=detailv2&iss=sbiupload&FORM=SBIHMP"),
+        "yandex" => format!(
+            "{origin}/images/search?rpt=imageview&format=json&request={}",
+            encode_component(r#"{"blocks":[{"block":"b-page_type_search-by-image__link"}]}"#)
+        ),
+        _ => {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis();
+            format!("{origin}/upload?ep=ccm&s=&st={now}")
+        }
+    };
+    (url, content_type, body)
+}
+
+fn host(url: &str) -> Option<String> {
+    let uri: ureq::http::Uri = url.parse().ok()?;
+    Some(uri.host()?.to_ascii_lowercase())
+}
+
+/// Only result pages on the engine's own site are opened.
+fn trusted(engine: &str, origin: &str, url: &str) -> bool {
+    if url.starts_with(&format!("{origin}/")) {
+        return true;
+    }
+    let Some(host) = host(url) else {
+        return false;
+    };
+    let domain = match engine {
+        "google" => "google.com",
+        "bing" => "bing.com",
+        "yandex" => "yandex.com",
+        _ => return false,
+    };
+    url.starts_with("https://") && (host == domain || host.ends_with(&format!(".{domain}")))
+}
+
+fn changed(engine: &str) -> anyhow::Error {
+    anyhow!(
+        "{} did not return a results page; its upload service may have changed.",
+        engine_name(engine)
+    )
+}
+
+/// Finds the results page in an upload response. Google and Bing redirect to it; Yandex
+/// returns JSON naming the stored image.
+pub fn results_url(
+    engine: &str,
+    origin: &str,
+    status: u16,
+    location: Option<&str>,
+    body: &str,
+) -> Result<String> {
+    match status {
+        429 => bail!(
+            "{} is limiting requests from this network. Wait a moment and retry.",
+            engine_name(engine)
+        ),
+        413 => bail!(
+            "{} rejected the image size. Select a smaller area.",
+            engine_name(engine)
+        ),
+        500..=599 => bail!(
+            "{} is temporarily unavailable. Retry later or choose another engine.",
+            engine_name(engine)
+        ),
+        _ => (),
+    }
+    let url = if engine == "yandex" {
+        let value: Value = serde_json::from_str(body).map_err(|_| changed(engine))?;
+        let params = value["blocks"]
+            .as_array()
+            .and_then(|blocks| blocks.iter().find(|block| block["params"].is_object()))
+            .map(|block| &block["params"])
+            .ok_or_else(|| changed(engine))?;
+        if let Some(id) = params["cbirId"].as_str().filter(|id| !id.is_empty()) {
+            format!(
+                "{origin}/images/search?rpt=imageview&cbir_id={}",
+                encode_component(id)
+            )
+        } else if let Some(url) = params["url"].as_str().filter(|url| !url.is_empty()) {
+            // Older responses name the results page directly, relative to /images/search.
+            if url.starts_with("http") {
+                url.to_owned()
+            } else {
+                format!("{origin}/images/search?{}", url.trim_start_matches('?'))
+            }
+        } else {
+            return Err(changed(engine));
+        }
+    } else {
+        let location = location
+            .filter(|_| (300..400).contains(&status))
+            .map(str::trim)
+            .filter(|location| !location.is_empty())
+            .ok_or_else(|| changed(engine))?;
+        if location.starts_with('/') && !location.starts_with("//") {
+            format!("{origin}{location}")
+        } else {
+            location.to_owned()
+        }
+    };
+    if host(&url).is_some_and(|host| host.starts_with("consent.")) {
+        bail!(
+            "{} asks for cookie consent before it accepts uploads from this app.",
+            engine_name(engine)
+        );
+    }
+    if !trusted(engine, origin, &url) {
+        return Err(changed(engine));
+    }
+    Ok(url)
+}
+
+/// Uploads `image` and returns the results page. `origin` replaces the engine's real origin
+/// in tests.
+pub fn upload_at(engine: &str, origin: &str, image: &[u8], timeout: Duration) -> Result<String> {
+    if engine == "tineye" {
+        bail!("TinEye does not accept uploads from apps; paste the image on its page.");
+    }
+    let (url, content_type, body) = upload_request(engine, origin, image);
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(timeout))
+        .max_redirects(0)
+        .http_status_as_error(false)
+        .user_agent(USER_AGENT)
+        .build()
+        .into();
+    let mut response = agent
+        .post(&url)
+        .header("Content-Type", &content_type)
+        .header("Origin", origin)
+        .header("Referer", &format!("{origin}/"))
+        .send(&body[..])
+        .map_err(|error| match error {
+            ureq::Error::Timeout(_) => anyhow!(
+                "{} did not answer in time. Check the network and retry.",
+                engine_name(engine)
+            ),
+            _ => anyhow!(
+                "Could not reach {}. Check the network connection and retry.",
+                engine_name(engine)
+            ),
+        })?;
+    let status = response.status().as_u16();
+    let location = response
+        .headers()
+        .get("location")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
+    let text = if engine == "yandex" {
+        response
+            .body_mut()
+            .with_config()
+            .limit(RESPONSE_LIMIT)
+            .read_to_string()
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
+    results_url(engine, origin, status, location.as_deref(), &text)
+}
+
+pub fn upload(engine: &str, image: &[u8]) -> Result<String> {
+    upload_at(engine, origin(engine), image, UPLOAD_TIMEOUT)
+}
+
+fn read_image(path: &Path) -> Result<Vec<u8>> {
+    let file = std::fs::File::open(path)
+        .context("The selected area could not be read. Select it again.")?;
+    let mut image = Vec::new();
+    file.take(IMAGE_LIMIT + 1)
+        .read_to_end(&mut image)
+        .context("The selected area could not be read. Select it again.")?;
+    if image.len() as u64 > IMAGE_LIMIT {
+        bail!("The selected area is too large to upload. Select a smaller area.");
+    }
+    Ok(image)
+}
+
+/// Recognized text in reading order: words on one OCR line joined by spaces, lines by newlines.
+pub fn join_words(words: &[ocr::Word]) -> String {
+    let mut text = String::new();
+    let mut line = "";
+    for word in words {
+        if !text.is_empty() {
+            text.push(if line == word.line { ' ' } else { '\n' });
+        }
+        text.push_str(&word.text);
+        line = &word.line;
+    }
+    text
+}
+
+/// The request in flight. A new request or `visual_search_cancel` cancels it; late results of
+/// a cancelled request are dropped.
+static CURRENT: Mutex<Option<(u64, Cancellation)>> = Mutex::new(None);
+static NEXT: AtomicU64 = AtomicU64::new(1);
+
+fn begin() -> (u64, Cancellation) {
+    let ticket = NEXT.fetch_add(1, Ordering::Relaxed);
+    let cancel: Cancellation = Arc::new(AtomicBool::new(false));
+    let mut current = CURRENT.lock().unwrap_or_else(|error| error.into_inner());
+    if let Some((_, previous)) = current.replace((ticket, cancel.clone())) {
+        previous.store(true, Ordering::Relaxed);
+    }
+    (ticket, cancel)
+}
+fn finish(ticket: u64, cancel: &Cancellation) -> bool {
+    let mut current = CURRENT.lock().unwrap_or_else(|error| error.into_inner());
+    if current.as_ref().is_some_and(|(id, _)| *id == ticket) {
+        *current = None;
+    }
+    !cancel.load(Ordering::Relaxed)
+}
+fn cancel_current() {
+    if let Some((_, cancel)) = CURRENT
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .take()
+    {
+        cancel.store(true, Ordering::Relaxed);
     }
 }
 
 /// Handles native messages whose type starts with `visual_search_`.
 pub fn handle(context: &Context, message: &Value) {
-    let _ = (context, message);
+    let id = message["id"].clone();
+    let emit = context.emit.clone();
+    match message["type"].as_str().unwrap_or("") {
+        "visual_search_cancel" => cancel_current(),
+        "visual_search_upload" => {
+            let options = &context.config.modes.visual_search;
+            let engine = message["engine"]
+                .as_str()
+                .filter(|engine| ENGINES.contains(engine))
+                .unwrap_or(&options.engine)
+                .to_owned();
+            let path = message["path"].as_str().unwrap_or("").to_owned();
+            let (ticket, cancel) = begin();
+            std::thread::spawn(move || {
+                if engine == "tineye" {
+                    if finish(ticket, &cancel) {
+                        emit(json!({"type":"visual_search_url", "id":id, "engine":engine,
+                            "url":paste_url(&engine), "paste":true}));
+                    }
+                    return;
+                }
+                let result = read_image(Path::new(&path)).and_then(|image| upload(&engine, &image));
+                if !finish(ticket, &cancel) {
+                    return;
+                }
+                emit(match result {
+                    Ok(url) => json!({"type":"visual_search_url", "id":id, "engine":engine,
+                        "url":url, "paste":false}),
+                    Err(error) => json!({"type":"visual_search_error", "id":id, "engine":engine,
+                        "text":error.to_string(), "fallback_url":paste_url(&engine)}),
+                });
+            });
+        }
+        "visual_search_ocr" => {
+            let config: Config = context.config.clone();
+            let path = message["path"].as_str().unwrap_or("").to_owned();
+            let purpose = message["purpose"].as_str().unwrap_or("search").to_owned();
+            let (ticket, cancel) = begin();
+            std::thread::spawn(move || {
+                let result = ocr::recognize(&config, Path::new(&path), &cancel).and_then(|words| {
+                    let text = join_words(&words);
+                    let url = text_search_url(&config.modes.visual_search, &text)?;
+                    Ok((text, url))
+                });
+                if !finish(ticket, &cancel) {
+                    return;
+                }
+                emit(match result {
+                    Ok((text, url)) => json!({"type":"visual_search_text", "id":id,
+                        "text":text, "url":url, "purpose":purpose}),
+                    Err(error) => json!({"type":"visual_search_error", "id":id,
+                        "text":error.to_string(), "purpose":purpose}),
+                });
+            });
+        }
+        _ => (),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base64_matches_rfc_4648_vectors() {
+        for (input, output) in [
+            ("", ""),
+            ("f", "Zg=="),
+            ("fo", "Zm8="),
+            ("foo", "Zm9v"),
+            ("foob", "Zm9vYg=="),
+            ("fooba", "Zm9vYmE="),
+            ("foobar", "Zm9vYmFy"),
+        ] {
+            assert_eq!(base64(input.as_bytes()), output);
+        }
+    }
+
+    #[test]
+    fn options_reject_unknown_values_and_unsafe_templates() {
+        assert!(Options::default().validate().is_ok());
+        for change in [
+            |o: &mut Options| o.engine = "altavista".into(),
+            |o: &mut Options| o.text_engine = "gopher".into(),
+            |o: &mut Options| o.action_after_select = "print".into(),
+            |o: &mut Options| o.text_engine = "custom".into(),
+            |o: &mut Options| o.custom_text_url = "https://example.com/search".into(),
+            |o: &mut Options| o.custom_text_url = "file:///etc/passwd?{query}".into(),
+            |o: &mut Options| o.custom_text_url = "javascript:alert({query})".into(),
+        ] {
+            let mut options = Options::default();
+            change(&mut options);
+            assert!(options.validate().is_err(), "{options:?}");
+        }
+        let options = Options {
+            text_engine: "custom".into(),
+            custom_text_url: "https://search.example/?q={query}&lang=en".into(),
+            ..Options::default()
+        };
+        assert!(options.validate().is_ok());
+    }
+
+    #[test]
+    fn text_search_urls_encode_the_query_for_each_engine() {
+        let mut options = Options::default();
+        let text = "Grüße &  Co.\n50% #1 a+b";
+        let query = "Gr%C3%BC%C3%9Fe%20%26%20Co.%2050%25%20%231%20a%2Bb";
+        for (engine, url) in [
+            ("google", format!("https://www.google.com/search?q={query}")),
+            ("bing", format!("https://www.bing.com/search?q={query}")),
+            ("duckduckgo", format!("https://duckduckgo.com/?q={query}")),
+            ("yandex", format!("https://yandex.com/search/?text={query}")),
+        ] {
+            options.text_engine = engine.into();
+            assert_eq!(text_search_url(&options, text).unwrap(), url);
+        }
+        options.text_engine = "custom".into();
+        options.custom_text_url = "https://search.example/find?lang=en&q={query}".into();
+        assert_eq!(
+            text_search_url(&options, "a b").unwrap(),
+            "https://search.example/find?lang=en&q=a%20b"
+        );
+        assert!(text_search_url(&options, " \n ").is_err());
+        let long = "word ".repeat(500);
+        let url = text_search_url(&Options::default(), &long).unwrap();
+        assert!(url.len() < 700 && url.ends_with("word"), "{url}");
+    }
+
+    #[test]
+    fn redirect_and_json_responses_resolve_to_engine_result_pages() {
+        let google = "https://www.google.com/search?vsrid=CP-R&udm=26&lns_mode=un";
+        assert_eq!(
+            results_url("google", origin("google"), 302, Some(google), "").unwrap(),
+            google
+        );
+        assert_eq!(
+            results_url(
+                "bing",
+                origin("bing"),
+                302,
+                Some("/images/search?view=detailV2&insightsToken=bcid_X&iss=SBIUPLOADGET"),
+                ""
+            )
+            .unwrap(),
+            "https://www.bing.com/images/search?view=detailV2&insightsToken=bcid_X&iss=SBIUPLOADGET"
+        );
+        let yandex = include_str!("../../tests/fixtures/visual_search/yandex.json");
+        assert_eq!(
+            results_url("yandex", origin("yandex"), 200, None, yandex).unwrap(),
+            "https://yandex.com/images/search?rpt=imageview&cbir_id=9636409%2FouIwyOOP0l6M9ZrPatq1DA1051"
+        );
+        let legacy = r#"{"blocks":[{"params":{"url":"rpt=imageview&url=x"}}]}"#;
+        assert_eq!(
+            results_url("yandex", origin("yandex"), 200, None, legacy).unwrap(),
+            "https://yandex.com/images/search?rpt=imageview&url=x"
+        );
+    }
+
+    #[test]
+    fn unexpected_responses_have_actionable_errors_and_never_open_other_sites() {
+        let consent = "https://consent.google.com/m?continue=https://lens.google.com/v3/upload";
+        let error = results_url("google", origin("google"), 302, Some(consent), "").unwrap_err();
+        assert!(error.to_string().contains("cookie consent"), "{error}");
+        for location in [
+            "https://evil.example/search",
+            "https://www.google.com.evil.example/",
+            "//evil.example/x",
+            "javascript:alert(1)",
+        ] {
+            let error =
+                results_url("google", origin("google"), 302, Some(location), "").unwrap_err();
+            assert!(error.to_string().contains("did not return a results page"));
+        }
+        assert!(
+            results_url("bing", origin("bing"), 200, None, "<html>")
+                .unwrap_err()
+                .to_string()
+                .contains("upload service may have changed")
+        );
+        assert!(
+            results_url("yandex", origin("yandex"), 200, None, "{\"blocks\":[]}")
+                .unwrap_err()
+                .to_string()
+                .contains("Yandex Images")
+        );
+        assert!(
+            results_url("google", origin("google"), 429, None, "")
+                .unwrap_err()
+                .to_string()
+                .contains("limiting requests")
+        );
+        assert!(
+            results_url("bing", origin("bing"), 503, None, "")
+                .unwrap_err()
+                .to_string()
+                .contains("temporarily unavailable")
+        );
+    }
+
+    #[test]
+    fn ocr_words_join_in_reading_order() {
+        let word = |text: &str, line: &str| ocr::Word {
+            text: text.into(),
+            x: 0,
+            y: 0,
+            width: 1,
+            height: 1,
+            line: line.into(),
+        };
+        assert_eq!(
+            join_words(&[word("Hello", "1"), word("Lens", "1"), word("again", "2")]),
+            "Hello Lens\nagain"
+        );
+    }
+
+    #[test]
+    fn a_new_request_cancels_the_previous_one() {
+        let (first, first_cancel) = begin();
+        let (second, second_cancel) = begin();
+        assert!(first_cancel.load(Ordering::Relaxed));
+        assert!(!finish(first, &first_cancel));
+        cancel_current();
+        assert!(!finish(second, &second_cancel));
+    }
 }
