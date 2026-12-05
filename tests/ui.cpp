@@ -2120,7 +2120,7 @@ class UiTests : public QObject {
         QTRY_VERIFY_WITH_TIMEOUT(quickText->toPlainText().contains("code 1"), 5000);
         QVERIFY(quickText->toPlainText().contains("KWin refused the screenshot"));
         QVERIFY(quickText->window()->isVisible());
-        window.launch({{"_image", imagePath}});
+        window.launch({{ "_image", imagePath }});
         QTRY_COMPARE_WITH_TIMEOUT(visibleViews(), 1, 3000);
         for (auto *widget : QApplication::topLevelWidgets())
             if (auto *view = dynamic_cast<SnapshotView *>(widget))
@@ -2184,8 +2184,7 @@ class UiTests : public QObject {
         auto *bar = view->findChild<QWidget *>("snapshotBar");
         QVERIFY(bar && bar->parentWidget() == view && !view->layout());
         const double scale = qMin(view->width() / 1200.0, view->height() / 800.0);
-        const QPoint origin((view->width() - 1200 * scale) / 2,
-                            (view->height() - 800 * scale) / 2);
+        const QPoint origin((view->width() - 1200 * scale) / 2, (view->height() - 800 * scale) / 2);
         view->setWords({QJsonObject{{"x", 140},
                                     {"y", 390},
                                     {"width", 90},

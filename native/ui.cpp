@@ -501,8 +501,8 @@ class SnapshotToolbar : public GlassSurface {
             grip->setCursor(Qt::ClosedHandCursor);
             return true;
         }
-        if (dragging && (event->type() == QEvent::MouseMove ||
-                         event->type() == QEvent::MouseButtonRelease)) {
+        if (dragging &&
+            (event->type() == QEvent::MouseMove || event->type() == QEvent::MouseButtonRelease)) {
             auto *mouse = static_cast<QMouseEvent *>(event);
             moveWithin(mouse->globalPosition().toPoint() - dragOffset);
             if (event->type() == QEvent::MouseButtonRelease) {
@@ -603,10 +603,10 @@ class SnapshotView : public QWidget {
     }
     void updateHint() {
         hint->setStyleSheet({});
-        hint->setText(
-            cardsMode() ? UiText::tr("Select more text · Drag cards · Esc to leave")
-                        : UiText::tr("Select text · Keep open (or hold Shift) for several "
-                                     "translations · Esc to leave"));
+        hint->setText(cardsMode()
+                          ? UiText::tr("Select more text · Drag cards · Esc to leave")
+                          : UiText::tr("Select text · Keep open (or hold Shift) for several "
+                                       "translations · Esc to leave"));
     }
     // Selections become cards in this snapshot instead of one quick translation.
     bool cardsMode() const {
@@ -1257,8 +1257,8 @@ class SnapshotView : public QWidget {
         keepOpenAction = button(UiText::tr("Keep open"));
         keepOpenAction->setCheckable(true);
         keepOpenAction->setChecked(sharedSession->keepOpen || sharedSession->multiple);
-        keepOpenAction->setToolTip(UiText::tr(
-            "Keep the snapshot open and show each selection as a card (or hold Shift)"));
+        keepOpenAction->setToolTip(
+            UiText::tr("Keep the snapshot open and show each selection as a card (or hold Shift)"));
         for (QWidget *action : QList<QWidget *>{all, copyAction, translate, translateAll,
                                                 sessionTarget, keepOpenAction})
             actions->addWidget(action);
@@ -1348,8 +1348,7 @@ class SnapshotView : public QWidget {
             close();
             translateText(text);
         });
-        connect(screenMode, &QPushButton::clicked, this,
-                [this] { handOver("screen_translate"); });
+        connect(screenMode, &QPushButton::clicked, this, [this] { handOver("screen_translate"); });
         connect(searchMode, &QPushButton::clicked, this, [this] { handOver("visual_search"); });
         connect(cancel, &QPushButton::clicked, this, [this] {
             close();
@@ -2107,7 +2106,8 @@ class Window : public GlassWindow {
                         if (generation != captureGeneration)
                             return;
                         if (image.isNull() && mode != "region")
-                            captureFailed(UiText::tr("The X11 server did not return a screenshot."));
+                            captureFailed(
+                                UiText::tr("The X11 server did not return a screenshot."));
                         else
                             loadCapturedImage(image);
                     });
@@ -2178,11 +2178,10 @@ class Window : public GlassWindow {
                              : code != 0 ? UiText::tr("Spectacle failed with code %1.").arg(code)
                                          : QString());
                 });
-        connect(process, &QProcess::errorOccurred, this,
-                [complete](QProcess::ProcessError error) {
-                    if (error == QProcess::FailedToStart)
-                        complete(UiText::tr("Spectacle could not be started."));
-                });
+        connect(process, &QProcess::errorOccurred, this, [complete](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart)
+                complete(UiText::tr("Spectacle could not be started."));
+        });
         QTimer::singleShot(mode == "region" ? 120000 : 15000, process, [process] {
             if (process->state() != QProcess::NotRunning) {
                 process->setProperty("timedOut", true);
