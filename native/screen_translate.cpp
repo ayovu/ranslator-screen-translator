@@ -1205,9 +1205,9 @@ class ScreenTranslateView : public QWidget {
         row->addWidget(Design::overlayDivider());
         language = languageBox(UiText::tr("Preferred language"));
         language->setObjectName("screenTranslateTarget");
-        language->setProperty("compactLanguage", true);
+        Design::styleOverlayChip(language);
         language->setAccessibleName(UiText::tr("Translate the screen into"));
-        language->setFixedSize(150, Design::overlayControl);
+        language->setFixedWidth(176);
         setBoxValue(language, options["target"].toString("auto"));
         row->addWidget(language);
         row->addWidget(Design::overlayDivider());

@@ -123,6 +123,8 @@ QPushButton *overlayAction(const QString &glyph, const QString &text, const QStr
 QPushButton *overlayPrimary(const QString &glyph, const QStringList &labels);
 // A hairline between groups of toolbar controls.
 QWidget *overlayDivider();
+// A list choice (target language, search engine) drawn as the Snapshot toolbar's chip.
+void styleOverlayChip(QComboBox *box);
 } // namespace Design
 
 // The capsule toolbar: a grip to drag it (double-click resets), translucent at rest and solid

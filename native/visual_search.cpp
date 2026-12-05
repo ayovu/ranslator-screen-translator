@@ -429,10 +429,9 @@ class Overlay final : public QWidget {
         searchButton->setAccessibleName(searchButton->text());
         engineBox = new GlassComboBox;
         engineBox->setObjectName("visualSearchEngineChoice");
-        engineBox->setProperty("compactLanguage", true);
+        Design::styleOverlayChip(engineBox);
         engineBox->setAccessibleName(UiText::tr("Image search engine"));
         engineBox->setFocusPolicy(Qt::TabFocus);
-        engineBox->setFixedHeight(Design::overlayControl);
         for (const auto &item : engines())
             engineBox->addItem(item.name, item.id);
         engineBox->setCurrentIndex(qMax(0, engineBox->findData(engine)));

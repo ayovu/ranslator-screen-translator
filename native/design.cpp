@@ -1435,6 +1435,24 @@ QWidget *overlayDivider() {
     line->setFixedSize(11, 24);
     return line;
 }
+void styleOverlayChip(QComboBox *box) {
+    const auto &t = theme();
+    // The same fill and hairline as a secondary capsule button.
+    const QString fill = t.dark ? "rgba(255,255,255,22)" : "rgba(255,255,255,150)";
+    const QString hover = t.dark ? "rgba(255,255,255,36)" : "rgba(255,255,255,220)";
+    const QString edge = t.highContrast ? t.ink().name()
+                         : t.dark       ? "rgba(255,255,255,30)"
+                                        : "rgba(0,0,0,34)";
+    box->setFixedHeight(overlayControl - 2);
+    box->setStyleSheet(
+        QString("QComboBox { background: %1; border: 1px solid %2; border-radius: 15px; "
+                "padding: 0 4px 0 12px; font-size: 13px; font-weight: 500; }"
+                "QComboBox:hover { background: %3; }"
+                "QComboBox:focus { border: 1px solid %4; }"
+                "QComboBox::drop-down { border: none; width: 22px; }"
+                "QComboBox QLineEdit { background: transparent; border: none; padding: 0; }")
+            .arg(fill, edge, hover, t.accent.name()));
+}
 } // namespace Design
 
 OverlayBar::OverlayBar(QWidget *parent) : GlassSurface(parent) {
