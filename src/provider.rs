@@ -542,30 +542,34 @@ fn translate_with(
         &target,
         cancel,
     )?;
-    // The service found the text already in the automatic target language (the local guess
-    // was wrong): translate into the fallback instead, as for a correct local detection.
+    // The service detected another language than the local guess (short or mixed text): the
+    // automatic target follows the real source, as it would after a correct local detection.
+    // This covers text already in the guessed target (into the fallback instead) and text whose
+    // wrong guess picked the fallback (Italian read as English → Spanish instead of English).
     let automatic_target = target_override.is_none_or(|t| t.trim().is_empty() || t == "auto");
     if explicit_source.is_none()
         && automatic_target
-        && fetched.detected.as_deref() == Some(target.as_str())
+        && let Some(detected) = fetched.detected.clone()
+        && Some(detected.as_str()) != source.as_deref()
     {
-        let fallback = language::target(
-            Some(&target),
+        let proper = language::target(
+            Some(&detected),
             &config.preferred_language,
             &config.fallback_language,
             None,
         );
-        if fallback != target {
-            target = fallback;
+        if proper != target {
+            target = proper;
             fetched = fetch(
                 config,
                 text,
                 source_override,
                 None,
-                fetched.detected.as_deref(),
+                Some(&detected),
                 &target,
                 cancel,
             )?;
+            fetched.detected.get_or_insert(detected);
         }
     }
     // A service-reported language is more reliable than the local guess, but never
@@ -676,10 +680,11 @@ fn fetch(
         // MyMemory rejects `auto`; it receives the explicit or locally detected source.
         "mymemory" => mymemory::translate(config, &agent, text, source, target, cancel)?,
         "cli" => Fetched {
+            // Like the LLM prompt, a local command gets only a source the user chose.
             text: crate::runtimes::translate(
                 config,
                 text,
-                source.unwrap_or("auto"),
+                explicit_source.unwrap_or("auto"),
                 target,
                 &prompt,
                 cancel,
