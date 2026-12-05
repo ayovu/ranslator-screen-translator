@@ -5,6 +5,7 @@
 #include "backend_messages.hpp"
 #include "capture.hpp"
 #include "design.hpp"
+#include "desktop.hpp"
 #include "dictionary.hpp"
 #include "gnome.hpp"
 #include "history.hpp"
@@ -2589,12 +2590,12 @@ class Window : public GlassWindow {
     static void speak(const QString &text, const QString &language) {
         if (text.trimmed().isEmpty() || !speechAvailable())
             return;
-        QProcess::startDetached("spd-say", {"--cancel"});
+        Desktop::startHostProgram("spd-say", {"--cancel"});
         QStringList arguments;
         if (!language.isEmpty() && language != "auto")
             arguments << "--language" << language.section('-', 0, 0);
         arguments << "--" << text.left(4000);
-        QProcess::startDetached("spd-say", arguments);
+        Desktop::startHostProgram("spd-say", arguments);
     }
     void setupTypingConveniences() {
         typingTimer = new QTimer(this);

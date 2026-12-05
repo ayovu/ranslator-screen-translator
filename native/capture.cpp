@@ -1,4 +1,5 @@
 #include "capture.hpp"
+#include "desktop.hpp"
 #include "i18n.hpp"
 #include <memory>
 #ifdef Q_OS_MACOS
@@ -124,10 +125,8 @@ QStringList spectacleArguments(const QString &mode, const QString &path) {
 }
 Command spectacleCommand(const QString &mode, const QString &path) {
     Command command;
-    command.environment = QProcessEnvironment::systemEnvironment();
-    for (const auto &key : {"LD_LIBRARY_PATH", "QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH",
-                            "QML2_IMPORT_PATH", "QT_QPA_PLATFORMTHEME"})
-        command.environment.remove(key);
+    // Spectacle is a host program: give it the session's environment, not the bundle's.
+    command.environment = Desktop::hostEnvironment();
     if (QFile::exists("/.flatpak-info")) {
         command.program = QStandardPaths::findExecutable("flatpak-spawn");
         command.arguments = {"--host", "--watch-bus", "spectacle"};

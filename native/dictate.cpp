@@ -6,6 +6,7 @@
 // silence detector, and is saved as a WAV for `src/modes/dictate.rs` to transcribe.
 #include "dictate.hpp"
 #include "design.hpp"
+#include "desktop.hpp"
 #include "i18n.hpp"
 #include "language_picker.hpp"
 #include "modes.hpp"
@@ -79,6 +80,8 @@ class Recorder : public QObject {
         process = new QProcess(this);
         process->setProgram(argv.takeFirst());
         process->setArguments(argv);
+        // The recorder is a host program; the bundle's libraries would replace its own.
+        process->setProcessEnvironment(Desktop::hostEnvironment());
         process->setProcessChannelMode(QProcess::SeparateChannels);
         connect(process, &QProcess::readyReadStandardOutput, this, [this] {
             const auto bytes = process->readAllStandardOutput();
