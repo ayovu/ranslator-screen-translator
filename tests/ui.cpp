@@ -2802,15 +2802,45 @@ class UiTests : public QObject {
                         {"id", upload["id"].toInt() - 1},
                         {"url", "https://www.bing.com/old"}});
         QVERIFY(host.opened.isEmpty());
+        auto *bar = overlay->findChild<QWidget *>("visualSearchBar");
+        const QRect place = bar->geometry();
+        auto *primary = visualAction(overlay, "search");
         Modes::receive({{"type", "visual_search_error"},
                         {"id", upload["id"]},
                         {"engine", "bing"},
                         {"text", "Bing Visual Search did not answer in time."},
                         {"fallback_url", "https://www.bing.com/images"}});
-        QVERIFY(overlay->findChild<QLabel *>("visualSearchStatus")->text().contains("in time"));
-        auto *paste = visualAction(overlay, "paste");
-        QVERIFY(paste->isVisible() && paste->isEnabled());
-        paste->click();
+        auto *status = overlay->findChild<QLabel *>("visualSearchStatus");
+        QVERIFY(status->isVisible() && status->text().contains("in time"));
+        // The primary action becomes Retry and the bar keeps its size and place; pasting on
+        // the engine's page moves into the overflow menu.
+        QCOMPARE(primary->text(), UiText::tr("Retry"));
+        QVERIFY(primary->isEnabled());
+        QCOMPARE(bar->geometry(), place);
+        auto *paste = overlay->findChild<QAction *>("visualSearchPaste");
+        QVERIFY(paste && paste->isVisible());
+        QCOMPARE(paste->text(), UiText::tr("Open %1 and paste").arg("Bing"));
+        // Enter retries the same upload; a new engine is a new search, not a retry.
+        QTest::keyClick(overlay, Qt::Key_Return);
+        const auto retried = host.sent.last();
+        QCOMPARE(retried["type"].toString(), "visual_search_upload");
+        QCOMPARE(retried["engine"].toString(), "bing");
+        QVERIFY(retried["id"].toInt() > upload["id"].toInt());
+        QCOMPARE(primary->text(), UiText::tr("Search image"));
+        QVERIFY(!paste->isVisible());
+        QCOMPARE(bar->geometry(), place);
+        Modes::receive({{"type", "visual_search_error"},
+                        {"id", retried["id"]},
+                        {"engine", "bing"},
+                        {"text", "Bing Visual Search did not answer in time."},
+                        {"fallback_url", "https://www.bing.com/images"}});
+        QCOMPARE(primary->text(), UiText::tr("Retry"));
+        QCOMPARE(bar->geometry(), place);
+        // Every bar control has an accessible name.
+        for (auto *button : bar->findChildren<QPushButton *>())
+            QVERIFY2(!button->accessibleName().isEmpty(),
+                     qPrintable(button->property("visualSearchAction").toString()));
+        paste->trigger();
         QCOMPARE(host.opened.last(), QUrl("https://www.bing.com/images"));
         QCOMPARE(QApplication::clipboard()->image().size(), QSize(200, 150));
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
@@ -2839,6 +2869,19 @@ class UiTests : public QObject {
             QVERIFY(!VisualSearch::overlay());
         }
         QVERIFY(host.statuses.last().contains("TinEye"));
+
+        // A failed text request retries as a text request.
+        overlay = openVisualSearch();
+        drag(overlay, {{100, 100}, {300, 250}});
+        visualAction(overlay, "translate")->click();
+        Modes::receive({{"type", "visual_search_error"},
+                        {"id", host.sent.last()["id"]},
+                        {"text", "No text found in the selected area."}});
+        QVERIFY(!overlay->findChild<QAction *>("visualSearchPaste")->isVisible());
+        visualAction(overlay, "search")->click();
+        QCOMPARE(host.sent.last()["type"].toString(), "visual_search_ocr");
+        QCOMPARE(host.sent.last()["purpose"].toString(), "translate");
+        closeVisualSearch();
 
         // Text search and translation read the text first.
         for (const QString purpose : {"search", "translate"}) {
@@ -2934,7 +2977,10 @@ class UiTests : public QObject {
             overlay->setProperty("designPreview", true);
             overlay->resize(1440, 900);
             const QString theme = dark ? "dark" : "light";
-            const QString prefix = QString(RANSLATOR_SOURCE_DIR) + "/build/visual-search-";
+            const auto renders = qEnvironmentVariable("RANSLATOR_TEST_RENDER_DIR");
+            const QString prefix =
+                (renders.isEmpty() ? QString(RANSLATOR_SOURCE_DIR) + "/build" : renders) +
+                "/visual-search-";
             overlay->grab().save(prefix + "idle-" + theme + ".png");
             QList<QPoint> lasso;
             for (int step = 0; step <= 30; ++step) {
@@ -2952,13 +2998,18 @@ class UiTests : public QObject {
             const auto dpr = selected.devicePixelRatio();
             QVERIFY(selected.pixelColor(QPoint(520, 380) * dpr).red() > 180);
             QVERIFY(selected.pixelColor(QPoint(1300, 820) * dpr).lightness() < 200);
+            auto *bar = overlay->findChild<QWidget *>("visualSearchBar");
+            const QRect place = bar->geometry();
+            QCOMPARE(bar->height(), 44);
             visualAction(overlay, "search")->click();
+            overlay->grab().save(prefix + "busy-" + theme + ".png");
             Modes::receive({{"type", "visual_search_error"},
                             {"id", host.sent.last()["id"]},
                             {"engine", "google"},
                             {"text", "Could not reach Google Lens. Check the network "
                                      "connection and retry."},
                             {"fallback_url", "https://www.google.com/?olud"}});
+            QCOMPARE(bar->geometry(), place);
             overlay->grab().save(prefix + "error-" + theme + ".png");
         }
         Design::configure(defaults());
@@ -3097,7 +3148,9 @@ class UiTests : public QObject {
             "Previsión del tiempo: mañana estará soleado y cálido; por la noche llegarán nubes.",
             "No olvides comprar pan y leche después del trabajo.",
             "Ajustes\nPrivacidad\nAyuda"};
-        const auto probe = qEnvironmentVariable("RANSLATOR_SCREEN_TRANSLATE_PROBE");
+        auto probe = qEnvironmentVariable("RANSLATOR_SCREEN_TRANSLATE_PROBE");
+        if (probe.isEmpty())
+            probe = qEnvironmentVariable("RANSLATOR_TEST_RENDER_DIR");
         if (!probe.isEmpty()) {
             screen.save(probe + "/screen-translate-input.png");
             overlay->grab().save(probe + "/screen-translate-pending.png");
@@ -3125,6 +3178,15 @@ class UiTests : public QObject {
         QCOMPARE(QApplication::clipboard()->text(), translations[4]);
         auto *bubble = overlay->findChild<QWidget *>("screenTranslateOriginalBubble");
         QVERIFY(bubble && bubble->isVisible());
+        // The bubble names the original's language; the copy is confirmed in its own toast.
+        QVERIFY(bubble->findChildren<QLabel *>().first()->text() ==
+                UiText::tr("ORIGINAL · %1").arg("RU"));
+        auto *toast = overlay->findChild<QLabel *>("screenTranslateHint");
+        QVERIFY(toast && toast->isVisible());
+        QCOMPARE(toast->text(), UiText::tr("Translation copied"));
+        // The summary counts the blocks; every block here was translated.
+        auto *summary = overlay->findChild<QLabel *>("screenTranslateStatus");
+        QCOMPARE(summary->text(), UiText::tr("%1 of %2 translated").arg(6).arg(6));
         if (!probe.isEmpty())
             overlay->grab().save(probe + "/screen-translate-bubble.png");
         // Show original restores the screenshot's own pixels.
@@ -3221,6 +3283,185 @@ class UiTests : public QObject {
         QTest::mouseDClick(reopened, Qt::LeftButton, {}, drawn[1].lines[0].center().toPoint());
         QCOMPARE(handed, QStringList{drawn[1].text});
         QTRY_VERIFY(!reopened);
+    }
+    // The overlay bars switch between the capture modes: Translate screen and Search screen area
+    // reuse the frozen screenshot; Snapshot asks the window for a new one.
+    void overlay_mode_switcher_reuses_the_screenshot() {
+        VisualSearchHost host;
+        QStringList captures;
+        Modes::Host withCapture = Modes::host();
+        withCapture.capture = [&captures](QString purpose) { captures << purpose; };
+        Modes::setHost(withCapture);
+        const auto segment = [](QWidget *overlay, const QString &bar, const QString &id) {
+            QPushButton *found = nullptr;
+            for (auto *button : overlay->findChild<QWidget *>(bar)->findChildren<QPushButton *>())
+                if (button->property("overlayMode") == id) {
+                    QVERIFY(!button->accessibleName().isEmpty());
+                    found = button;
+                }
+            QVERIFY(found);
+            found->click();
+        };
+        auto *search = openVisualSearch({1600, 1200});
+        drag(search, {{100, 100}, {300, 250}});
+        QVERIFY(search->findChild<QWidget *>("visualSearchModes")->isVisible());
+        segment(search, "visualSearchModes", "screen_translate");
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(!VisualSearch::overlay());
+        QVERIFY(captures.isEmpty());
+        QPointer<QWidget> translated;
+        for (auto *widget : QApplication::topLevelWidgets())
+            if (widget->objectName() == "screenTranslateOverlay" && widget->isVisible())
+                translated = widget;
+        QVERIFY(translated);
+        QCOMPARE(host.sent.last()["type"].toString(), "screen_translate_request");
+        QVERIFY(!QImage(host.sent.last()["path"].toString()).isNull());
+        segment(translated, "screenTranslateModes", "visual_search");
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(!translated);
+        QVERIFY(VisualSearch::overlay());
+        QVERIFY(captures.isEmpty());
+        segment(VisualSearch::overlay(), "visualSearchModes", "snapshot");
+        QCOMPARE(captures, QStringList{"snapshot"});
+        closeVisualSearch();
+    }
+    // Each block shows whether it was translated, skipped or failed; the bar sums them up and
+    // retries only the failed blocks.
+    void screen_translate_shows_block_status_and_retries_failed_blocks() {
+        const auto renders = qEnvironmentVariable("RANSLATOR_TEST_RENDER_DIR");
+        for (const bool dark : {false, true}) {
+            auto config = defaults();
+            config["appearance"] = dark ? "dark" : "light";
+            Design::configure(config);
+            Window window(config, true);
+            QImage screen(1280, 800, QImage::Format_RGB32);
+            screen.fill(Qt::white);
+            QPainter painter(&screen);
+            QFont font = Design::textFont(QFont(), "en");
+            font.setPixelSize(24);
+            painter.setFont(font);
+            painter.setPen(QColor("#202124"));
+            const QStringList texts{"Delivery information", "Añadir al carrito", "OK",
+                                    "Aggiungi al carrello"};
+            QJsonArray blocks;
+            for (int id = 0; id < texts.size(); ++id) {
+                const QPointF origin(120, 200 + id * 90);
+                painter.drawText(origin, texts[id]);
+                const QRectF line =
+                    QFontMetricsF(font).tightBoundingRect(texts[id]).translated(origin);
+                const QJsonArray rect{line.x(), line.y(), line.width(), line.height()};
+                blocks.append(QJsonObject{{"id", id},
+                                          {"rect", rect},
+                                          {"lines", QJsonArray{rect}},
+                                          {"size", 24},
+                                          {"baseline", origin.y()},
+                                          {"text", texts[id]},
+                                          {"source", id == 1   ? "es"
+                                                     : id == 2 ? "auto"
+                                                               : "en"},
+                                          {"translate", id != 1}});
+            }
+            painter.end();
+            messages.clear();
+            ScreenTranslate::captured(screen, QGuiApplication::primaryScreen());
+            QPointer<QWidget> overlay;
+            for (auto *widget : QApplication::topLevelWidgets())
+                if (widget->objectName() == "screenTranslateOverlay" && widget->isVisible())
+                    overlay = widget;
+            QVERIFY(overlay);
+            auto closing = qScopeGuard([overlay] {
+                if (overlay)
+                    overlay->close();
+            });
+            overlay->setWindowState(Qt::WindowNoState);
+            overlay->resize(screen.size());
+            const auto request = messages.last();
+            const auto session = request["session"].toString();
+            const double ocrScale = double(QImage(request["path"].toString()).width()) / 1280;
+            // OCR coordinates are in the scaled image's pixels.
+            for (int i = 0; i < blocks.size(); ++i) {
+                auto object = blocks[i].toObject();
+                QJsonArray rect;
+                for (auto v : object["rect"].toArray())
+                    rect.append(v.toDouble() * ocrScale);
+                object["rect"] = rect;
+                object["lines"] = QJsonArray{rect};
+                object["size"] = 24 * ocrScale;
+                object["baseline"] = object["baseline"].toDouble() * ocrScale;
+                blocks[i] = object;
+            }
+            Modes::receive({{"type", "screen_translate_blocks"},
+                            {"session", session},
+                            {"target", "es"},
+                            {"blocks", blocks}});
+            auto *summary = overlay->findChild<QLabel *>("screenTranslateStatus");
+            auto *bar = overlay->findChild<QWidget *>("screenTranslateBar");
+            QCOMPARE(summary->text(), UiText::tr("Translating %1 of %2…").arg(1).arg(4));
+            // The bar is the Snapshot toolbar's size, at the top centre.
+            QCOMPARE(bar->height(), 44);
+            QVERIFY(qAbs(bar->geometry().center().x() - 640) <= 1);
+            QVERIFY(bar->y() < 40);
+            Modes::receive({{"type", "screen_translate_block"},
+                            {"session", session},
+                            {"id", 0},
+                            {"text", "Información de entrega"},
+                            {"source", "en"}});
+            Modes::receive({{"type", "screen_translate_block"},
+                            {"session", session},
+                            {"id", 2},
+                            {"unchanged", true}});
+            Modes::receive({{"type", "screen_translate_block"},
+                            {"session", session},
+                            {"id", 3},
+                            {"error", "The provider did not answer in time."}});
+            Modes::receive({{"type", "screen_translate_done"}, {"session", session}});
+            QCOMPARE(summary->text(), UiText::tr("%1 of %2 translated").arg(1).arg(4) + " · " +
+                                          UiText::tr("%1 skipped").arg(2) + " · " +
+                                          UiText::tr("%1 failed").arg(1));
+            QVERIFY(summary->font().pixelSize() >= 12 || summary->font().pointSizeF() >= 9);
+            QPushButton *retry = nullptr;
+            for (auto *button : bar->findChildren<QPushButton *>()) {
+                QVERIFY(!button->accessibleName().isEmpty());
+                if (button->property("screenTranslateAction") == "retry")
+                    retry = button;
+            }
+            QVERIFY(retry && retry->isVisible());
+            // A skipped block explains itself to the keyboard and screen readers.
+            overlay->activateWindow();
+            overlay->setFocus();
+            QTRY_VERIFY(overlay->hasFocus());
+            QTest::keyClick(overlay, Qt::Key_Tab);
+            QTest::keyClick(overlay, Qt::Key_Tab);
+            QVERIFY(overlay->accessibleDescription().contains(
+                UiText::tr("Skipped: already in %1").arg("ES")));
+            QTest::keyClick(overlay, Qt::Key_Escape);
+            if (!renders.isEmpty())
+                overlay->grab().save(renders + "/screen-translate-status-" +
+                                     (dark ? "dark" : "light") + ".png");
+            // Retry failed sends only the failed block, into the same language.
+            retry->click();
+            const auto again = messages.last();
+            QCOMPARE(again["type"].toString(), "screen_translate_request");
+            QCOMPARE(again["only"].toArray(), QJsonArray{3});
+            QCOMPARE(again["target"].toString(), "es");
+            QCOMPARE(again["path"].toString(), request["path"].toString());
+            QVERIFY(again["session"].toString() != session);
+            QVERIFY(!retry->isVisible());
+            QCOMPARE(summary->text(), UiText::tr("Translating %1 of %2…").arg(3).arg(4));
+            Modes::receive({{"type", "screen_translate_block"},
+                            {"session", again["session"]},
+                            {"id", 3},
+                            {"text", "Añadir al carrito"},
+                            {"source", "it"}});
+            Modes::receive({{"type", "screen_translate_done"}, {"session", again["session"]}});
+            QCOMPARE(summary->text(), UiText::tr("%1 of %2 translated").arg(2).arg(4) + " · " +
+                                          UiText::tr("%1 skipped").arg(2));
+            QVERIFY(!retry->isVisible());
+            if (!renders.isEmpty())
+                overlay->grab().save(renders + "/screen-translate-retried-" +
+                                     (dark ? "dark" : "light") + ".png");
+        }
+        Design::configure(defaults());
     }
     // Replays a session recorded by the Rust test `records_a_session_for_the_native_replay_probe`
     // (real OCR and provider) over its synthetic screen and saves the result for review.
