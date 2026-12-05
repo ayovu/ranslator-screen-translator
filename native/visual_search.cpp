@@ -82,6 +82,8 @@ QPushButton *tagged(QPushButton *button, const QString &name) {
 
 class Overlay final : public QWidget {
     QImage image;
+    qreal captureRatio = 1;
+    QWidget *modes = nullptr;
     QJsonObject options;
     QString engine;
     enum class Drag { None, Stroke, Move, Resize } drag = Drag::None;
@@ -408,6 +410,7 @@ class Overlay final : public QWidget {
     Overlay(QImage screenshot, QScreen *screen, QJsonObject settings)
         : QWidget(nullptr, Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint),
           image(std::move(screenshot)), options(std::move(settings)) {
+        captureRatio = image.devicePixelRatio();
         image.setDevicePixelRatio(1);
         engine = options["engine"].toString("google");
         setAttribute(Qt::WA_DeleteOnClose);
@@ -433,7 +436,16 @@ class Overlay final : public QWidget {
         bar->grip->setAccessibleName(UiText::tr("Move the toolbar"));
         bar->grip->setToolTip(UiText::tr("Drag to move · Double-click to reset"));
         auto *row = bar->row;
-        row->addSpacing(2);
+        // The capture modes, to switch without taking a new screenshot where possible.
+        modes = Design::overlaySegments(
+            {{"snapshot", "select", UiText::tr("Snapshot")},
+             {"screen_translate", "screen", Modes::title("screen_translate")},
+             {"visual_search", "search", Modes::title("visual_search")}},
+            "visual_search", [this](const QString &id) { switchMode(id); });
+        modes->setObjectName("visualSearchModes");
+        modes->setAccessibleName(UiText::tr("Capture mode"));
+        row->addWidget(modes);
+        row->addWidget(Design::overlayDivider());
         searchButton = tagged(
             Design::overlayPrimary("scan", {UiText::tr("Search image"), UiText::tr("Retry")}),
             "search");
@@ -555,6 +567,30 @@ class Overlay final : public QWidget {
         setFocus();
     }
     ~Overlay() override { cancelRequest(); }
+    // Snapshot takes a new screenshot (the window closes this overlay first, so it is not in
+    // it); Translate screen reuses this one.
+    void switchMode(const QString &id) {
+        const auto &host = Modes::host();
+        if (id != "snapshot" && host.config && !Modes::enabled(host.config(), id)) {
+            setStatus(UiText::tr("%1 is turned off. Enable it in Settings → Modes.")
+                          .arg(Modes::title(id)),
+                      true);
+            for (auto *button : modes->findChildren<QPushButton *>())
+                if (button->property("overlayMode") == "visual_search")
+                    button->setChecked(true);
+            return;
+        }
+        if (id == "snapshot") {
+            if (host.capture)
+                host.capture("snapshot");
+            return;
+        }
+        QImage shot = image;
+        shot.setDevicePixelRatio(captureRatio);
+        const QPointer<QScreen> output = screen();
+        close();
+        Modes::captured(id, shot, output);
+    }
     QImage selectedImage() const { return selected ? image.copy(crop()) : QImage(); }
     // Used by interaction tests and design previews.
     void selectArea(QRectF area) { select(area); }

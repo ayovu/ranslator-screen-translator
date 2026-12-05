@@ -413,6 +413,7 @@ class ScreenTranslateView : public QWidget {
     QVariantAnimation shimmer;
     OverlayBar *toolbar = nullptr;
     OverlayHint *hint = nullptr;
+    QWidget *modes = nullptr;
     GlassSurface *bubble = nullptr;
     QLabel *status = nullptr, *bubbleCaption = nullptr, *bubbleText = nullptr;
     QComboBox *language = nullptr;
@@ -1193,7 +1194,16 @@ class ScreenTranslateView : public QWidget {
         hint = new OverlayHint(this);
         hint->setObjectName("screenTranslateHint");
         auto *row = toolbar->row;
-        row->addSpacing(4);
+        // The capture modes, to switch without taking a new screenshot where possible.
+        modes = Design::overlaySegments(
+            {{"snapshot", "select", UiText::tr("Snapshot")},
+             {"screen_translate", "screen", Modes::title("screen_translate")},
+             {"visual_search", "search", Modes::title("visual_search")}},
+            "screen_translate", [this](const QString &id) { switchMode(id); });
+        modes->setObjectName("screenTranslateModes");
+        modes->setAccessibleName(UiText::tr("Capture mode"));
+        row->addWidget(modes);
+        row->addWidget(Design::overlayDivider());
         status = new QLabel(UiText::tr("Reading the screen…"));
         status->setObjectName("screenTranslateStatus");
         status->setTextFormat(Qt::PlainText);
@@ -1275,6 +1285,29 @@ class ScreenTranslateView : public QWidget {
     }
     QString requestedTarget;
     void start() { request(); }
+    // Snapshot takes a new screenshot (the window closes this overlay first, so it is not in
+    // it); Search screen area reuses this one.
+    void switchMode(const QString &id) {
+        const auto &host = Modes::host();
+        if (id != "snapshot" && host.config && !Modes::enabled(host.config(), id)) {
+            notify(UiText::tr("%1 is turned off. Enable it in Settings → Modes.")
+                       .arg(Modes::title(id)),
+                   0, true);
+            for (auto *button : modes->findChildren<QPushButton *>())
+                if (button->property("overlayMode") == "screen_translate")
+                    button->setChecked(true);
+            return;
+        }
+        if (id == "snapshot") {
+            if (host.capture)
+                host.capture("snapshot");
+            return;
+        }
+        const QImage shot = image;
+        const QPointer<QScreen> output = screen();
+        close();
+        Modes::captured(id, shot, output);
+    }
 
     bool receive(const QJsonObject &message) {
         if (message["session"].toString() != session)

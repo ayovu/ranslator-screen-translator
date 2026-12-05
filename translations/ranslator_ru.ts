@@ -4432,5 +4432,9 @@ Try again, or choose another method in Settings → Screen text.</source>
         <source>unknown error</source>
         <translation>неизвестная ошибка</translation>
     </message>
+    <message>
+        <source>Capture mode</source>
+        <translation>Режим захвата</translation>
+    </message>
 </context>
 </TS>

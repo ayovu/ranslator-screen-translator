@@ -125,6 +125,14 @@ QPushButton *overlayPrimary(const QString &glyph, const QStringList &labels);
 QWidget *overlayDivider();
 // A list choice (target language, search engine) drawn as the Snapshot toolbar's chip.
 void styleOverlayChip(QComboBox *box);
+// A segmented control of icon buttons, one per {id, glyph, accessible name}. The `current`
+// item is checked; choosing another calls `chosen` with its id. Each button carries the
+// "overlayMode" property.
+struct OverlaySegment {
+    QString id, glyph, name;
+};
+QWidget *overlaySegments(const QList<OverlaySegment> &items, const QString &current,
+                         const std::function<void(const QString &)> &chosen);
 } // namespace Design
 
 // The capsule toolbar: a grip to drag it (double-click resets), translucent at rest and solid

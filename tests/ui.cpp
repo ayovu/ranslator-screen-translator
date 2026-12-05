@@ -3179,6 +3179,47 @@ class UiTests : public QObject {
         QCOMPARE(handed, QStringList{drawn[1].text});
         QTRY_VERIFY(!reopened);
     }
+    // The overlay bars switch between the capture modes: Translate screen and Search screen area
+    // reuse the frozen screenshot; Snapshot asks the window for a new one.
+    void overlay_mode_switcher_reuses_the_screenshot() {
+        VisualSearchHost host;
+        QStringList captures;
+        Modes::Host withCapture = Modes::host();
+        withCapture.capture = [&captures](QString purpose) { captures << purpose; };
+        Modes::setHost(withCapture);
+        const auto segment = [](QWidget *overlay, const QString &bar, const QString &id) {
+            QPushButton *found = nullptr;
+            for (auto *button : overlay->findChild<QWidget *>(bar)->findChildren<QPushButton *>())
+                if (button->property("overlayMode") == id) {
+                    QVERIFY(!button->accessibleName().isEmpty());
+                    found = button;
+                }
+            QVERIFY(found);
+            found->click();
+        };
+        auto *search = openVisualSearch({1600, 1200});
+        drag(search, {{100, 100}, {300, 250}});
+        QVERIFY(search->findChild<QWidget *>("visualSearchModes")->isVisible());
+        segment(search, "visualSearchModes", "screen_translate");
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(!VisualSearch::overlay());
+        QVERIFY(captures.isEmpty());
+        QPointer<QWidget> translated;
+        for (auto *widget : QApplication::topLevelWidgets())
+            if (widget->objectName() == "screenTranslateOverlay" && widget->isVisible())
+                translated = widget;
+        QVERIFY(translated);
+        QCOMPARE(host.sent.last()["type"].toString(), "screen_translate_request");
+        QVERIFY(!QImage(host.sent.last()["path"].toString()).isNull());
+        segment(translated, "screenTranslateModes", "visual_search");
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(!translated);
+        QVERIFY(VisualSearch::overlay());
+        QVERIFY(captures.isEmpty());
+        segment(VisualSearch::overlay(), "visualSearchModes", "snapshot");
+        QCOMPARE(captures, QStringList{"snapshot"});
+        closeVisualSearch();
+    }
     // Each block shows whether it was translated, skipped or failed; the bar sums them up and
     // retries only the failed blocks.
     void screen_translate_shows_block_status_and_retries_failed_blocks() {

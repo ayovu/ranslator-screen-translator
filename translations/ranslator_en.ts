@@ -4408,5 +4408,9 @@ Try again, or choose another method in Settings → Screen text.</source>
         <source>unknown error</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Capture mode</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 </TS>

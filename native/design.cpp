@@ -1435,6 +1435,39 @@ QWidget *overlayDivider() {
     line->setFixedSize(11, 24);
     return line;
 }
+QWidget *overlaySegments(const QList<OverlaySegment> &items, const QString &current,
+                         const std::function<void(const QString &)> &chosen) {
+    auto *surface = new GlassSurface;
+    surface->setProperty("radius", 30); // A capsule.
+    auto *layout = new QHBoxLayout(surface);
+    layout->setContentsMargins(2, 2, 2, 2);
+    layout->setSpacing(0);
+    auto *group = new QButtonGroup(surface);
+    QList<QAbstractButton *> buttons;
+    for (const auto &item : items) {
+        auto *button = new GlassButton;
+        button->setProperty("glyph", item.glyph);
+        button->setProperty("quiet", true);
+        button->setProperty("overlayMode", item.id);
+        button->setCheckable(true);
+        button->setChecked(item.id == current);
+        button->setMinimumHeight(overlayControl - 4);
+        button->setFixedSize(34, overlayControl - 4);
+        button->setAccessibleName(item.name);
+        button->setToolTip(item.name);
+        button->setFocusPolicy(Qt::TabFocus);
+        button->setCursor(Qt::PointingHandCursor);
+        group->addButton(button);
+        layout->addWidget(button);
+        buttons << button;
+        QObject::connect(button, &QPushButton::clicked, surface, [id = item.id, current, chosen] {
+            if (id != current && chosen)
+                chosen(id);
+        });
+    }
+    surface->setSegments(buttons);
+    return surface;
+}
 void styleOverlayChip(QComboBox *box) {
     const auto &t = theme();
     // The same fill and hairline as a secondary capsule button.
