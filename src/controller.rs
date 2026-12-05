@@ -236,8 +236,9 @@ impl App {
                     }
                 }
             }
-            crate::emit(json!({"type":"hide"}));
         }
+        // The translator stays open while listening: its button shows the state, and the
+        // native layer dismisses an earlier popup when listening starts.
         self.listening();
     }
     fn listening(&self) {

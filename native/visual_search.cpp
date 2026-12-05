@@ -745,6 +745,11 @@ class Overlay final : public QWidget {
         QWidget::hideEvent(event);
         glowTimer.stop();
     }
+    void closeEvent(QCloseEvent *event) override {
+        QWidget::closeEvent(event);
+        if (Modes::host().ended)
+            Modes::host().ended();
+    }
     void resizeEvent(QResizeEvent *event) override {
         QWidget::resizeEvent(event);
         if (!status->text().isEmpty())
@@ -947,6 +952,7 @@ bool close() {
     current->close();
     return visible;
 }
+bool open() { return current && current->isVisible(); }
 bool receive(const QJsonObject &message) {
     // The results window's uploads carry ids of their own.
     if (SearchPanel::receive(message))

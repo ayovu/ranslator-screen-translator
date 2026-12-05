@@ -65,6 +65,16 @@ bool closeOverlays() {
     const bool search = VisualSearch::close();
     return screen || search;
 }
+bool open(const QString &id) {
+    return id == "screen_translate" ? ScreenTranslate::open()
+           : id == "visual_search"  ? VisualSearch::open()
+                                    : false;
+}
+bool close(const QString &id) {
+    return id == "screen_translate" ? ScreenTranslate::close()
+           : id == "visual_search"  ? VisualSearch::close()
+                                    : false;
+}
 bool receive(const QJsonObject &message) {
     const auto type = message["type"].toString();
     // The dictionary card also follows the translation lifecycle without consuming it.

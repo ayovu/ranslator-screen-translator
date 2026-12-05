@@ -2153,7 +2153,7 @@ class UiTests : public QObject {
                      qPrintable(button->accessibleName()));
             QVERIFY(!button->toolTip().isEmpty());
         }
-        QVERIFY(named(&window, "Select once")->text().isEmpty());
+        QVERIFY(named(&window, "Translate next selection")->text().isEmpty());
         window.resize(760, 640);
         QCoreApplication::processEvents();
         // Turned-off modes leave the bar and the tray.
@@ -3538,7 +3538,7 @@ class UiTests : public QObject {
         QTRY_VERIFY(source->hasFocus());
         QCOMPARE(source->toPlainText(), QString("Text entered immediately"));
     }
-    void listen_hides_the_editor_and_clears_stale_application_focus() {
+    void listening_keeps_the_translator_and_a_hidden_one_clears_stale_focus() {
         Window window(defaults(), true);
         window.launch({{"_window", true}});
         auto *source = window.findChild<QPlainTextEdit *>("sourceText");
@@ -3553,10 +3553,11 @@ class UiTests : public QObject {
         named(&window, "Auto translate")->click();
         QCOMPARE(sent["type"].toString(), QString("action"));
         QCOMPARE(sent["action"].toString(), QString("continuous"));
-        window.receive({{"type", "hide"}});
         window.receive({{"type", "listening"}, {"mode", "continuous"}, {"generation", 1}});
-        QVERIFY(!window.isVisible());
-        QVERIFY(!focus());
+        // Listening leaves the translator open; the user may still hide it.
+        QVERIFY(window.isVisible());
+        window.hide();
+        QTRY_VERIFY(!focus());
         // Some Wayland compositors retain application activation after the last surface hides.
         QMetaObject::invokeMethod(qApp, "applicationStateChanged", Qt::DirectConnection,
                                   Q_ARG(Qt::ApplicationState, Qt::ApplicationActive));
@@ -3577,6 +3578,357 @@ class UiTests : public QObject {
         window.receive({{"type", "listening"}, {"mode", "off"}, {"generation", 2}});
         QVERIFY(!listen->isChecked());
         QVERIFY(listen->text().isEmpty() || listen->text() == "Auto translate");
+    }
+    // Translate next selection and Auto translate never hide the translator. Their buttons, the
+    // tray and the status line show the state the controller reports, and the button pressed
+    // again or Esc in the translator turns the listener off.
+    void listeners_keep_the_translator_and_turn_off_when_pressed_again() {
+        auto config = defaults();
+        config["popup_mode"] = true;
+        Window window(config, true);
+        window.launch({{"_window", true}});
+        if (QGuiApplication::platformName() == "offscreen")
+            QApplication::setActiveWindow(&window);
+        window.resize(1400, 760);
+        QCoreApplication::processEvents();
+        auto *source = window.findChild<QPlainTextEdit *>("sourceText");
+        QTRY_VERIFY(source->hasFocus());
+        source->setPlainText("Keep this text");
+        const QSize size = window.size();
+        auto *once = window.findChild<QPushButton *>("nextSelection");
+        auto *continuous = window.findChild<QPushButton *>("autoTranslate");
+        auto *status = window.findChild<QLabel *>("status");
+        auto *tray = window.findChild<QSystemTrayIcon *>();
+        QVERIFY(once && continuous && status && tray);
+        auto *onceEntry = tray->contextMenu()->findChild<QAction *>("trayMode_once");
+        auto *autoEntry = tray->contextMenu()->findChild<QAction *>("trayAutoTranslate");
+        QVERIFY(onceEntry && onceEntry->isCheckable() && autoEntry);
+        QCOMPARE(once->text(), QString("Translate next selection"));
+        QCOMPARE(once->accessibleName(), QString("Translate next selection"));
+        QVERIFY2(once->toolTip().startsWith("Translate the next text you select in any app"),
+                 qPrintable(once->toolTip()));
+        const QList<std::pair<QPushButton *, QString>> listeners{{once, "once"},
+                                                                 {continuous, "continuous"}};
+        for (const auto &[button, mode] : listeners) {
+            messages.clear();
+            button->click();
+            QCOMPARE(sent["type"].toString(), QString("action"));
+            QCOMPARE(sent["action"].toString(), mode);
+            // Nothing changes before the controller answers.
+            QVERIFY(!button->isChecked());
+            window.receive({{"type", "listening"}, {"mode", mode}, {"generation", 1}});
+            QVERIFY(window.isVisible());
+            QCOMPARE(window.size(), size);
+            QCOMPARE(source->toPlainText(), QString("Keep this text"));
+            QVERIFY(button->isChecked());
+            QCOMPARE(onceEntry->isChecked(), mode == "once");
+            QCOMPARE(autoEntry->isChecked(), mode == "continuous");
+            QVERIFY2(status->text().contains("Esc"), qPrintable(status->text()));
+            QVERIFY(tray->toolTip().startsWith("Ranslator — "));
+            if (mode == "once") {
+                QCOMPARE(once->text(), QString("Waiting for a selection…"));
+                QCOMPARE(once->property("glyph").toString(), QString("close"));
+                QVERIFY(once->property("toggle").toBool());
+                QVERIFY(once->toolTip().contains("press Esc"));
+            } else {
+                QCOMPARE(continuous->text(), QString("Auto translate"));
+                QVERIFY(continuous->toolTip().startsWith("Auto translate is on"));
+            }
+            // Pressed again: off.
+            button->click();
+            QCOMPARE(sent["action"].toString(), mode);
+            window.receive({{"type", "listening"}, {"mode", "off"}, {"generation", 2}});
+            QVERIFY(!button->isChecked() && !onceEntry->isChecked() && !autoEntry->isChecked());
+            QCOMPARE(once->text(), QString("Translate next selection"));
+            QCOMPARE(once->property("glyph").toString(), QString("select"));
+            QCOMPARE(status->text(), QString("Ready"));
+            // Esc in the translator turns it off before it leaves a field or hides the window.
+            window.receive({{"type", "listening"}, {"mode", mode}, {"generation", 3}});
+            messages.clear();
+            source->setFocus();
+            QTest::keyClick(source, Qt::Key_Escape);
+            QCOMPARE(sent["type"].toString(), QString("action"));
+            QCOMPARE(sent["action"].toString(), mode);
+            QVERIFY(window.isVisible());
+            QVERIFY(source->hasFocus());
+            window.receive({{"type", "listening"}, {"mode", "off"}, {"generation", 4}});
+        }
+        // A selection made while Auto translate runs lands in the open translator, which stays
+        // where it is; the compact popup is for a closed translator.
+        window.receive({{"type", "listening"}, {"mode", "continuous"}, {"generation", 5}});
+        window.receive({{"type", "selected"}, {"text", "Selected text"}, {"request_id", "s-1"}});
+        QVERIFY(window.isVisible());
+        QCOMPARE(window.size(), size);
+        QCOMPARE(source->toPlainText(), QString("Selected text"));
+        auto *quickText = window.findChild<QPlainTextEdit *>("quickTranslation");
+        QVERIFY(!quickText || !quickText->window()->isVisible());
+        window.receive({{"type", "listening"}, {"mode", "off"}, {"generation", 6}});
+        // Hidden by the user, the translator stays hidden: the popup shows the next result.
+        window.hide();
+        window.receive({{"type", "listening"}, {"mode", "once"}, {"generation", 7}});
+        QVERIFY(!window.isVisible());
+        window.receive({{"type", "listening"}, {"mode", "off"}, {"generation", 8}});
+        window.receive({{"type", "selected"}, {"text", "Another text"}, {"request_id", "s-2"}});
+        QVERIFY(!window.isVisible());
+        quickText = window.findChild<QPlainTextEdit *>("quickTranslation");
+        QVERIFY(quickText && quickText->window()->isVisible());
+        quickText->window()->hide();
+    }
+    // The bar's names fit whole in a wide translator, in English and in Russian, also while
+    // waiting for a selection; a narrower one shows some as glyphs, never clipped names.
+    void action_bar_names_fit_in_english_and_russian() {
+        const auto renders = qEnvironmentVariable("RANSLATOR_TEST_RENDER_DIR");
+        for (const QString &qm : {QString(), QString(":/i18n/ranslator_ru.qm")}) {
+            QTranslator catalog;
+            if (!qm.isEmpty()) {
+                if (!catalog.load(qm)) {
+                    qWarning("No Russian catalog in this build; English only.");
+                    continue;
+                }
+                QCoreApplication::installTranslator(&catalog);
+            }
+            const auto restore =
+                qScopeGuard([&catalog] { QCoreApplication::removeTranslator(&catalog); });
+            const QString language = qm.isEmpty() ? "en" : "ru";
+            auto config = defaults();
+            config["reduce_motion"] = true;
+            Window window(config, true);
+            window.show();
+            auto *bar = window.findChild<QWidget *>("actionBar");
+            QVERIFY(bar);
+            const auto check = [&](bool wide, const QString &state) {
+                QCoreApplication::processEvents();
+                QVERIFY(bar->width() <= 1040);
+                for (auto *button : bar->findChildren<QPushButton *>()) {
+                    if (button->objectName() == "moreActions" || button->isHidden())
+                        continue;
+                    const auto name = QString("%1 %2 %3: %4 < %5")
+                                          .arg(language, state, button->accessibleName())
+                                          .arg(button->width())
+                                          .arg(button->sizeHint().width());
+                    if (wide)
+                        QVERIFY2(!button->text().isEmpty(), qPrintable(name));
+                    QVERIFY2(button->text().isEmpty() ||
+                                 button->width() >= button->sizeHint().width(),
+                             qPrintable(name));
+                    QVERIFY2(button->geometry().right() <= bar->width(), qPrintable(name));
+                }
+            };
+            for (const int width : {1400, 1000, 564, 420}) {
+                window.resize(width, 720);
+                for (const QString mode : {"off", "once"}) {
+                    window.receive({{"type", "listening"}, {"mode", mode}, {"generation", 1}});
+                    // The bar reaches its 1040 px cap in a wide window.
+                    check(width >= 1400, mode);
+                    // Waiting keeps its name in the default window.
+                    if (mode == "once" && width >= 564)
+                        QVERIFY2(
+                            !window.findChild<QPushButton *>("nextSelection")->text().isEmpty(),
+                            qPrintable(language));
+                    if (!renders.isEmpty())
+                        Design::preview(&window).save(QString("%1/action-bar-%2-%3-%4.png")
+                                                          .arg(renders, language)
+                                                          .arg(width)
+                                                          .arg(mode));
+                }
+            }
+        }
+    }
+    // A capture mode hides the translator only while it runs. However it ends (done, Esc,
+    // pressed again, cancelled, failed or handed over to another mode), the translator comes
+    // back as it was: size, text and focus. One that was closed stays closed.
+    void capture_modes_bring_the_translator_back_as_it_was() {
+#ifdef Q_OS_LINUX
+        // A fake Spectacle: "fail" exits with an error, "cancel" leaves without a picture as
+        // Esc in its area selector does, anything else writes the picture shortly after.
+        QTemporaryDir temporary;
+        const auto imagePath = temporary.filePath("screen.png");
+        QVERIFY(visualSearchScreen({800, 600}).save(imagePath));
+        QFile script(temporary.filePath("spectacle"));
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write("#!/bin/sh\n"
+                     "if [ \"$RANSLATOR_TEST_SPECTACLE\" = fail ]; then echo 'KWin refused the "
+                     "screenshot' >&2; exit 1; fi\n"
+                     "[ \"$RANSLATOR_TEST_SPECTACLE\" = cancel ] && exit 0\n"
+                     "out=; while [ \"$#\" -gt 0 ]; do [ \"$1\" = --output ] && out=$2; shift; "
+                     "done\n(sleep 0.1; cp -- \"$RANSLATOR_TEST_IMAGE\" \"$out\") &\nexit 0\n");
+        script.close();
+        QVERIFY(script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        const auto oldPath = qgetenv("PATH"), oldDesktop = qgetenv("XDG_CURRENT_DESKTOP");
+        qputenv("PATH", temporary.path().toUtf8() + ":" + oldPath);
+        qputenv("XDG_CURRENT_DESKTOP", "KDE");
+        qputenv("RANSLATOR_TEST_IMAGE", imagePath.toUtf8());
+        const auto restore = qScopeGuard([=] {
+            qputenv("PATH", oldPath);
+            qputenv("XDG_CURRENT_DESKTOP", oldDesktop);
+            qunsetenv("RANSLATOR_TEST_IMAGE");
+            qunsetenv("RANSLATOR_TEST_SPECTACLE");
+            VisualSearch::openUrl = [](const QUrl &url) { return Desktop::openUrl(url); };
+        });
+        QList<QUrl> opened;
+        VisualSearch::openUrl = [&opened](const QUrl &url) {
+            opened.append(url);
+            return true;
+        };
+        auto config = defaults();
+        config["capture_mode"] = "region";
+        config["popup_mode"] = true;
+        auto modes = config["modes"].toObject();
+        // The browser flow: Search image closes the overlay and opens the results page.
+        modes["visual_search"] = QJsonObject{{"enabled", true}, { "results_in_app", false }};
+        config["modes"] = modes;
+        Window window(config, true);
+        auto *source = window.findChild<QPlainTextEdit *>("sourceText");
+        // Focus starts in a language field, not where showing the translator puts it.
+        auto *target = window.findChildren<QComboBox *>("language").value(1);
+        auto *status = window.findChild<QLabel *>("status");
+        QVERIFY(source && target && status);
+        const auto snapshotView = []() -> QWidget * {
+            for (auto *widget : QApplication::topLevelWidgets())
+                if (auto *view = dynamic_cast<SnapshotView *>(widget); view && view->isVisible())
+                    return view;
+            return nullptr;
+        };
+        const auto view = [&](const QString &mode) -> QWidget * {
+            if (mode == "snapshot")
+                return snapshotView();
+            for (auto *widget : QApplication::topLevelWidgets())
+                if (widget->isVisible() &&
+                    widget->objectName() == (mode == "screen_translate" ? "screenTranslateOverlay"
+                                                                        : "visualSearchOverlay"))
+                    return widget;
+            return nullptr;
+        };
+        const auto press = [&](const QString &mode) {
+            window.receive(mode == "snapshot" ? QJsonObject{{"type", "capture"}}
+                                              : QJsonObject{{"type", "mode"},
+                                                            { "mode",
+                                                              mode }});
+        };
+        const auto settle = [] {
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            QTest::qWait(20);
+        };
+        // Opens the translator at a remembered size, with text, focus in the target language.
+        const auto prepare = [&] {
+            window.launch({{ "_window", true }});
+            if (QGuiApplication::platformName() == "offscreen")
+                QApplication::setActiveWindow(&window);
+            window.resize(720, 640);
+            source->setPlainText("Text that stays");
+            QTRY_VERIFY(source->hasFocus());
+            QTest::qWait(10);
+            target->lineEdit()->setFocus();
+            QTRY_VERIFY(target->lineEdit()->hasFocus());
+        };
+        const auto returned = [&](const QSize &size, const char *what) {
+            QTRY_VERIFY2(window.isVisible(), what);
+            // Offscreen windows are not activated by the platform.
+            if (QGuiApplication::platformName() == "offscreen")
+                QApplication::setActiveWindow(&window);
+            QCOMPARE(window.size(), size);
+            QCOMPARE(source->toPlainText(), QString("Text that stays"));
+            QTRY_VERIFY2(target->lineEdit()->hasFocus(), what);
+        };
+        for (const QString mode : {"snapshot", "screen_translate", "visual_search"}) {
+            const QByteArray name = mode.toUtf8();
+            const char *what = name.constData();
+            // Esc in the mode's view.
+            prepare();
+            auto size = window.size();
+            press(mode);
+            QTRY_VERIFY_WITH_TIMEOUT(view(mode), 5000);
+            QVERIFY(!window.isVisible());
+            QTest::keyClick(view(mode), Qt::Key_Escape);
+            settle();
+            returned(size, what);
+            // The same button, tray entry or shortcut pressed again.
+            prepare();
+            size = window.size();
+            press(mode);
+            QTRY_VERIFY_WITH_TIMEOUT(view(mode), 5000);
+            press(mode);
+            settle();
+            QVERIFY2(!view(mode), what);
+            returned(size, what);
+            // Spectacle's area selector cancelled.
+            qputenv("RANSLATOR_TEST_SPECTACLE", "cancel");
+            prepare();
+            size = window.size();
+            press(mode);
+            QTRY_VERIFY_WITH_TIMEOUT(window.isVisible(), 5000);
+            QVERIFY(!view(mode));
+            returned(size, what);
+            // The screenshot failed: the translator comes back and says why.
+            qputenv("RANSLATOR_TEST_SPECTACLE", "fail");
+            prepare();
+            size = window.size();
+            press(mode);
+            QTRY_VERIFY_WITH_TIMEOUT(status->text().contains("KWin refused the screenshot"), 5000);
+            returned(size, what);
+            auto *quickText = window.findChild<QPlainTextEdit *>("quickTranslation");
+            QVERIFY(!quickText || !quickText->window()->isVisible());
+            // Stopped while the screenshot is taken.
+            qputenv("RANSLATOR_TEST_SPECTACLE", "late");
+            prepare();
+            size = window.size();
+            press(mode);
+            QTRY_VERIFY(!window.isVisible());
+            window.receive({{"type", "cancelled"}});
+            settle();
+            returned(size, what);
+            QTest::qWait(250); // The late picture is ignored.
+            QVERIFY(!view(mode));
+            // A translator that was closed stays closed, whatever ends the mode.
+            window.hide();
+            press(mode);
+            QTRY_VERIFY_WITH_TIMEOUT(view(mode), 5000);
+            QTest::keyClick(view(mode), Qt::Key_Escape);
+            settle();
+            QTest::qWait(50);
+            QVERIFY2(!window.isVisible(), what);
+            qputenv("RANSLATOR_TEST_SPECTACLE", "fail");
+            press(mode);
+            QTest::qWait(300);
+            QVERIFY2(!window.isVisible(), what);
+            qputenv("RANSLATOR_TEST_SPECTACLE", "late");
+            if (quickText)
+                quickText->window()->hide();
+        }
+        // Done: Search area opens its results and Snapshot hands over to Translate screen; the
+        // translator stays away while a mode runs and returns once the last one ends.
+        prepare();
+        auto size = window.size();
+        press("visual_search");
+        QTRY_VERIFY_WITH_TIMEOUT(view("visual_search"), 5000);
+        auto *search = view("visual_search");
+        search->resize(800, 600);
+        drag(search, {{100, 100}, {300, 250}});
+        QVERIFY(visualAction(search, "search"));
+        visualAction(search, "search")->click();
+        QCOMPARE(sent["type"].toString(), QString("visual_search_upload"));
+        window.receive({{"type", "visual_search_url"},
+                        {"id", sent["id"]},
+                        {"url", "https://example.invalid/results"}});
+        settle();
+        QCOMPARE(opened.size(), 1);
+        returned(size, "visual_search done");
+        prepare();
+        size = window.size();
+        press("snapshot");
+        QTRY_VERIFY_WITH_TIMEOUT(view("snapshot"), 5000);
+        auto *toScreen = view("snapshot")->findChild<QPushButton *>("snapshotScreenTranslate");
+        QVERIFY(toScreen);
+        toScreen->click();
+        settle();
+        QVERIFY(view("screen_translate"));
+        QVERIFY(!window.isVisible());
+        QTest::keyClick(view("screen_translate"), Qt::Key_Escape);
+        settle();
+        returned(size, "snapshot then screen_translate");
+#else
+        QSKIP("Spectacle is a Linux capture backend.");
+#endif
     }
     void snapshot_reader_preserves_other_cards_and_shift_selection() {
         QImage image(800, 600, QImage::Format_RGB32);
