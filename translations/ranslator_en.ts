@@ -1741,7 +1741,7 @@
     <message>
         <location line="+8"/>
         <source>%1 · Could not translate %2 of %3 blocks · Click one for details</source>
-        <translation type="unfinished"></translation>
+        <translation type="vanished"></translation>
     </message>
     <message>
         <location line="-304"/>
@@ -1751,12 +1751,12 @@
     <message>
         <location line="+291"/>
         <source>Translating %1/%2…</source>
-        <translation type="unfinished"></translation>
+        <translation type="vanished"></translation>
     </message>
     <message>
         <location line="+18"/>
         <source>%1 · Click to copy · Double-click to open</source>
-        <translation type="unfinished"></translation>
+        <translation type="vanished"></translation>
     </message>
     <message>
         <location line="+11"/>
@@ -1766,7 +1766,7 @@
     <message>
         <location line="+1"/>
         <source>%1 · TRANSLATION COPIED</source>
-        <translation type="unfinished"></translation>
+        <translation type="vanished"></translation>
     </message>
     <message>
         <location line="+36"/>
@@ -1777,7 +1777,7 @@
     <message>
         <location line="-214"/>
         <source>Copied the translation</source>
-        <translation type="unfinished"></translation>
+        <translation type="vanished"></translation>
     </message>
     <message>
         <location line="+3"/>
@@ -1787,13 +1787,13 @@
     <message>
         <location line="+2"/>
         <source>Copied the original text</source>
-        <translation type="unfinished"></translation>
+        <translation type="vanished"></translation>
     </message>
     <message>
         <location line="+124"/>
         <location line="+139"/>
         <source>Copied all text</source>
-        <translation type="unfinished"></translation>
+        <translation type="vanished"></translation>
     </message>
     <message>
         <location line="-71"/>
@@ -1830,7 +1830,7 @@
     <message>
         <location line="+3"/>
         <source>Copy all translated text</source>
-        <translation type="unfinished"></translation>
+        <translation type="vanished"></translation>
     </message>
     <message>
         <location line="+6"/>
@@ -4159,7 +4159,7 @@ Try again, or choose another method in Settings → Screen text.</source>
     <message>
         <location line="+1"/>
         <source>Save…</source>
-        <translation type="unfinished"></translation>
+        <translation type="vanished"></translation>
     </message>
     <message>
         <location line="+1"/>
@@ -4169,7 +4169,7 @@ Try again, or choose another method in Settings → Screen text.</source>
     <message>
         <location line="+5"/>
         <source>Paste</source>
-        <translation type="unfinished"></translation>
+        <translation type="vanished"></translation>
     </message>
     <message>
         <location line="+69"/>
@@ -4220,7 +4220,7 @@ Try again, or choose another method in Settings → Screen text.</source>
     <message>
         <location line="+15"/>
         <source>Paste on %1</source>
-        <translation type="unfinished"></translation>
+        <translation type="vanished"></translation>
     </message>
     <message>
         <location line="+2"/>
@@ -4293,7 +4293,127 @@ Try again, or choose another method in Settings → Screen text.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>%1 failed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 of %2 translated</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 skipped</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 · Hover a block to see why it was skipped or failed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>All text copied</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Click a block to copy · Double-click to open · Hold Space for the original · Esc to leave</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copy all translated text (Ctrl+C)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Copy image (Ctrl+C)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Could not read the screen</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Could not translate: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Not changed: the translation is the same as the original</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Not translated</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open %1 and paste</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Original</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Original copied</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Read the text in the area and search for it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Read the text in the area and translate it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Retry failed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Retry failed blocks</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Retry, or choose More options → Open %1 and paste.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Save the image, or open the search page to paste it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Skipped: already in %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Skipped: too short to tell its language; it looks like %1 already</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Translate screen toolbar</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Translate the blocks that failed again</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Translated from %1 · Click to copy · Double-click to open</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Translated · Click to copy · Double-click to open</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Translating %1 of %2…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <source>Try again</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>unknown error</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Capture mode</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

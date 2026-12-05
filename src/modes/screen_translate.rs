@@ -5,6 +5,8 @@
 //! and streams results back: `screen_translate_blocks` (geometry and source text), then one
 //! `screen_translate_block` per finished block, then `screen_translate_done`. Failures before
 //! any block exists produce `screen_translate_error`. `screen_translate_cancel` stops a session.
+//! A request with `only` (block ids) retries those blocks of the same screen: it skips
+//! `screen_translate_blocks` and streams just their results, then `screen_translate_done`.
 use super::{Context, Emitter};
 use crate::{config::Config, language, ocr, process::Cancellation, provider};
 use anyhow::{Result, bail};
@@ -457,6 +459,19 @@ struct Request {
     dark_path: Option<PathBuf>,
     #[serde(default)]
     target: Option<String>,
+    /// Retry: translate only these blocks of the same screen again. The overlay keeps the
+    /// blocks it has, so their geometry is not sent again.
+    #[serde(default)]
+    only: Option<Vec<usize>>,
+}
+
+/// Whether block `id` goes to the provider: on a retry exactly the listed blocks, otherwise
+/// those that `needs_translation`.
+fn wanted(only: Option<&[usize]>, id: usize, needs: impl FnOnce() -> bool) -> bool {
+    match only {
+        Some(ids) => ids.contains(&id),
+        None => needs(),
+    }
 }
 
 #[derive(Default)]
@@ -596,8 +611,11 @@ fn translate_screen(
     );
     let mut work = vec![];
     let mut described = vec![];
+    let only = request.only.as_deref();
     for (id, block) in blocks.iter().enumerate() {
-        let translate = needs_translation(&texts[id], sources[id].as_deref(), &target);
+        let translate = wanted(only, id, || {
+            needs_translation(&texts[id], sources[id].as_deref(), &target)
+        });
         if translate {
             work.push((id, texts[id].clone(), sources[id].clone()));
         }
@@ -615,11 +633,17 @@ fn translate_screen(
             "translate": translate,
         }));
     }
-    send(
-        json!({"type":"screen_translate_blocks", "session":request.session,
-        "target":target, "blocks":described}),
-    );
-    let unchanged = AtomicUsize::new(blocks.len() - work.len());
+    if only.is_none() {
+        send(
+            json!({"type":"screen_translate_blocks", "session":request.session,
+            "target":target, "blocks":described}),
+        );
+    }
+    let unchanged = AtomicUsize::new(if only.is_some() {
+        0
+    } else {
+        blocks.len() - work.len()
+    });
     let translated = AtomicUsize::new(0);
     let failed = AtomicUsize::new(0);
     let queue = Mutex::new(batches(&work).into_iter().collect::<VecDeque<_>>());
@@ -963,6 +987,7 @@ mod tests {
             path: "/nonexistent.png".into(),
             dark_path: None,
             target: None,
+            only: None,
         };
         run(
             &Config::default(),
@@ -1003,6 +1028,7 @@ mod tests {
                 .filter(|path| !path.is_empty())
                 .map(Into::into),
             target: Some(variable("RANSLATOR_TEST_TARGET")).filter(|t| !t.is_empty()),
+            only: None,
         };
         let started = std::time::Instant::now();
         run(&config, &config, &request, &Arc::default(), &emit);
@@ -1027,5 +1053,22 @@ mod tests {
         assert!(!options.enabled);
         assert_eq!(options.target, "auto");
         assert!(options.validate().is_ok());
+    }
+
+    #[test]
+    fn a_retry_translates_only_the_listed_blocks() {
+        let request: Request = serde_json::from_value(json!({
+            "session": "s", "path": "/tmp/screen.png", "target": "es", "only": [3, 5]
+        }))
+        .unwrap();
+        let only = request.only.as_deref();
+        // Listed blocks go even when they look translated already; the rest stay as they are.
+        assert!(wanted(only, 3, || false));
+        assert!(!wanted(only, 4, || true));
+        let first: Request =
+            serde_json::from_value(json!({"session": "s", "path": "/tmp/screen.png"})).unwrap();
+        assert!(first.only.is_none());
+        assert!(wanted(None, 4, || true));
+        assert!(!wanted(None, 4, || false));
     }
 }

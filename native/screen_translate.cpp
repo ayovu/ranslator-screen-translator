@@ -14,6 +14,9 @@
 #include <array>
 #include <cstring>
 #include <numeric>
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
 
 namespace {
 
@@ -374,6 +377,8 @@ struct Block {
     QList<QRectF> lines; // image pixels
     QString original, translation, source, target, error, align;
     enum State { Pending, Translated, Unchanged, Failed } state = Pending;
+    // Why an unchanged block was left as it is, for its tooltip.
+    QString note;
     bool translate = true, bold = false;
     QColor background, ink;
     // Typography of the original in image pixels: font size, first baseline, line pitch, and
@@ -395,125 +400,7 @@ struct Block {
 // Where the user left the toolbar, as fractions of the free space (for the session).
 QPointF barFraction{.5, -1};
 
-// The overlay's controls, in the snapshot toolbar's style: translucent at rest so the screen
-// below stays readable, solid under the pointer, while dragged or holding focus; moved by its
-// grip or background; a thin line shows translation progress.
-class ScreenTranslateBar : public GlassSurface {
-    bool dragging = false;
-    QPoint dragOffset;
-    double progress = -1;
-    bool drag(QWidget *handle, QEvent *event) {
-        auto *mouse = static_cast<QMouseEvent *>(event);
-        switch (event->type()) {
-        case QEvent::MouseButtonPress:
-            if (mouse->button() != Qt::LeftButton)
-                return false;
-            dragging = true;
-            dragOffset = mouse->globalPosition().toPoint() - pos();
-            handle->setCursor(Qt::ClosedHandCursor);
-            update();
-            return true;
-        case QEvent::MouseMove:
-        case QEvent::MouseButtonRelease:
-            if (!dragging)
-                return false;
-            moveWithin(mouse->globalPosition().toPoint() - dragOffset);
-            if (event->type() == QEvent::MouseButtonRelease) {
-                dragging = false;
-                handle->setCursor(Qt::OpenHandCursor);
-                update();
-                if (moved)
-                    moved();
-            }
-            return true;
-        case QEvent::MouseButtonDblClick:
-            // Double-clicking the grip returns the bar to its default place.
-            barFraction = {.5, -1};
-            if (reset)
-                reset();
-            return true;
-        default:
-            return false;
-        }
-    }
-
-  protected:
-    void paintEvent(QPaintEvent *) override {
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        const auto &theme = Design::theme();
-        const bool solid = theme.reducedTransparency || theme.highContrast || underMouse() ||
-                           dragging || isAncestorOf(QApplication::focusWidget());
-        const int alpha = solid ? 246 : 188;
-        const QRectF frame = QRectF(rect()).adjusted(.7, .7, -.7, -.7);
-        p.setBrush(theme.dark ? QColor(38, 38, 42, alpha) : QColor(250, 250, 252, alpha));
-        p.setPen(QPen(theme.dark ? QColor(255, 255, 255, 28) : QColor(0, 0, 0, 22), 1));
-        p.drawRoundedRect(frame, 16, 16);
-        if (progress >= 0) {
-            // Progress runs along the bottom edge, inside the rounded corners.
-            const QRectF track(frame.left() + 16, frame.bottom() - 4, frame.width() - 32, 2.5);
-            p.setPen(Qt::NoPen);
-            p.setBrush(theme.dark ? QColor(255, 255, 255, 30) : QColor(0, 0, 0, 22));
-            p.drawRoundedRect(track, 1.25, 1.25);
-            p.setBrush(theme.accent);
-            p.drawRoundedRect(
-                QRectF(track.topLeft(),
-                       QSizeF(std::max(2.5, track.width() * progress), track.height())),
-                1.25, 1.25);
-        }
-    }
-    void enterEvent(QEnterEvent *event) override {
-        GlassSurface::enterEvent(event);
-        update();
-    }
-    void leaveEvent(QEvent *event) override {
-        GlassSurface::leaveEvent(event);
-        update();
-    }
-    bool event(QEvent *event) override {
-        if (drag(this, event))
-            return true;
-        return GlassSurface::event(event);
-    }
-    bool eventFilter(QObject *object, QEvent *event) override {
-        if (object == grip && drag(grip, event))
-            return true;
-        return GlassSurface::eventFilter(object, event);
-    }
-
-  public:
-    QLabel *grip;
-    std::function<void()> moved, reset;
-    explicit ScreenTranslateBar(QWidget *parent) : GlassSurface(parent) {
-        setObjectName("screenTranslateBar");
-        setProperty("overlayToolbar", true);
-        setAttribute(Qt::WA_Hover);
-        setAttribute(Qt::WA_NoMousePropagation);
-        setCursor(Qt::OpenHandCursor);
-        grip = new QLabel("⋮⋮", this);
-        grip->setObjectName("screenTranslateBarGrip");
-        grip->setAccessibleName(UiText::tr("Move the toolbar"));
-        grip->setToolTip(UiText::tr("Drag to move · Double-click to reset"));
-        grip->setCursor(Qt::OpenHandCursor);
-        grip->setAlignment(Qt::AlignCenter);
-        grip->setFixedSize(22, 30);
-        grip->installEventFilter(this);
-    }
-    void setProgress(double value) {
-        if (progress != value) {
-            progress = value;
-            update();
-        }
-    }
-    void moveWithin(QPoint point) {
-        if (!parentWidget())
-            return;
-        const auto area = parentWidget()->rect().adjusted(8, 8, -8, -8);
-        move(std::clamp(point.x(), area.left(), std::max(area.left(), area.right() - width())),
-             std::clamp(point.y(), area.top(), std::max(area.top(), area.bottom() - height())));
-    }
-    bool isDragging() const { return dragging; }
-};
+void releaseMemory();
 
 class ScreenTranslateView : public QWidget {
     QImage image;
@@ -524,11 +411,14 @@ class ScreenTranslateView : public QWidget {
     int hovered = -1, selected = -1, focused = -1;
     int barAnchor = 0;
     QVariantAnimation shimmer;
-    ScreenTranslateBar *toolbar = nullptr;
+    OverlayBar *toolbar = nullptr;
+    OverlayHint *hint = nullptr;
+    QWidget *modes = nullptr;
     GlassSurface *bubble = nullptr;
     QLabel *status = nullptr, *bubbleCaption = nullptr, *bubbleText = nullptr;
     QComboBox *language = nullptr;
-    QPushButton *original = nullptr, *copyAll = nullptr;
+    QPushButton *original = nullptr, *copyAll = nullptr, *retry = nullptr;
+    bool statusError = false, instructed = false;
 
     QRectF imageRect() const {
         if (image.isNull())
@@ -738,6 +628,67 @@ class ScreenTranslateView : public QWidget {
         p.drawRoundedRect(box, radius, radius);
     }
 
+    // Each finished block shows what happened to it: a small accent corner on a translation, a
+    // dotted outline on text left as it was, and a dashed outline with a badge on a failure.
+    void paintMark(QPainter &p, const Block &block) {
+        const double pad = std::max(2.0, block.size * 0.12) * scale();
+        const QRectF box = block.state == Block::Translated && block.laidOut
+                               ? block.box
+                               : map(block.rect).adjusted(-pad, -pad * 0.7, pad, pad * 0.7);
+        const bool darkBehind = luminance(block.background) < 0.3;
+        p.save();
+        p.setBrush(Qt::NoBrush);
+        if (block.state == Block::Translated) {
+            QColor accent = Design::theme().accent;
+            if (darkBehind)
+                accent = accent.lighter(150);
+            accent.setAlpha(210);
+            const double arm = std::clamp(box.height() * 0.35, 5.0, 9.0);
+            const QPointF corner = box.topLeft() + QPointF(-1.5, -1.5);
+            QPainterPath tick(corner + QPointF(0, arm));
+            tick.lineTo(corner);
+            tick.lineTo(corner + QPointF(arm, 0));
+            p.setPen(QPen(accent, 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            p.drawPath(tick);
+        } else if (block.state == Block::Unchanged) {
+            p.setPen(QPen(darkBehind ? QColor(255, 255, 255, 150) : QColor(40, 40, 48, 140), 1.2,
+                          Qt::DotLine, Qt::RoundCap));
+            p.drawRoundedRect(box, 5, 5);
+        } else if (block.state == Block::Failed) {
+            const QColor alert = darkBehind ? QColor(255, 128, 146) : QColor(200, 54, 82);
+            p.setPen(QPen(alert, 1.5, Qt::DashLine));
+            p.drawRoundedRect(box, 5, 5);
+            // A small "!" badge on the top-right corner.
+            const QRectF badge(box.right() - 7, box.top() - 7, 14, 14);
+            p.setPen(Qt::NoPen);
+            p.setBrush(alert);
+            p.drawEllipse(badge);
+            p.setPen(QPen(Qt::white, 1.8, Qt::SolidLine, Qt::RoundCap));
+            p.drawLine(QPointF(badge.center().x(), badge.top() + 3.5),
+                       QPointF(badge.center().x(), badge.center().y() + 1.5));
+            p.drawPoint(QPointF(badge.center().x(), badge.bottom() - 3.5));
+        }
+        p.restore();
+    }
+    // What the pointer or a screen reader learns about a block.
+    QString blockTip(const Block &block) const {
+        const auto source = block.source.toUpper();
+        switch (block.state) {
+        case Block::Pending:
+            return UiText::tr("Translating…");
+        case Block::Translated:
+            return source.isEmpty() || source == "AUTO"
+                       ? UiText::tr("Translated · Click to copy · Double-click to open")
+                       : UiText::tr("Translated from %1 · Click to copy · Double-click to open")
+                             .arg(source);
+        case Block::Unchanged:
+            return block.note.isEmpty() ? UiText::tr("Not translated") : block.note;
+        case Block::Failed:
+            return UiText::tr("Could not translate: %1")
+                .arg(block.error.isEmpty() ? UiText::tr("unknown error") : block.error);
+        }
+        return {};
+    }
     int blockAt(QPointF point) const {
         for (int i = blocks.size() - 1; i >= 0; --i) {
             const auto &block = blocks[i];
@@ -759,66 +710,89 @@ class ScreenTranslateView : public QWidget {
         else if (!active)
             shimmer.stop();
     }
+    // The bar's summary: ink on the bar's material (or the error colour), at least 12 px.
     void setStatus(const QString &text, bool error = false) {
-        if (status->text() == text && status->objectName() == (error ? "error" : "muted"))
+        if (status->text() == text && statusError == error)
             return;
-        status->setObjectName(error ? "error" : "muted");
+        statusError = error;
         status->setText(text);
-        status->style()->unpolish(status);
-        status->style()->polish(status);
+        const auto &theme = Design::theme();
+        const QColor ink =
+            error && !theme.highContrast ? QColor(theme.dark ? "#ff6b70" : "#d1343a") : theme.ink();
+        status->setStyleSheet(QString("color: %1; font-size: 13px;").arg(ink.name()));
         placeToolbar();
     }
+    // A short message in the pill beside the bar, such as a copy confirmation.
+    void notify(const QString &text, int timeout = 2200, bool error = false) {
+        hint->showMessage(text, timeout, error);
+        hint->place(toolbar->geometry());
+    }
     void updateProgress() {
-        int done = 0, failed = 0, translated = 0;
+        int done = 0, failed = 0, translated = 0, skipped = 0;
         QStringList sources;
         for (const auto &block : blocks) {
             done += block.state != Block::Pending;
             failed += block.state == Block::Failed;
             translated += block.state == Block::Translated;
+            skipped += block.state == Block::Unchanged;
             const auto source = block.source.toUpper();
             if (block.state == Block::Translated && source != "AUTO" && !source.isEmpty() &&
                 !sources.contains(source))
                 sources << source;
         }
         copyAll->setEnabled(!blocks.isEmpty());
-        if (done < blocks.size()) {
-            toolbar->setProgress(double(done) / blocks.size());
-            setStatus(UiText::tr("Translating %1/%2…").arg(done).arg(blocks.size()));
+        retry->setVisible(failed > 0 && done == blocks.size());
+        const int total = int(blocks.size());
+        if (done < total) {
+            toolbar->setProgress(double(done) / total);
+            setStatus(UiText::tr("Translating %1 of %2…").arg(done).arg(total));
             return;
         }
         toolbar->setProgress(-1);
-        if (failed && !translated) {
-            setStatus(blocks.first().error.isEmpty() ? UiText::tr("Could not translate the screen.")
-                                                     : blocks.first().error,
-                      true);
-            return;
-        }
+        QStringList parts{UiText::tr("%1 of %2 translated").arg(translated).arg(total)};
+        if (skipped)
+            parts << UiText::tr("%1 skipped").arg(skipped);
+        if (failed)
+            parts << UiText::tr("%1 failed").arg(failed);
+        setStatus(parts.join(" · "), failed > 0 && !translated);
         const QString route = sources.isEmpty()
                                   ? target.toUpper()
                                   : QString("%1 → %2").arg(sources.join(", "), target.toUpper());
-        setStatus(failed ? UiText::tr("%1 · Could not translate %2 of %3 blocks · Click one for "
-                                      "details")
-                               .arg(route)
-                               .arg(failed)
-                               .arg(blocks.size())
-                         : UiText::tr("%1 · Click to copy · Double-click to open").arg(route),
-                  failed > 0);
+        status->setToolTip(
+            UiText::tr("%1 · Hover a block to see why it was skipped or failed").arg(route));
+        if (failed && !translated) {
+            notify(blocks.first().error.isEmpty() ? UiText::tr("Could not translate the screen.")
+                                                  : blocks.first().error,
+                   0, true);
+        } else if (!instructed && total > 0) {
+            // The instructions once, when the first translation is ready.
+            instructed = true;
+            notify(UiText::tr("Click a block to copy · Double-click to open · Hold Space for the "
+                              "original · Esc to leave"),
+                   6000);
+        } else if (hint->isError()) {
+            hint->dismiss();
+        }
     }
-    void showBubble(int index, bool copied) {
+    void showBubble(int index) {
         if (index < 0 || index >= blocks.size()) {
             bubble->hide();
             return;
         }
         const auto &block = blocks[index];
-        const QString source = block.source.isEmpty() || block.source == "auto"
+        bubbleCaption->setText(block.source.isEmpty() || block.source == "auto"
                                    ? UiText::tr("ORIGINAL")
-                                   : UiText::tr("ORIGINAL · %1").arg(block.source.toUpper());
-        bubbleCaption->setText(copied ? UiText::tr("%1 · TRANSLATION COPIED").arg(source) : source);
+                                   : UiText::tr("ORIGINAL · %1").arg(block.source.toUpper()));
         bubbleText->setText(block.state == Block::Failed ? block.original + "\n\n" + block.error
-                                                         : block.original);
+                            : block.state == Block::Unchanged ? block.original + "\n\n" + block.note
+                                                              : block.original);
         bubbleText->setFont(Design::textFont(font(), block.source));
         bubble->setFixedWidth(int(std::clamp(block.box.width() + 40, 260.0, 520.0)));
-        bubble->adjustSize();
+        // As tall as the wrapped text at this width, with no spare room between the lines.
+        bubble->layout()->activate();
+        bubble->resize(bubble->width(), bubble->layout()->hasHeightForWidth()
+                                            ? bubble->layout()->totalHeightForWidth(bubble->width())
+                                            : bubble->sizeHint().height());
         const QRectF anchor = block.laidOut ? block.box : map(block.rect);
         QPoint position(int(anchor.left()), int(anchor.bottom() + 10));
         if (position.y() + bubble->height() > height() - 8)
@@ -829,6 +803,7 @@ class ScreenTranslateView : public QWidget {
         bubble->show();
         bubble->raise();
         toolbar->raise();
+        hint->raise();
     }
     QString allText(bool originals) const {
         auto order = blocks;
@@ -849,6 +824,8 @@ class ScreenTranslateView : public QWidget {
             block.laidOut = false;
         }
         bubble->hide();
+        retry->hide();
+        hint->dismiss();
         setStatus(blocks.isEmpty() ? UiText::tr("Reading the screen…")
                                    : UiText::tr("Translating…"));
         QJsonObject message{{"type", "screen_translate_request"},
@@ -861,6 +838,35 @@ class ScreenTranslateView : public QWidget {
         updateAnimation();
         update();
     }
+    // Sends only the failed blocks again, into the language the screen was translated into.
+    void retryFailed() {
+        QJsonArray ids;
+        for (auto &block : blocks)
+            if (block.state == Block::Failed) {
+                ids.append(block.id);
+                block.state = Block::Pending;
+                block.error.clear();
+                block.laidOut = false;
+            }
+        if (ids.isEmpty())
+            return;
+        cancel();
+        finished = false;
+        session = QUuid::createUuid().toString(QUuid::Id128);
+        bubble->hide();
+        hint->dismiss();
+        QJsonObject message{{"type", "screen_translate_request"},
+                            {"session", session},
+                            {"path", path},
+                            {"target", target.isEmpty() ? boxValue(language) : target},
+                            {"only", ids}};
+        if (!darkPath.isEmpty())
+            message["dark_path"] = darkPath;
+        Modes::host().send(message);
+        updateProgress();
+        updateAnimation();
+        update();
+    }
     void cancel() {
         if (!finished && !session.isEmpty())
             Modes::host().send({{"type", "screen_translate_cancel"}, {"session", session}});
@@ -870,31 +876,33 @@ class ScreenTranslateView : public QWidget {
         if (language && !language->lineEdit()->hasFocus())
             language->lineEdit()->setCursorPosition(0);
         toolbar->adjustSize();
-        if (toolbar->isDragging())
-            return;
-        const QSize free = size() - toolbar->size();
-        if (barFraction.y() < 0)
-            toolbar->moveWithin(anchorPoint(barAnchor));
-        else
-            toolbar->moveWithin({int(std::round(barFraction.x() * free.width())),
-                                 int(std::round(barFraction.y() * free.height()))});
+        if (!toolbar->isDragging()) {
+            const QSize free = size() - toolbar->size();
+            if (barFraction.y() < 0)
+                toolbar->moveWithin(anchorPoint(barAnchor));
+            else
+                toolbar->moveWithin({int(std::round(barFraction.x() * free.width())),
+                                     int(std::round(barFraction.y() * free.height()))});
+        }
+        hint->place(toolbar->geometry());
     }
-    // Default places, best first: bottom centre, top centre, then the four corners.
+    // Default places, best first: top centre as in Snapshot, bottom centre, then the corners.
     QPoint anchorPoint(int anchor) const {
-        const int margin = 28, w = toolbar->width(), h = toolbar->height();
+        const int margin = 24, w = toolbar->width(), h = toolbar->height();
         const int x[] = {(width() - w) / 2,    (width() - w) / 2,
                          width() - w - margin, margin,
                          width() - w - margin, margin};
-        const int y[] = {height() - h - margin, margin, height() - h - margin,
-                         height() - h - margin, margin, margin};
+        const int y[] = {
+            margin, height() - h - margin, height() - h - margin, height() - h - margin, margin,
+            margin};
         return {x[anchor], y[anchor]};
     }
-    // Until the user moves it, the toolbar sits where it covers the least text.
+    // Until the user moves it, the toolbar sits at the top centre unless that covers more text
+    // than another place.
     void chooseToolbarPlace() {
         toolbar->adjustSize();
-        // The status grows while translating; reserve its widest form.
-        const QSize bar(std::max(toolbar->width(), toolbar->sizeHint().width() + 160),
-                        toolbar->height());
+        // The summary grows when the translation ends; reserve some room for it.
+        const QSize bar(toolbar->width() + 80, toolbar->height());
         double least = -1;
         for (int anchor = 0; anchor < 6; ++anchor) {
             QPoint at = anchorPoint(anchor);
@@ -918,7 +926,8 @@ class ScreenTranslateView : public QWidget {
     void rememberToolbar() {
         const QSize free = size() - toolbar->size();
         barFraction = {free.width() > 0 ? double(toolbar->x()) / free.width() : .5,
-                       free.height() > 0 ? double(toolbar->y()) / free.height() : 1};
+                       free.height() > 0 ? double(toolbar->y()) / free.height() : 0};
+        hint->place(toolbar->geometry());
     }
     QString copyText(int index) const {
         const auto &block = blocks[index];
@@ -927,7 +936,10 @@ class ScreenTranslateView : public QWidget {
     void copyBlock(int index) {
         QApplication::clipboard()->setText(copyText(index));
         selected = index;
-        showBubble(index, true);
+        showBubble(index);
+        notify(originalVisible() || blocks[index].state != Block::Translated
+                   ? UiText::tr("Original copied")
+                   : UiText::tr("Translation copied"));
         update();
     }
     void openInTranslator(int index) {
@@ -943,12 +955,12 @@ class ScreenTranslateView : public QWidget {
         menu.setObjectName("screenTranslateMenu");
         auto *translation = menu.addAction(UiText::tr("Copy translation"), this, [this, index] {
             QApplication::clipboard()->setText(blocks[index].translation);
-            setStatus(UiText::tr("Copied the translation"));
+            notify(UiText::tr("Translation copied"));
         });
         translation->setEnabled(block.state == Block::Translated);
         menu.addAction(UiText::tr("Copy original"), this, [this, index] {
             QApplication::clipboard()->setText(blocks[index].original);
-            setStatus(UiText::tr("Copied the original text"));
+            notify(UiText::tr("Original copied"));
         });
         menu.addSeparator();
         menu.addAction(UiText::tr("Open in translator"), this, [this, index] {
@@ -965,9 +977,9 @@ class ScreenTranslateView : public QWidget {
     void focusBlock(int index) {
         focused = index;
         selected = index;
-        showBubble(index, false);
+        showBubble(index);
         if (index >= 0)
-            setAccessibleDescription(blocks[index].display());
+            setAccessibleDescription(blocks[index].display() + "\n" + blockTip(blocks[index]));
         update();
     }
 
@@ -992,18 +1004,14 @@ class ScreenTranslateView : public QWidget {
         }
         if (!originalVisible()) {
             for (auto &block : blocks) {
-                if (block.state == Block::Pending)
+                if (block.state == Block::Pending) {
                     paintPending(p, block, phase);
-                else if (block.state == Block::Translated)
-                    paintBlock(p, block);
-                else if (block.state == Block::Failed) {
-                    // Untranslated text stays readable; a dashed outline invites a click for why.
-                    const double pad = std::max(2.0, block.size * 0.12) * scale();
-                    p.setBrush(Qt::NoBrush);
-                    p.setPen(QPen(QColor(214, 92, 117, 200), 1.5, Qt::DashLine));
-                    p.drawRoundedRect(map(block.rect).adjusted(-pad, -pad * 0.7, pad, pad * 0.7), 5,
-                                      5);
+                    continue;
                 }
+                if (block.state == Block::Translated)
+                    paintBlock(p, block);
+                // Untranslated text stays readable; its outline tells why on hover.
+                paintMark(p, block);
             }
         }
         for (const int index : {hovered, bubble->isVisible() ? selected : -1, focused}) {
@@ -1040,6 +1048,11 @@ class ScreenTranslateView : public QWidget {
         if (!hasFocus() || blocks.isEmpty())
             return QWidget::focusNextPrevChild(next);
         const int count = int(blocks.size());
+        if ((next && focused == count - 1) || (!next && focused == 0)) {
+            // Past the last block (or before the first) focus moves on to the toolbar.
+            focusBlock(-1);
+            return QWidget::focusNextPrevChild(next);
+        }
         focusBlock(focused < 0 ? (next ? 0 : count - 1)
                                : (focused + (next ? 1 : -1) + count) % count);
         return true;
@@ -1054,15 +1067,20 @@ class ScreenTranslateView : public QWidget {
                 return;
             }
             close();
-        } else if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && hasBlock) {
-            openInTranslator(focused);
+        } else if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
+            // Enter opens the focused block, or presses the focused toolbar button.
+            if (auto *button = qobject_cast<QPushButton *>(QApplication::focusWidget());
+                button && toolbar->isAncestorOf(button))
+                button->click();
+            else if (hasBlock)
+                openInTranslator(focused);
         } else if ((event->key() == Qt::Key_Menu ||
                     (event->key() == Qt::Key_F10 && event->modifiers() & Qt::ShiftModifier)) &&
                    hasBlock) {
             const auto &block = blocks[focused];
             const QRectF box = block.laidOut ? block.box : map(block.rect);
             showMenu(focused, mapToGlobal(box.bottomLeft().toPoint()));
-        } else if (event->key() == Qt::Key_Space && !event->isAutoRepeat()) {
+        } else if (event->key() == Qt::Key_Space && !event->isAutoRepeat() && hasFocus()) {
             peeking = true;
             update();
         } else if (event->matches(QKeySequence::Copy)) {
@@ -1072,16 +1090,28 @@ class ScreenTranslateView : public QWidget {
                 return;
             }
             QApplication::clipboard()->setText(allText(originalVisible()));
-            setStatus(UiText::tr("Copied all text"));
+            notify(UiText::tr("All text copied"));
         } else
             QWidget::keyPressEvent(event);
     }
     void keyReleaseEvent(QKeyEvent *event) override {
-        if (event->key() == Qt::Key_Space && !event->isAutoRepeat()) {
+        if (event->key() == Qt::Key_Space && !event->isAutoRepeat() && peeking) {
             peeking = false;
             update();
         } else
             QWidget::keyReleaseEvent(event);
+    }
+    bool event(QEvent *event) override {
+        if (event->type() == QEvent::ToolTip) {
+            auto *help = static_cast<QHelpEvent *>(event);
+            const int index = blockAt(help->pos());
+            if (index >= 0)
+                QToolTip::showText(help->globalPos(), blockTip(blocks[index]), this);
+            else
+                QToolTip::hideText();
+            return true;
+        }
+        return QWidget::event(event);
     }
     void mouseMoveEvent(QMouseEvent *event) override {
         const int next = blockAt(event->position());
@@ -1089,7 +1119,7 @@ class ScreenTranslateView : public QWidget {
             hovered = next;
             setCursor(next >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
             if (hoverBubble && selected < 0)
-                showBubble(next, false);
+                showBubble(next);
             update();
         }
     }
@@ -1150,41 +1180,71 @@ class ScreenTranslateView : public QWidget {
         shimmer.setLoopCount(-1);
         connect(&shimmer, &QVariantAnimation::valueChanged, this, [this] { update(); });
 
-        toolbar = new ScreenTranslateBar(this);
+        // One capsule in the Snapshot toolbar's style: grip · summary · target language and
+        // Retry failed · original and copy · close.
+        toolbar = new OverlayBar(this);
+        toolbar->setObjectName("screenTranslateBar");
+        toolbar->setAccessibleName(UiText::tr("Translate screen toolbar"));
+        // The summary stays readable over any page, light or dark.
+        toolbar->restSolidity = .6;
+        toolbar->grip->setObjectName("screenTranslateBarGrip");
+        toolbar->grip->setAccessibleName(UiText::tr("Move the toolbar"));
+        toolbar->grip->setToolTip(UiText::tr("Drag to move · Double-click to reset"));
         toolbar->moved = [this] { rememberToolbar(); };
-        toolbar->reset = [this] { placeToolbar(); };
-        auto *row = new QHBoxLayout(toolbar);
-        row->setContentsMargins(8, 10, 12, 10);
-        row->setSpacing(8);
-        row->addWidget(toolbar->grip);
+        toolbar->reset = [this] {
+            barFraction = {.5, -1};
+            placeToolbar();
+        };
+        hint = new OverlayHint(this);
+        hint->setObjectName("screenTranslateHint");
+        auto *row = toolbar->row;
+        // The capture modes, to switch without taking a new screenshot where possible.
+        modes = Design::overlaySegments(
+            {{"snapshot", "select", UiText::tr("Snapshot")},
+             {"screen_translate", "screen", Modes::title("screen_translate")},
+             {"visual_search", "search", Modes::title("visual_search")}},
+            "screen_translate", [this](const QString &id) { switchMode(id); });
+        modes->setObjectName("screenTranslateModes");
+        modes->setAccessibleName(UiText::tr("Capture mode"));
+        row->addWidget(modes);
+        row->addWidget(Design::overlayDivider());
         status = new QLabel(UiText::tr("Reading the screen…"));
-        status->setObjectName("muted");
+        status->setObjectName("screenTranslateStatus");
         status->setTextFormat(Qt::PlainText);
-        status->setMinimumWidth(260);
-        status->setMaximumWidth(420);
+        status->setMinimumWidth(170);
         row->addWidget(status, 1);
+        row->addSpacing(6);
+        retry = Design::overlayPrimary("loop", {UiText::tr("Retry failed")});
+        retry->setObjectName("primary");
+        retry->setProperty("screenTranslateAction", "retry");
+        retry->setAccessibleName(UiText::tr("Retry failed blocks"));
+        retry->setToolTip(UiText::tr("Translate the blocks that failed again"));
+        retry->hide();
+        row->addWidget(retry);
+        row->addWidget(Design::overlayDivider());
         language = languageBox(UiText::tr("Preferred language"));
         language->setObjectName("screenTranslateTarget");
+        Design::styleOverlayChip(language);
         language->setAccessibleName(UiText::tr("Translate the screen into"));
-        language->setMinimumWidth(170);
+        language->setFixedWidth(176);
         setBoxValue(language, options["target"].toString("auto"));
         row->addWidget(language);
-        original = new GlassButton(UiText::tr("Show original"));
+        row->addWidget(Design::overlayDivider());
+        original = Design::overlayAction("swap", UiText::tr("Original"),
+                                         UiText::tr("Show the original screen. Hold Space to "
+                                                    "peek."));
         original->setObjectName("screenTranslateOriginal");
+        original->setAccessibleName(UiText::tr("Show original"));
         original->setCheckable(true);
-        original->setToolTip(UiText::tr("Show the original screen. Hold Space to peek."));
+        original->setProperty("toggle", true);
         row->addWidget(original);
-        copyAll = new GlassButton(UiText::tr("Copy all"));
+        copyAll = Design::overlayAction("copy", UiText::tr("Copy all"),
+                                        UiText::tr("Copy all translated text (Ctrl+C)"));
         copyAll->setObjectName("screenTranslateCopy");
         copyAll->setEnabled(false);
-        copyAll->setToolTip(UiText::tr("Copy all translated text"));
         row->addWidget(copyAll);
-        auto *close = new GlassButton;
-        close->setProperty("glyph", "close");
-        close->setProperty("quiet", true);
-        close->setFixedSize(34, 34);
-        close->setAccessibleName(UiText::tr("Close (Esc)"));
-        close->setToolTip(close->accessibleName());
+        auto *close = Design::overlayTool("close", UiText::tr("Close"), UiText::tr("Close (Esc)"));
+        close->setObjectName("screenTranslateClose");
         row->addWidget(close);
         for (auto *button : toolbar->findChildren<QPushButton *>())
             button->setCursor(Qt::PointingHandCursor);
@@ -1192,6 +1252,7 @@ class ScreenTranslateView : public QWidget {
         bubble = new GlassSurface(this);
         bubble->setObjectName("screenTranslateOriginalBubble");
         bubble->setProperty("overlayToolbar", true);
+        Design::addOverlayShadow(bubble);
         auto *bubbleLayout = new QVBoxLayout(bubble);
         bubbleLayout->setContentsMargins(18, 12, 18, 14);
         bubbleLayout->setSpacing(4);
@@ -1211,8 +1272,9 @@ class ScreenTranslateView : public QWidget {
         });
         connect(copyAll, &QPushButton::clicked, this, [this] {
             QApplication::clipboard()->setText(allText(originalVisible()));
-            setStatus(UiText::tr("Copied all text"));
+            notify(UiText::tr("All text copied"));
         });
+        connect(retry, &QPushButton::clicked, this, [this] { retryFailed(); });
         connect(close, &QPushButton::clicked, this, &QWidget::close);
         auto retarget = [this] {
             if (boxValue(language) != requestedTarget) {
@@ -1227,6 +1289,29 @@ class ScreenTranslateView : public QWidget {
     }
     QString requestedTarget;
     void start() { request(); }
+    // Snapshot takes a new screenshot (the window closes this overlay first, so it is not in
+    // it); Search screen area reuses this one.
+    void switchMode(const QString &id) {
+        const auto &host = Modes::host();
+        if (id != "snapshot" && host.config && !Modes::enabled(host.config(), id)) {
+            notify(UiText::tr("%1 is turned off. Enable it in Settings → Modes.")
+                       .arg(Modes::title(id)),
+                   0, true);
+            for (auto *button : modes->findChildren<QPushButton *>())
+                if (button->property("overlayMode") == "screen_translate")
+                    button->setChecked(true);
+            return;
+        }
+        if (id == "snapshot") {
+            if (host.capture)
+                host.capture("snapshot");
+            return;
+        }
+        const QImage shot = image;
+        const QPointer<QScreen> output = screen();
+        close();
+        Modes::captured(id, shot, output);
+    }
 
     bool receive(const QJsonObject &message) {
         if (message["session"].toString() != session)
@@ -1261,6 +1346,13 @@ class ScreenTranslateView : public QWidget {
                 block.translate = object["translate"].toBool(true);
                 block.target = target;
                 block.state = block.translate ? Block::Pending : Block::Unchanged;
+                if (!block.translate)
+                    block.note =
+                        block.source.isEmpty() || block.source == "auto"
+                            ? UiText::tr("Skipped: too short to tell its language; it looks like "
+                                         "%1 already")
+                                  .arg(target.toUpper())
+                            : UiText::tr("Skipped: already in %1").arg(target.toUpper());
                 sampleColors(block);
                 blocks.append(block);
             }
@@ -1280,6 +1372,8 @@ class ScreenTranslateView : public QWidget {
                     block.error = message["error"].toString();
                 } else if (message["unchanged"].toBool()) {
                     block.state = Block::Unchanged;
+                    block.note = UiText::tr("Not changed: the translation is the same as the "
+                                            "original");
                 } else {
                     block.state = Block::Translated;
                     block.translation = message["text"].toString();
@@ -1292,12 +1386,21 @@ class ScreenTranslateView : public QWidget {
         } else if (type == "screen_translate_done") {
             finished = true;
             updateProgress();
+            // Laying out the translations allocated and freed many temporary images.
+            releaseMemory();
         } else if (type == "screen_translate_error") {
             finished = true;
+            const auto text = message["text"].toString();
             for (auto &block : blocks)
-                if (block.state == Block::Pending)
+                if (block.state == Block::Pending) {
                     block.state = Block::Failed;
-            setStatus(message["text"].toString(), true);
+                    block.error = text;
+                }
+            if (blocks.isEmpty())
+                setStatus(UiText::tr("Could not read the screen"), true);
+            else
+                updateProgress();
+            notify(text, 0, true);
         }
         updateAnimation();
         update();
@@ -1306,6 +1409,16 @@ class ScreenTranslateView : public QWidget {
 };
 
 QPointer<ScreenTranslateView> current;
+
+// The full-screen images (the upscaled OCR copies, the light-text pass, the frozen screen) are
+// large, and glibc keeps freed heap mapped. Returning it after they are gone keeps the tray
+// process small between uses.
+void releaseMemory() {
+#if defined(__GLIBC__)
+    // After the event loop has run the pending deletions, so Qt has freed the images first.
+    QTimer::singleShot(0, qApp, [] { malloc_trim(0); });
+#endif
+}
 
 } // namespace
 
@@ -1356,11 +1469,14 @@ void captured(const QImage &image, QScreen *screen) {
     view->darkPath = darkPath;
     view->ocrScale = ocrScale;
     current = view;
+    QObject::connect(view, &QObject::destroyed, qApp, [] { releaseMemory(); });
     Capture::showOnScreen(view, screen, true);
     view->raise();
     view->activateWindow();
     view->setFocus();
     view->start();
+    // The OCR copies above are freed by now.
+    releaseMemory();
 }
 bool close() {
     if (!current)
