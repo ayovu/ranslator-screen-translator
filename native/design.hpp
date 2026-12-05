@@ -52,12 +52,17 @@ class GlassComboBox : public QComboBox {
 class GlassButton : public QPushButton {
     QVariantAnimation hoverAnimation;
     qreal hover = 0;
+    // Whether the pointer is watched for leaving the hovered button (see eventFilter()).
+    bool watchingPointer = false;
+    void fadeHover(qreal to);
+    void watchPointer(bool watch);
 
   protected:
     void paintEvent(QPaintEvent *) override;
     void enterEvent(QEnterEvent *) override;
     void leaveEvent(QEvent *) override;
     void hideEvent(QHideEvent *) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
   public:
     explicit GlassButton(const QString &text = {}, QWidget *parent = nullptr);

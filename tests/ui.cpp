@@ -657,6 +657,23 @@ class UiTests : public QObject {
         button.show();
         QCoreApplication::processEvents();
         QCOMPARE(button.grab().toImage(), resting);
+        // Entered when its window came back under the pointer, the button may get no leave
+        // event either: the pointer moving elsewhere, over another widget, ends the hover.
+        QWidget elsewhere;
+        elsewhere.setGeometry(0, 0, 100, 100);
+        elsewhere.show();
+        QCoreApplication::sendEvent(&button, &enter);
+        QVERIFY(button.grab().toImage() != resting);
+        const QPoint inside = button.mapToGlobal(QPoint(20, 20));
+        QMouseEvent within(QEvent::MouseMove, QPointF(20, 20), inside, Qt::NoButton, Qt::NoButton,
+                           Qt::NoModifier);
+        QCoreApplication::sendEvent(&button, &within);
+        QVERIFY(button.grab().toImage() != resting);
+        const QPoint away = elsewhere.mapToGlobal(QPoint(50, 50));
+        QMouseEvent moved(QEvent::MouseMove, QPointF(50, 50), away, Qt::NoButton, Qt::NoButton,
+                          Qt::NoModifier);
+        QCoreApplication::sendEvent(&elsewhere, &moved);
+        QCOMPARE(button.grab().toImage(), resting);
     }
 #ifndef Q_OS_MACOS
     void a_desktop_accent_change_updates_existing_controls_without_a_theme_switch() {

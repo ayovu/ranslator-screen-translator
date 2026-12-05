@@ -1124,29 +1124,49 @@ QSize GlassButton::sizeHint() const {
                      (property("dropdown").toBool() ? 13 : 0),
                  40);
 }
-void GlassButton::enterEvent(QEnterEvent *event) {
-    QPushButton::enterEvent(event);
+void GlassButton::fadeHover(qreal to) {
     hoverAnimation.stop();
     if (Design::theme().reducedMotion) {
-        hover = 1;
+        hover = to;
         update();
         return;
     }
     hoverAnimation.setStartValue(hover);
-    hoverAnimation.setEndValue(1.0);
+    hoverAnimation.setEndValue(to);
     hoverAnimation.start();
+}
+void GlassButton::enterEvent(QEnterEvent *event) {
+    QPushButton::enterEvent(event);
+    fadeHover(1);
+    watchPointer(true);
 }
 void GlassButton::leaveEvent(QEvent *event) {
     QPushButton::leaveEvent(event);
-    hoverAnimation.stop();
-    if (Design::theme().reducedMotion) {
-        hover = 0;
-        update();
+    fadeHover(0);
+    watchPointer(false);
+}
+void GlassButton::watchPointer(bool watch) {
+    if (watch == watchingPointer)
         return;
+    watchingPointer = watch;
+    if (watch)
+        qApp->installEventFilter(this);
+    else
+        qApp->removeEventFilter(this);
+}
+// Qt may not send a leave event to a button that a window shown again under the pointer
+// entered, as when a capture mode ends: the pointer then moves on and the button would keep
+// its hover fill. While hovered, the button checks where the pointer goes itself.
+bool GlassButton::eventFilter(QObject *watched, QEvent *event) {
+    if (event->type() == QEvent::MouseMove && watchingPointer) {
+        const auto *move = static_cast<QMouseEvent *>(event);
+        if (!rect().contains(mapFromGlobal(move->globalPosition().toPoint()))) {
+            watchPointer(false);
+            setAttribute(Qt::WA_UnderMouse, false);
+            fadeHover(0);
+        }
     }
-    hoverAnimation.setStartValue(hover);
-    hoverAnimation.setEndValue(0.0);
-    hoverAnimation.start();
+    return QPushButton::eventFilter(watched, event);
 }
 // A window hidden under the pointer, as a capture mode hides the translator, gets no leave
 // event; without this the button would still look hovered when the window comes back.
@@ -1154,6 +1174,7 @@ void GlassButton::hideEvent(QHideEvent *event) {
     QPushButton::hideEvent(event);
     hoverAnimation.stop();
     hover = 0;
+    watchPointer(false);
 }
 // Shared controls: capsule buttons, accent-filled primary and selected sidebar rows, borderless
 // toolbar icons whose glyph brightens on hover, and segments that leave the thumb to the bar.
