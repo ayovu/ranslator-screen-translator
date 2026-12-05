@@ -3078,6 +3078,28 @@ class UiTests : public QObject {
         QCOMPARE(QImage(target).size(), QSize(80, 60));
         QCOMPARE(host.statuses.last(), UiText::tr("Image saved."));
     }
+    // Enter on the focused "Search image" button searches, whatever the action after select.
+    void visual_search_enter_on_search_image_searches() {
+        VisualSearchHost host({{"action_after_select", "translate"}, {"engine", "bing"}});
+        auto *overlay = openVisualSearch();
+        if (QGuiApplication::platformName() == "offscreen")
+            QApplication::setActiveWindow(overlay);
+        drag(overlay, {{100, 100}, {300, 250}});
+        const auto ocr = host.sent.last();
+        QCOMPARE(ocr["type"].toString(), "visual_search_ocr");
+        Modes::receive({{"type", "visual_search_error"},
+                        {"id", ocr["id"]},
+                        {"text", "The text could not be read."}});
+        // A new selection clears the failure and leaves focus on the primary button.
+        drag(overlay, {{450, 350}, {700, 550}});
+        auto *search = visualAction(overlay, "search");
+        QCOMPARE(search->text(), UiText::tr("Search image"));
+        search->setFocus();
+        QCOMPARE(QApplication::focusWidget(), search);
+        QTest::keyClick(overlay, Qt::Key_Return);
+        QCOMPARE(host.sent.last()["type"].toString(), "visual_search_upload");
+        QCOMPARE(host.sent.last()["engine"].toString(), "bing");
+    }
     void visual_search_settings_write_the_mode_options() {
         QWidget page;
         auto *form = new QFormLayout(&page);

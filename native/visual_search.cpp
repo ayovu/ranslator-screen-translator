@@ -865,11 +865,11 @@ class Overlay final : public QWidget {
             if (!selected)
                 return;
             // Enter presses the focused bar button, or the primary action (Retry after an
-            // error).
-            if (auto *button = qobject_cast<QPushButton *>(QApplication::focusWidget());
-                button && bar->isAncestorOf(button) && button != searchButton)
+            // error), which is also what the focused primary button does.
+            auto *button = qobject_cast<QPushButton *>(QApplication::focusWidget());
+            if (button && bar->isAncestorOf(button) && button != searchButton)
                 button->click();
-            else if (!failedRequest.isEmpty())
+            else if (button == searchButton || !failedRequest.isEmpty())
                 primary();
             else if (options["action_after_select"].toString() == "translate")
                 readText("translate");
