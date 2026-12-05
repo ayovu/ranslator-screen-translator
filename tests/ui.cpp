@@ -1987,6 +1987,158 @@ class UiTests : public QObject {
     // German text selected while German is the remembered target is translated into the
     // automatic target. The pickers then show that target, so the next edit does not ask for
     // German into German; the remembered target itself stays for later selections.
+    // BEGIN window size tests
+    void translator_window_maximizes_from_its_button_and_header() {
+        Window window(defaults(), true);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto *button = window.findChild<QPushButton *>("maximizeWindow");
+        QVERIFY(button);
+        QCOMPARE(button->accessibleName(), QString("Maximize window"));
+        QCOMPARE(button->property("glyph").toString(), QString("maximize"));
+        QCOMPARE(window.layout()->contentsMargins().top(), 42);
+        button->click();
+        QTRY_VERIFY(window.isMaximized());
+        QCOMPARE(button->property("glyph").toString(), QString("restore"));
+        QCOMPARE(button->accessibleName(), QString("Restore window size"));
+        // Edge-to-edge glass: no shadow canvas around the content.
+        QCOMPARE(window.layout()->contentsMargins().top(), 22);
+        button->click();
+        QTRY_VERIFY(!window.isMaximized());
+        QCOMPARE(button->property("glyph").toString(), QString("maximize"));
+        QCOMPARE(window.layout()->contentsMargins().top(), 42);
+        // A double click on the header toggles too; one on the language bar does not.
+        const auto header = [&] { return QPoint(window.width() / 3, 56); };
+        QTest::qWait(QApplication::doubleClickInterval() + 50);
+        QTest::mouseDClick(&window, Qt::LeftButton, {}, header());
+        QTRY_VERIFY(window.isMaximized());
+        QTest::qWait(QApplication::doubleClickInterval() + 50);
+        QTest::mouseDClick(&window, Qt::LeftButton, {}, header());
+        QTRY_VERIFY(!window.isMaximized());
+        QTRY_COMPARE(window.layout()->contentsMargins().top(), 42);
+        QTest::qWait(QApplication::doubleClickInterval() + 50);
+        window.layout()->activate();
+        auto *language = window.findChildren<QComboBox *>("language").value(0);
+        QVERIFY(language);
+        const auto bar = language->parentWidget()->geometry();
+        QTest::mouseDClick(&window, Qt::LeftButton, {}, QPoint(bar.left() + 4, bar.center().y()));
+        QTest::qWait(30);
+        QVERIFY(!window.isMaximized());
+    }
+    void long_text_grows_the_translator_within_the_screen() {
+        // Never shorter than now, never past 85% of the free height.
+        QCOMPARE(Window::grownHeight(720, 600, 1000), 720);
+        QCOMPARE(Window::grownHeight(720, 800, 1000), 800);
+        QCOMPARE(Window::grownHeight(720, 2000, 1000), 850);
+        QCOMPARE(Window::grownHeight(900, 1200, 1000), 900);
+        Window window(defaults(), true);
+        const QRect screen(0, 0, 1920, 1080);
+        window.setProperty("availableArea", screen);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        window.move(100, 500);
+        const int before = window.height();
+        auto *source = window.findChild<QPlainTextEdit *>("sourceText");
+        auto *result = window.findChild<QPlainTextEdit *>("translation");
+        QVERIFY(source && result);
+        QString paragraph;
+        for (int i = 0; i < 24; ++i)
+            paragraph += "A long sentence that keeps going and wraps across the pane. ";
+        source->setPlainText(paragraph);
+        result->setPlainText(paragraph);
+        // A long result reads in the smaller face; the window grows, inside the screen.
+        QVERIFY(result->property("long").toBool());
+        QTRY_VERIFY(window.height() > before);
+        QCOMPARE(window.height(), screen.height() * 85 / 100);
+        // The platform reports the move a little later than the resize.
+        QTRY_VERIFY(window.geometry().bottom() <= screen.bottom());
+        QVERIFY(window.geometry().top() >= screen.top());
+        // It does not shrink while the text gets shorter, so typing never makes it bounce.
+        const int grown = window.height();
+        source->setPlainText(paragraph.left(400));
+        result->setPlainText(paragraph.left(100));
+        QTest::qWait(250);
+        QCOMPARE(window.height(), grown);
+        QVERIFY(!result->property("long").toBool());
+        // A short text keeps the large face; Clear returns to the earlier height.
+        named(&window, "Clear text")->click();
+        QCOMPARE(window.height(), before);
+        // A maximized window is not resized by its text.
+        window.showMaximized();
+        QTRY_VERIFY(window.isMaximized());
+        QTest::qWait(50);
+        const auto maximized = window.size();
+        result->setPlainText(paragraph);
+        QTest::qWait(250);
+        QCOMPARE(window.size(), maximized);
+        window.showNormal();
+    }
+    // END window size tests
+    // Renders the translator with a long text at common sizes into RANSLATOR_TEST_RENDER_DIR;
+    // RANSLATOR_TEST_QM loads a compiled catalog (such as Russian) first.
+    void translator_window_sizes_for_review() {
+        const auto directory = qEnvironmentVariable("RANSLATOR_TEST_RENDER_DIR");
+        if (directory.isEmpty())
+            QSKIP("Set RANSLATOR_TEST_RENDER_DIR to render the translator at common sizes.");
+        QTranslator catalog;
+        const auto qm = qEnvironmentVariable("RANSLATOR_TEST_QM");
+        if (!qm.isEmpty() && catalog.load(qm))
+            QCoreApplication::installTranslator(&catalog);
+        const auto restore = qScopeGuard([&catalog] {
+            QCoreApplication::removeTranslator(&catalog);
+            Design::configure(defaults());
+        });
+        const QString language = qm.isEmpty() ? "en" : QFileInfo(qm).completeBaseName();
+        QString source, result;
+        for (int i = 0; i < 6; ++i) {
+            source += "Every translation is a small act of trust: the reader believes that the "
+                      "words on the page carry the meaning the author intended, and the "
+                      "translator works quietly to deserve that belief. ";
+            result += "Каждый перевод — это маленький акт доверия: читатель верит, что слова на "
+                      "странице несут тот смысл, который вложил автор, а переводчик тихо "
+                      "старается заслужить это доверие. ";
+        }
+        for (const bool dark : {false, true}) {
+            auto config = defaults();
+            config["appearance"] = dark ? "dark" : "light";
+            config["reduce_motion"] = true;
+            Design::configure(config);
+            const QList<QPair<QString, QSize>> sizes{{"default", {}},
+                                                     {"1366x768", {1366, 768}},
+                                                     {"1920x1080", {1920, 1080}},
+                                                     {"2560x1440", {2560, 1440}}};
+            for (const auto &[name, size] : sizes) {
+                Window window(config, true);
+                window.setProperty("availableArea", QRect(0, 0, 1920, 1080));
+                window.show();
+                QVERIFY(QTest::qWaitForWindowExposed(&window));
+                if (size.isValid()) {
+                    // The offscreen screen is small: stand in a maximized window of this size.
+                    window.setProperty("edgeToEdge", true);
+                    window.setMaximumSize(size);
+                    window.resize(size);
+                    if (auto *button = window.findChild<QPushButton *>("maximizeWindow"))
+                        button->setProperty("glyph", "restore");
+                }
+                auto *sourceText = window.findChild<QPlainTextEdit *>("sourceText");
+                auto *translated = window.findChild<QPlainTextEdit *>("translation");
+                sourceText->setPlainText(source);
+                translated->setPlainText(result);
+                QTest::qWait(300);
+                Design::preview(&window).save(
+                    QString("%1/translator-%2-%3-%4.png")
+                        .arg(directory, language, name, dark ? "dark" : "light"));
+                if (!size.isValid()) {
+                    sourceText->setPlainText("Good morning");
+                    translated->setPlainText("Доброе утро");
+                    QTest::qWait(50);
+                    Design::preview(&window).save(
+                        QString("%1/translator-%2-short-%3.png")
+                            .arg(directory, language, dark ? "dark" : "light"));
+                }
+            }
+        }
+    }
     void rerouted_selection_shows_the_automatic_target() {
         auto config = defaults();
         config["preferred_language"] = "en";
