@@ -814,6 +814,13 @@ void captured(const QImage &image, QScreen *screen) {
     view->setFocus();
     view->start();
 }
+bool close() {
+    if (!current)
+        return false;
+    const bool visible = current->isVisible();
+    current->close();
+    return visible;
+}
 bool receive(const QJsonObject &message) {
     if (current)
         return current->receive(message);

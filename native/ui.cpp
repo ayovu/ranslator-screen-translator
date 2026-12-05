@@ -2085,8 +2085,9 @@ class Window : public GlassWindow {
         capturePurpose = purpose;
         captureInFlight = true;
         captureStarted.start();
-        captureNeedsFrameDelay =
-            isVisible() || (quick && quick->isVisible()) || (overlay && overlay->isVisible());
+        // Open mode overlays (Translate screen, Search screen area) must not be in the new shot.
+        captureNeedsFrameDelay = Modes::closeOverlays() || isVisible() ||
+                                 (quick && quick->isVisible()) || (overlay && overlay->isVisible());
         ++quickPlacementGeneration;
         quickPending = false;
         quickSession = false;

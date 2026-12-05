@@ -2314,6 +2314,29 @@ class UiTests : public QObject {
     }
 
   private slots:
+    void mode_overlays_close_before_a_new_screenshot() {
+        VisualSearchHost host;
+        QVERIFY(!Modes::closeOverlays());
+        QImage screen(640, 400, QImage::Format_RGB32);
+        screen.fill(Qt::white);
+        ScreenTranslate::captured(screen, QGuiApplication::primaryScreen());
+        QPointer<QWidget> translated;
+        for (auto *widget : QApplication::topLevelWidgets())
+            if (widget->objectName() == "screenTranslateOverlay" && widget->isVisible())
+                translated = widget;
+        QVERIFY(translated);
+        QPointer<QWidget> search = openVisualSearch();
+        QVERIFY(search && search->isVisible());
+        drag(search, {{100, 100}, {300, 250}});
+        visualAction(search, "search")->click(); // A request in flight is cancelled, too.
+        // `Window::capture` calls this first, so neither overlay is in the new screenshot.
+        QVERIFY(Modes::closeOverlays());
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(!translated);
+        QVERIFY(!search && !VisualSearch::overlay());
+        QCOMPARE(host.sent.last()["type"].toString(), "visual_search_cancel");
+        QVERIFY(!Modes::closeOverlays());
+    }
     void visual_search_drag_and_lasso_select_the_area_in_device_pixels() {
         VisualSearchHost host;
         auto *overlay = openVisualSearch({1600, 1200});

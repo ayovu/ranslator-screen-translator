@@ -34,6 +34,11 @@ void captured(const QString &purpose, const QImage &image, QScreen *screen) {
     else if (purpose == "visual_search")
         VisualSearch::captured(image, screen);
 }
+bool closeOverlays() {
+    const bool screen = ScreenTranslate::close();
+    const bool search = VisualSearch::close();
+    return screen || search;
+}
 bool receive(const QJsonObject &message) {
     const auto type = message["type"].toString();
     if (type.startsWith("screen_translate_"))

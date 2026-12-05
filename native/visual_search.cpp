@@ -835,6 +835,13 @@ void captured(const QImage &image, QScreen *screen) {
         options = Modes::host().config()["modes"].toObject()["visual_search"].toObject();
     current = new Overlay(image, screen, options);
 }
+bool close() {
+    if (!current)
+        return false;
+    const bool visible = current->isVisible();
+    current->close();
+    return visible;
+}
 bool receive(const QJsonObject &message) {
     if (current)
         current->receive(message);
