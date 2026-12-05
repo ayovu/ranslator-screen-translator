@@ -38,6 +38,12 @@ void queryPointer(QObject *owner, PointerResult done, int timeoutMs = 400);
 // The KWin script that reports the pointer to `service` for request `id` (exposed for tests).
 QString pointerScript(const QString &service, int id);
 
+// Call before creating the QApplication. A popup or overlay parented to the main window gets
+// its native window early (winId()); by default Qt then makes every child of the main window
+// native too, and on Wayland each of those draws as its own opaque rectangle over the
+// translucent window.
+void prepareApplication();
+
 // Turns `widget` (a top-level that has not been shown yet) into a layer-shell overlay surface
 // when LayerShellQt is available and the session is KDE Plasma Wayland. Set
 // RANSLATOR_LAYER_SHELL=0 to keep an ordinary window. Child widgets are refused: making one

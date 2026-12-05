@@ -5809,6 +5809,7 @@ extern "C" int ranslator_ui_run(const char *settings, Callback cb, bool backgrou
 #ifdef Q_OS_MACOS
     QCoreApplication::setAttribute(Qt::AA_MacDontSwapCtrlAndMeta);
 #endif
+    Placement::prepareApplication();
     qputenv("QT_LINUX_ACCESSIBILITY_ALWAYS_ON", "1");
     auto *app = new QApplication(argc, argv);
     callback = cb;

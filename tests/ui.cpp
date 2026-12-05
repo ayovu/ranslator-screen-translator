@@ -94,6 +94,10 @@ static QImage syntheticPage(QSize size, bool dark, QJsonArray &words) {
 }
 class UiTests : public QObject {
     Q_OBJECT
+  public:
+    // Runs before QTEST_MAIN creates the QApplication, as ranslator_ui_run() does.
+    static void initMain() { Placement::prepareApplication(); }
+
   private slots:
     void initTestCase() {
         callback = record;
@@ -1746,6 +1750,24 @@ class UiTests : public QObject {
         QVERIFY(!Placement::useLayerShell(child));
         QVERIFY(!child->property("layerShellCandidate").toBool());
         QVERIFY(!child->testAttribute(Qt::WA_NativeWindow));
+    }
+    // On Wayland a native child widget draws as its own opaque rectangle over the translucent
+    // translator. Giving the popup its native window (as showing it at the pointer does) must
+    // leave the translator's own widgets alone.
+    void showing_the_popup_keeps_the_translator_widgets_non_native() {
+        auto config = defaults();
+        config["popup_mode"] = true;
+        Window window(config, true);
+        auto *popup = window.findChild<QPlainTextEdit *>("quickTranslation")->window();
+        QVERIFY(popup != &window);
+        popup->winId();
+        QVERIFY(popup->testAttribute(Qt::WA_NativeWindow));
+        const auto children = window.findChildren<QWidget *>(Qt::FindDirectChildrenOnly);
+        QVERIFY(!children.isEmpty());
+        for (auto *child : children)
+            if (!child->isWindow())
+                QVERIFY2(!child->testAttribute(Qt::WA_NativeWindow),
+                         qPrintable(child->metaObject()->className()));
     }
     void quick_popup_grows_away_from_the_pointer_and_stays_on_screen() {
         const QRect area(0, 0, 1600, 1000);

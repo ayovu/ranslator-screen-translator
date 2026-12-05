@@ -261,6 +261,8 @@ void queryPointer(QObject *owner, PointerResult done, int timeoutMs) {
 #endif
 }
 
+void prepareApplication() { QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings); }
+
 bool useLayerShell(QWidget *widget) {
     // Only a top-level can become a layer surface: winId() on a child makes it a subsurface.
     if (!widget || !widget->isWindow())
