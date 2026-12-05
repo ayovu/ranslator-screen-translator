@@ -1,0 +1,22 @@
+{
+ "cnt": "pageview_candidate",
+ "blocks": [
+  {
+   "name": {
+    "block": "b-page_type_search-by-image__link",
+    "mods": {}
+   },
+   "params": {
+    "originalImageUrl": "https://avatars.mds.yandex.net/get-images-cbir/9636409/ouIwyOOP0l6M9ZrPatq1DA1051/orig",
+    "cbirId": "9636409/ouIwyOOP0l6M9ZrPatq1DA1051",
+    "bundles": []
+   },
+   "html": ""
+  }
+ ],
+ "metadata": {
+  "bundles": {
+   "lb": ""
+  }
+ }
+}
