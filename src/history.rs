@@ -9,13 +9,21 @@
 //! Native messages: `history_list {query, limit, pinned}` → `history_items {items, query,
 //! pinned, total, enabled}`; `history_clear`, `history_delete {id}` and `history_pin {id,
 //! pinned}` answer with `history_changed`, which is also sent after each new entry.
+//!
+//! Image searches from Search area are kept beside the translations ([`Searches`]):
+//! `searches.jsonl` and their pictures in `searches/<id>.png`. `history_search {path, engine,
+//! url}` records one from a picture the native side wrote to the temporary directory (the file
+//! is moved into the history, or deleted when history is off); `history_list {kind: "searches"}`
+//! answers `history_items {kind: "searches", items: [{id, time, engine, url, image}]}` with
+//! `image` the stored picture's path, and `history_delete {id, kind: "searches"}` deletes one with
+//! its picture. `history_clear` deletes both histories and every stored picture.
 use crate::{config::Config, modes::Emitter, provider::Translation};
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::Write,
+    io::{Read, Write},
     path::{Path, PathBuf},
     sync::{Mutex, OnceLock},
     time::{SystemTime, UNIX_EPOCH},
@@ -364,8 +372,204 @@ fn compact(entries: &mut Vec<Entry>, cap: usize) {
     entries.retain(|_| keep.next().unwrap_or(true));
 }
 
+/// The most image searches kept; older ones go with their pictures.
+pub const MAX_SEARCHES: usize = 200;
+/// Pictures larger than this are not kept (the native side stores at most 512 px).
+pub const MAX_SEARCH_IMAGE_BYTES: u64 = 4 * 1024 * 1024;
+
+/// One image search from Search area.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Search {
+    pub id: String,
+    /// Unix time in milliseconds.
+    pub time: u64,
+    /// One of `modes::visual_search::ENGINES`.
+    pub engine: String,
+    /// The results page when another session can open it (Bing, Yandex); empty for Google Lens
+    /// and TinEye, whose results are searched again.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub url: String,
+}
+
+/// Image searches: `searches.jsonl` and a picture per search in `searches/<id>.png`, both
+/// owner-only. Every operation holds the store's lock.
+pub struct Searches {
+    path: PathBuf,
+    images: PathBuf,
+    lock: Mutex<()>,
+}
+impl Searches {
+    /// The searches kept beside the translation history at `history` (`history.jsonl`).
+    pub fn beside(history: &Path) -> Self {
+        let directory = history.parent().unwrap_or(Path::new("."));
+        Self {
+            path: directory.join("searches.jsonl"),
+            images: directory.join("searches"),
+            lock: Mutex::new(()),
+        }
+    }
+    pub fn image(&self, id: &str) -> PathBuf {
+        self.images.join(format!("{id}.png"))
+    }
+    fn guard(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.lock.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    fn read(&self) -> Result<Vec<Search>> {
+        let data = match fs::read(&self.path) {
+            Ok(data) => data,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
+            Err(e) => return Err(e).context("Could not read the search history"),
+        };
+        Ok(data
+            .split(|&b| b == b'\n')
+            .filter_map(|line| serde_json::from_slice::<Search>(line).ok())
+            .filter(|search| valid_id(&search.id))
+            .collect())
+    }
+    fn write_all(&self, searches: &[Search]) -> Result<()> {
+        if searches.is_empty() {
+            return remove_file(&self.path);
+        }
+        let parent = self.path.parent().context("History path has no parent")?;
+        fs::create_dir_all(parent)?;
+        let mut file = tempfile::NamedTempFile::new_in(parent)?;
+        for search in searches {
+            serde_json::to_writer(&mut file, search)?;
+            file.write_all(b"\n")?;
+        }
+        file.as_file().sync_all()?;
+        file.persist(&self.path).map_err(|e| e.error)?;
+        Ok(())
+    }
+    /// Keeps the picture at `picture` (moved into the store) as a new search. Returns false
+    /// when history is off; the picture is deleted then, too.
+    pub fn record(
+        &self,
+        options: &Options,
+        engine: &str,
+        url: &str,
+        picture: &Path,
+    ) -> Result<bool> {
+        if !options.enabled {
+            let _ = fs::remove_file(picture);
+            return Ok(false);
+        }
+        let image = {
+            let read = fs::File::open(picture).and_then(|file| {
+                let mut data = Vec::new();
+                file.take(MAX_SEARCH_IMAGE_BYTES + 1)
+                    .read_to_end(&mut data)
+                    .map(|_| data)
+            });
+            let _ = fs::remove_file(picture);
+            read.context("Could not save the search in history")?
+        };
+        if image.len() as u64 > MAX_SEARCH_IMAGE_BYTES || !image.starts_with(b"\x89PNG") {
+            bail!("Could not save the search in history");
+        }
+        let time = now();
+        let search = Search {
+            id: format!("s{time:x}-{:x}", std::process::id() ^ counter()),
+            time,
+            engine: engine.into(),
+            url: if crate::modes::visual_search::reopenable(engine, url) {
+                url.into()
+            } else {
+                String::new()
+            },
+        };
+        let _guard = self.guard();
+        create_private_dir(&self.images)?;
+        let mut file = tempfile::NamedTempFile::new_in(&self.images)?;
+        file.write_all(&image)?;
+        file.persist(self.image(&search.id)).map_err(|e| e.error)?;
+        let mut searches = self.read()?;
+        searches.push(search);
+        let dropped = searches.len().saturating_sub(MAX_SEARCHES);
+        for old in searches.drain(..dropped) {
+            let _ = fs::remove_file(self.image(&old.id));
+        }
+        self.write_all(&searches)?;
+        Ok(true)
+    }
+    /// Newest first, filtered by a case-insensitive query over the engine. Returns the matches
+    /// (at most `limit`) and the number of searches.
+    pub fn list(&self, query: &str, limit: usize) -> Result<(Vec<Search>, usize)> {
+        let searches = {
+            let _guard = self.guard();
+            self.read()?
+        };
+        let total = searches.len();
+        let query = query.trim().to_lowercase();
+        let items = searches
+            .into_iter()
+            .rev()
+            .filter(|search| {
+                query.is_empty()
+                    || search.engine.contains(&query)
+                    || crate::modes::visual_search::engine_name(&search.engine)
+                        .to_lowercase()
+                        .contains(&query)
+            })
+            .take(limit.clamp(1, 1000))
+            .collect();
+        Ok((items, total))
+    }
+    /// Returns false when no search has this id.
+    pub fn delete(&self, id: &str) -> Result<bool> {
+        let _guard = self.guard();
+        let mut searches = self.read()?;
+        let before = searches.len();
+        searches.retain(|search| search.id != id);
+        if searches.len() == before {
+            return Ok(false);
+        }
+        if valid_id(id) {
+            let _ = fs::remove_file(self.image(id));
+        }
+        self.write_all(&searches)?;
+        Ok(true)
+    }
+    /// Deletes every search and every stored picture.
+    pub fn clear(&self) -> Result<()> {
+        let _guard = self.guard();
+        remove_file(&self.path)?;
+        match fs::remove_dir_all(&self.images) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        }
+    }
+}
+/// Ids name picture files, so only the characters [`Searches::record`] uses are accepted.
+fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+fn remove_file(path: &Path) -> Result<()> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+        _ => Ok(()),
+    }
+}
+fn create_private_dir(path: &Path) -> Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(path)?;
+    Ok(())
+}
+/// Only pictures the native side wrote for this purpose are taken: `visual-search-*.png`.
+fn search_picture(path: &str) -> Option<PathBuf> {
+    let path = PathBuf::from(path);
+    let name = path.file_name()?.to_str()?;
+    (path.is_absolute() && name.starts_with("visual-search-") && name.ends_with(".png"))
+        .then_some(path)
+}
+
 struct Active {
     store: Store,
+    searches: Searches,
     notify: Emitter,
 }
 static ACTIVE: OnceLock<Active> = OnceLock::new();
@@ -373,6 +577,7 @@ static ACTIVE: OnceLock<Active> = OnceLock::new();
 /// Enables recording for this process. Called once by the application's controller.
 pub fn activate(path: PathBuf, notify: Emitter) {
     let _ = ACTIVE.set(Active {
+        searches: Searches::beside(&path),
         store: Store::new(path),
         notify,
     });
@@ -405,15 +610,42 @@ pub fn record(
 
 /// Handles a `history_*` message from the native interface on a worker thread.
 pub fn handle(config: &Config, message: &Value) {
+    let picture = (message["type"] == "history_search")
+        .then(|| search_picture(message["path"].as_str().unwrap_or("")))
+        .flatten();
     let Some(active) = ACTIVE.get() else {
+        // Nothing keeps history in this process: the picture is not kept either.
+        if let Some(picture) = picture {
+            let _ = fs::remove_file(picture);
+        }
         return;
     };
-    let enabled = config.history.enabled;
+    let options = config.history.clone();
+    let enabled = options.enabled;
     let message = message.clone();
     std::thread::spawn(move || {
         let store = &active.store;
+        let searches = &active.searches;
         let id = message["id"].as_str().unwrap_or("");
+        let kind = message["kind"].as_str().unwrap_or("");
         let reply = match message["type"].as_str().unwrap_or("") {
+            "history_list" if kind == "searches" => {
+                let query = message["query"].as_str().unwrap_or("");
+                let limit = message["limit"].as_u64().unwrap_or(200) as usize;
+                searches.list(query, limit).map(|(items, total)| {
+                    let items: Vec<Value> = items
+                        .into_iter()
+                        .map(|search| {
+                            let image = searches.image(&search.id);
+                            let mut item = json!(search);
+                            item["image"] = json!(image);
+                            item
+                        })
+                        .collect();
+                    json!({"type":"history_items", "kind":"searches", "items":items,
+                        "query":query, "pinned":false, "total":total, "enabled":enabled})
+                })
+            }
             "history_list" => {
                 let query = message["query"].as_str().unwrap_or("");
                 let pinned = message["pinned"].as_bool().unwrap_or(false);
@@ -423,7 +655,31 @@ pub fn handle(config: &Config, message: &Value) {
                         "pinned":pinned, "total":total, "enabled":enabled})
                 })
             }
-            "history_clear" => store.clear().map(|()| json!({"type":"history_changed"})),
+            "history_search" => {
+                let engine = message["engine"].as_str().unwrap_or("");
+                match picture {
+                    Some(picture) if crate::modes::visual_search::ENGINES.contains(&engine) => {
+                        let url = message["url"].as_str().unwrap_or("");
+                        match searches.record(&options, engine, url, &picture) {
+                            Ok(true) => Ok(json!({"type":"history_changed"})),
+                            Ok(false) => return,
+                            Err(e) => Err(e),
+                        }
+                    }
+                    Some(picture) => {
+                        let _ = fs::remove_file(picture);
+                        return;
+                    }
+                    None => return,
+                }
+            }
+            "history_clear" => store
+                .clear()
+                .and_then(|()| searches.clear())
+                .map(|()| json!({"type":"history_changed"})),
+            "history_delete" if kind == "searches" => searches
+                .delete(id)
+                .map(|_| json!({"type":"history_changed"})),
             "history_delete" => store.delete(id).map(|_| json!({"type":"history_changed"})),
             "history_pin" => store
                 .pin(id, message["pinned"].as_bool().unwrap_or(true))
@@ -522,5 +778,106 @@ mod tests {
                 .unwrap()
         );
         assert_eq!(store.list("", false, 10).unwrap().1, 3);
+    }
+
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\nsynthetic";
+
+    fn picture(directory: &Path, name: &str) -> PathBuf {
+        let path = directory.join(name);
+        std::fs::write(&path, PNG).unwrap();
+        path
+    }
+
+    #[test]
+    fn searches_keep_pictures_and_reopenable_urls_and_clear_them() {
+        let data = tempfile::tempdir().unwrap();
+        let temporary = tempfile::tempdir().unwrap();
+        let searches = Searches::beside(&data.path().join("ranslator/history.jsonl"));
+        let options = Options::default();
+        let bing = "https://www.bing.com/images/search?view=detailV2&insightsToken=bcid_X";
+        let first = picture(temporary.path(), "visual-search-a.png");
+        assert!(searches.record(&options, "bing", bing, &first).unwrap());
+        assert!(!first.exists(), "the picture moves into the history");
+        let second = picture(temporary.path(), "visual-search-b.png");
+        // Google's results URL cannot be reopened elsewhere, so it is not kept.
+        let google = "https://www.google.com/search?vsrid=X";
+        assert!(
+            searches
+                .record(&options, "google", google, &second)
+                .unwrap()
+        );
+        let (items, total) = searches.list("", 10).unwrap();
+        assert_eq!(total, 2);
+        assert_eq!(items[0].engine, "google");
+        assert_eq!(items[0].url, "");
+        assert_eq!(items[1].url, bing);
+        for item in &items {
+            assert_eq!(std::fs::read(searches.image(&item.id)).unwrap(), PNG);
+        }
+        assert_eq!(searches.list("lens", 10).unwrap().0.len(), 1);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let images = data.path().join("ranslator/searches");
+            let mode = std::fs::metadata(&images).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700);
+            let file = std::fs::metadata(searches.image(&items[0].id)).unwrap();
+            assert_eq!(file.permissions().mode() & 0o077, 0);
+        }
+        // Deleting one deletes its picture.
+        assert!(searches.delete(&items[0].id).unwrap());
+        assert!(!searches.image(&items[0].id).exists());
+        assert!(!searches.delete("../history").unwrap());
+        // Off: nothing is kept, and the picture is deleted.
+        let off = Options {
+            enabled: false,
+            ..Options::default()
+        };
+        let third = picture(temporary.path(), "visual-search-c.png");
+        assert!(!searches.record(&off, "yandex", "", &third).unwrap());
+        assert!(!third.exists());
+        assert_eq!(searches.list("", 10).unwrap().1, 1);
+        // Not a PNG: refused, and the file is gone as well.
+        let fake = temporary.path().join("visual-search-d.png");
+        std::fs::write(&fake, b"<html>").unwrap();
+        assert!(searches.record(&options, "bing", "", &fake).is_err());
+        assert!(!fake.exists());
+        // Clearing deletes the list and every picture.
+        searches.clear().unwrap();
+        assert_eq!(searches.list("", 10).unwrap().1, 0);
+        assert!(!data.path().join("ranslator/searches").exists());
+        assert!(!data.path().join("ranslator/searches.jsonl").exists());
+    }
+
+    #[test]
+    fn searches_drop_the_oldest_with_their_pictures() {
+        let data = tempfile::tempdir().unwrap();
+        let searches = Searches::beside(&data.path().join("history.jsonl"));
+        let options = Options::default();
+        for index in 0..MAX_SEARCHES + 3 {
+            let path = picture(data.path(), &format!("visual-search-{index}.png"));
+            assert!(searches.record(&options, "yandex", "", &path).unwrap());
+        }
+        let (items, total) = searches.list("", 1000).unwrap();
+        assert_eq!(total, MAX_SEARCHES);
+        let pictures = std::fs::read_dir(data.path().join("searches"))
+            .unwrap()
+            .count();
+        assert_eq!(pictures, MAX_SEARCHES);
+        assert!(items.iter().all(|item| searches.image(&item.id).exists()));
+    }
+
+    #[test]
+    fn only_the_native_sides_search_pictures_are_taken() {
+        assert!(search_picture("/tmp/ranslator/visual-search-1.png").is_some());
+        for path in [
+            "relative/visual-search-1.png",
+            "/home/a/Pictures/holiday.png",
+            "/tmp/visual-search-1.jpg",
+            "",
+        ] {
+            assert!(search_picture(path).is_none(), "{path}");
+        }
+        assert!(valid_id("s18c-1f") && !valid_id("../x") && !valid_id(""));
     }
 }
