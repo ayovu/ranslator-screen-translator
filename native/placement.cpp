@@ -40,12 +40,19 @@ const QString pointerInterface = QStringLiteral("io.github.ranslator.Pointer");
 struct Request {
     QPointer<QObject> owner;
     PointerResult done;
-    QString plugin, file;
+    // `kwin`: the unique bus name owning org.kde.KWin, the only sender accepted for `position`.
+    QString plugin, file, kwin;
     bool finished = false;
 };
 QHash<int, std::shared_ptr<Request>> &pending() {
     static QHash<int, std::shared_ptr<Request>> requests;
     return requests;
+}
+QDBusMessage unloadMessage(const Request &request) {
+    auto unload = QDBusMessage::createMethodCall("org.kde.KWin", "/Scripting",
+                                                 "org.kde.kwin.Scripting", "unloadScript");
+    unload << request.plugin;
+    return unload;
 }
 void finish(int id, bool found, QPoint position = {}, const QString &output = {}) {
     auto request = pending().take(id);
@@ -53,13 +60,34 @@ void finish(int id, bool found, QPoint position = {}, const QString &output = {}
         return;
     request->finished = true;
     // Unload even after a timeout: a loaded script keeps its plugin name reserved in KWin.
-    auto unload = QDBusMessage::createMethodCall("org.kde.KWin", "/Scripting",
-                                                 "org.kde.kwin.Scripting", "unloadScript");
-    unload << request->plugin;
-    QDBusConnection::sessionBus().asyncCall(unload, 1000);
+    QDBusConnection::sessionBus().asyncCall(unloadMessage(*request), 1000);
     QFile::remove(request->file);
     if (request->owner && request->done)
         request->done(found, position, output);
+}
+// Runs on the main thread for each reported position.
+void deliver(int id, const QString &sender, QPoint position, const QString &output) {
+    const auto request = pending().value(id);
+    // Only the KWin that loaded this request's script may answer it.
+    if (!request || request->kwin.isEmpty() || sender != request->kwin)
+        return;
+    finish(id, true, position, output);
+}
+// A script still loaded when the application quits would stay in KWin until it restarts.
+void unloadOnQuit() {
+    static const bool connected = [] {
+        QObject::connect(qApp, &QCoreApplication::aboutToQuit, [] {
+            const auto requests = pending().values();
+            pending().clear();
+            for (const auto &request : requests) {
+                request->finished = true;
+                QDBusConnection::sessionBus().call(unloadMessage(*request), QDBus::Block, 300);
+                QFile::remove(request->file);
+            }
+        });
+        return true;
+    }();
+    Q_UNUSED(connected)
 }
 
 // Receives the script's callDBus(). Registered on the session bus under this process's unique
@@ -79,7 +107,9 @@ class PointerReceiver : public QDBusVirtualObject {
         const QPoint position(qRound(arguments.at(1).toDouble()),
                               qRound(arguments.at(2).toDouble()));
         const auto output = arguments.size() > 3 ? arguments.at(3).toString() : QString();
-        QTimer::singleShot(0, qApp, [id, position, output] { finish(id, true, position, output); });
+        const auto sender = message.service();
+        QTimer::singleShot(
+            0, qApp, [id, sender, position, output] { deliver(id, sender, position, output); });
         return true;
     }
 };
@@ -93,6 +123,32 @@ bool registerReceiver() {
 QString scriptDirectory() {
     static QTemporaryDir directory(QDir::tempPath() + "/ranslator-kwin-XXXXXX");
     return directory.isValid() ? directory.path() : QString();
+}
+void loadScript(int id, const Request &request, int timeoutMs) {
+    auto load = QDBusMessage::createMethodCall("org.kde.KWin", "/Scripting",
+                                               "org.kde.kwin.Scripting", "loadScript");
+    load << request.file << request.plugin;
+    auto *loading =
+        new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(load, timeoutMs), qApp);
+    QObject::connect(loading, &QDBusPendingCallWatcher::finished, qApp,
+                     [id](QDBusPendingCallWatcher *call) {
+                         call->deleteLater();
+                         QDBusPendingReply<int> reply = *call;
+                         if (reply.isError() || reply.value() < 0 || !pending().contains(id))
+                             return finish(id, false);
+                         // KWin reuses script ids, so the object path comes from this reply.
+                         auto run = QDBusMessage::createMethodCall(
+                             "org.kde.KWin", QString("/Scripting/Script%1").arg(reply.value()),
+                             "org.kde.kwin.Script", "run");
+                         auto *running = new QDBusPendingCallWatcher(
+                             QDBusConnection::sessionBus().asyncCall(run, 1000), qApp);
+                         QObject::connect(running, &QDBusPendingCallWatcher::finished, qApp,
+                                          [id](QDBusPendingCallWatcher *started) {
+                                              started->deleteLater();
+                                              if (started->isError())
+                                                  finish(id, false);
+                                          });
+                     });
 }
 #endif
 } // namespace
@@ -111,6 +167,21 @@ QPoint popupPosition(const QRect &area, const QSize &size, const QPoint &pointer
 QPoint fallbackPosition(const QRect &area, const QSize &size) {
     return {area.left() + qMax(0, (area.width() - size.width()) / 2),
             area.top() + qMax(0, (area.height() / 3) - size.height() / 2)};
+}
+QPoint grownPosition(const QRect &area, const QRect &placed, const QSize &size,
+                     const QPoint &pointer, bool pointerKnown) {
+    int y = placed.top();
+    // Opened above the pointer: keep the bottom edge, so the popup grows away from the selection.
+    if (pointerKnown && placed.bottom() < pointer.y())
+        y = placed.bottom() + 1 - size.height();
+    // Below it with no room left to grow: move above the pointer, as popupPosition() would.
+    else if (pointerKnown && y + size.height() > area.bottom() + 1 &&
+             pointer.y() - gapAbove - size.height() >= area.top())
+        y = pointer.y() - gapAbove - size.height();
+    const int x =
+        qBound(area.left(), placed.left(), qMax(area.left(), area.right() + 1 - size.width()));
+    y = qBound(area.top(), y, qMax(area.top(), area.bottom() + 1 - size.height()));
+    return {x, y};
 }
 
 bool pointerQueryAvailable() {
@@ -163,31 +234,24 @@ void queryPointer(QObject *owner, PointerResult done, int timeoutMs) {
         return;
     }
     script.close();
+    unloadOnQuit();
     pending().insert(id, request);
     QTimer::singleShot(timeoutMs, qApp, [id] { finish(id, false); });
-    auto load = QDBusMessage::createMethodCall("org.kde.KWin", "/Scripting",
-                                               "org.kde.kwin.Scripting", "loadScript");
-    load << request->file << request->plugin;
-    auto *loading =
-        new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(load, timeoutMs), qApp);
-    QObject::connect(loading, &QDBusPendingCallWatcher::finished, qApp,
-                     [id](QDBusPendingCallWatcher *call) {
+    // KWin's unique bus name first: replies to the script's callDBus() must come from it.
+    auto lookup = QDBusMessage::createMethodCall("org.freedesktop.DBus", "/org/freedesktop/DBus",
+                                                 "org.freedesktop.DBus", "GetNameOwner");
+    lookup << QStringLiteral("org.kde.KWin");
+    auto *owning = new QDBusPendingCallWatcher(
+        QDBusConnection::sessionBus().asyncCall(lookup, timeoutMs), qApp);
+    QObject::connect(owning, &QDBusPendingCallWatcher::finished, qApp,
+                     [id, timeoutMs](QDBusPendingCallWatcher *call) {
                          call->deleteLater();
-                         QDBusPendingReply<int> reply = *call;
-                         if (reply.isError() || reply.value() < 0 || !pending().contains(id))
+                         QDBusPendingReply<QString> kwin = *call;
+                         const auto request = pending().value(id);
+                         if (kwin.isError() || kwin.value().isEmpty() || !request)
                              return finish(id, false);
-                         // KWin reuses script ids, so the object path comes from this reply.
-                         auto run = QDBusMessage::createMethodCall(
-                             "org.kde.KWin", QString("/Scripting/Script%1").arg(reply.value()),
-                             "org.kde.kwin.Script", "run");
-                         auto *running = new QDBusPendingCallWatcher(
-                             QDBusConnection::sessionBus().asyncCall(run, 1000), qApp);
-                         QObject::connect(running, &QDBusPendingCallWatcher::finished, qApp,
-                                          [id](QDBusPendingCallWatcher *started) {
-                                              started->deleteLater();
-                                              if (started->isError())
-                                                  finish(id, false);
-                                          });
+                         request->kwin = kwin.value();
+                         loadScript(id, *request, timeoutMs);
                      });
 #else
     Q_UNUSED(owner)
@@ -198,6 +262,11 @@ void queryPointer(QObject *owner, PointerResult done, int timeoutMs) {
 }
 
 bool useLayerShell(QWidget *widget) {
+    // Only a top-level can become a layer surface: winId() on a child makes it a subsurface.
+    if (!widget || !widget->isWindow())
+        return false;
+    // Records which window asked, so tests can check it on every platform.
+    widget->setProperty("layerShellCandidate", true);
 #ifdef HAVE_LAYERSHELLQT
     if (!plasmaWayland() || qEnvironmentVariable("RANSLATOR_LAYER_SHELL") == "0")
         return false;

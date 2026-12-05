@@ -421,8 +421,6 @@ class SnapshotCard : public GlassSurface {
         for (auto *child : findChildren<QWidget *>())
             child->installEventFilter(this);
         new ReaderKeyFilter(this, [this] { return reading; }, [this] { setReading(false); });
-        // Plasma Wayland: a layer-shell overlay can be placed at the pointer; see placement.hpp.
-        Placement::useLayerShell(this);
     }
     bool isReading() const { return reading; }
     void focusReadingText() { result->setFocus(); }
@@ -1946,8 +1944,27 @@ class QuickPopup : public GlassWindow {
     QRect compactGeometry;
     // Where showPrepared() put the popup: layer-shell surfaces do not report their position.
     QPointer<QScreen> placedOn;
-    QPoint placedAt;
+    QPoint placedAt, placedPointer;
+    bool pointerAnchored = false;
     std::function<void()> dismissed;
+
+    // Resizes the popup for its content and keeps it beside the pointer: the edge nearest the
+    // pointer stays put, so a popup opened above the selection grows upward, and the popup
+    // stays on its screen.
+    void fitHeight(int height) {
+        const QRect before(Placement::isLayerShell(this) ? placedAt : pos(), size());
+        programmaticSize = true;
+        resize(width(), height);
+        programmaticSize = false;
+        if (!isVisible() || reading || !placedOn || size() == before.size())
+            return;
+        placedAt = Placement::grownPosition(placedOn->availableGeometry(), before, size(),
+                                            placedPointer, pointerAnchored);
+        if (Placement::isLayerShell(this))
+            Placement::showAt(this, placedOn, placedAt);
+        else
+            move(placedAt);
+    }
 
   protected:
     void resizeEvent(QResizeEvent *event) override {
@@ -2023,9 +2040,7 @@ class QuickPopup : public GlassWindow {
         Dictionary::attachCompact(layout, result, [this](int extra) {
             if (reading || userSized)
                 return;
-            programmaticSize = true;
-            resize(width(), qMax(minimumHeight(), height() + extra));
-            programmaticSize = false;
+            fitHeight(qMax(minimumHeight(), height() + extra));
         });
         auto *footer = new QHBoxLayout;
         footer->setSpacing(6);
@@ -2076,6 +2091,8 @@ class QuickPopup : public GlassWindow {
             changeLanguages(languageValue(source), languageValue(target));
         });
         new ReaderKeyFilter(this, [this] { return reading; }, [this] { setReading(false); });
+        // Plasma Wayland: a layer-shell overlay can be placed at the pointer; see placement.hpp.
+        Placement::useLayerShell(this);
     }
     bool isReading() const { return reading; }
     void setReading(bool expanded) {
@@ -2154,6 +2171,8 @@ class QuickPopup : public GlassWindow {
         if (screen) {
             const auto area = screen->availableGeometry();
             placedOn = screen;
+            placedPointer = cursor;
+            pointerAnchored = cursorKnown;
             placedAt = cursorKnown ? Placement::popupPosition(area, size(), cursor)
                                    : Placement::fallbackPosition(area, size());
             Placement::showAt(this, screen, placedAt);
@@ -2177,11 +2196,8 @@ class QuickPopup : public GlassWindow {
         const auto bounds = result->fontMetrics().boundingRect(
             QRect(0, 0, qMax(180, result->viewport()->width() - 8), 2000), Qt::TextWordWrap,
             value["text"].toString());
-        if (!reading && !userSized) {
-            programmaticSize = true;
-            resize(width(), qBound(210, bounds.height() + 175, 440));
-            programmaticSize = false;
-        }
+        if (!reading && !userSized)
+            fitHeight(qBound(210, bounds.height() + 175, 440));
     }
     void error(const QString &message) {
         caption->setText(UiText::tr("COULD NOT TRANSLATE"));
@@ -5199,10 +5215,11 @@ class Window : public GlassWindow {
                                 : QPoint(context["cursor_x"].toInt(), context["cursor_y"].toInt());
                         quick->showPrepared(GnomeDesktop::screenForContext(context), cursor);
                     });
-                } else if (Placement::pointerQueryAvailable() &&
+                } else if (Placement::isLayerShell(quick) && Placement::pointerQueryAvailable() &&
                            !(overlay && overlay->isVisible())) {
                     // Plasma Wayland: KWin reports the pointer, so the popup opens beside the
                     // selection instead of wherever the compositor would place a new window.
+                    // Only a layer surface can be placed; an ordinary window is not queried.
                     quickPending = true;
                     quick->begin(config, nullptr, false);
                     Placement::queryPointer(this, [this, placement](bool found, QPoint pointer,

@@ -1727,6 +1727,61 @@ class UiTests : public QObject {
         QVERIFY(!found);
         QuickPopup popup(nullptr, [] {}, [](QString, QString) {}, [] {});
         QVERIFY(!Placement::isLayerShell(&popup));
+        // The popup itself asks for a layer surface; a child widget is refused and stays
+        // non-native, because a native child would become a Wayland subsurface.
+        QVERIFY(popup.property("layerShellCandidate").toBool());
+        QWidget parent;
+        auto *child = new QWidget(&parent);
+        QVERIFY(!Placement::useLayerShell(child));
+        QVERIFY(!child->property("layerShellCandidate").toBool());
+        QVERIFY(!child->testAttribute(Qt::WA_NativeWindow));
+    }
+    void quick_popup_grows_away_from_the_pointer_and_stays_on_screen() {
+        const QRect area(0, 0, 1600, 1000);
+        const QSize small(450, 220), large(450, 440);
+        // Opened above the pointer: the bottom edge stays put, so it grows upward.
+        QPoint pointer(800, 900);
+        auto placed = Placement::popupPosition(area, small, pointer);
+        auto grown = Placement::grownPosition(area, QRect(placed, small), large, pointer, true);
+        QCOMPARE(grown.y() + large.height(), placed.y() + small.height());
+        QVERIFY(grown.y() + large.height() <= pointer.y());
+        // Shrinking keeps that edge too.
+        auto shrunk = Placement::grownPosition(area, QRect(grown, large), small, pointer, true);
+        QCOMPARE(shrunk, placed);
+        // Below the pointer with room to grow: the top edge stays put.
+        pointer = {300, 120};
+        placed = Placement::popupPosition(area, small, pointer);
+        QCOMPARE(Placement::grownPosition(area, QRect(placed, small), large, pointer, true),
+                 placed);
+        // Below it without room: above the pointer instead of covering the selection.
+        pointer = {300, 640};
+        placed = Placement::popupPosition(area, small, pointer);
+        QVERIFY(placed.y() > pointer.y());
+        grown = Placement::grownPosition(area, QRect(placed, small), large, pointer, true);
+        QVERIFY(grown.y() + large.height() <= pointer.y());
+        // No room either way, or no pointer: kept inside the screen.
+        const QSize huge(450, 990);
+        grown = Placement::grownPosition(area, QRect(placed, small), huge, pointer, true);
+        QVERIFY(area.contains(QRect(grown, huge)));
+        grown = Placement::grownPosition(area, QRect({1300, 900}, small), large, {}, false);
+        QVERIFY(area.contains(QRect(grown, large)));
+        QCOMPARE(grown.x(), 1150);
+
+        // The popup applies it when a long translation arrives after it was placed (X11 and
+        // other platforms where it can be moved).
+        QuickPopup popup(nullptr, [] {}, [](QString, QString) {}, [] {});
+        auto *screen = QGuiApplication::primaryScreen();
+        const auto available = screen->availableGeometry();
+        pointer = {available.left() + 100, available.bottom() - 20};
+        popup.showPrepared(screen, pointer);
+        QVERIFY(popup.geometry().bottom() < pointer.y());
+        const int bottom = popup.geometry().bottom(), before = popup.height();
+        popup.display({{"text", QString("A long synthetic line of text. ").repeated(40)},
+                       {"source", "en"},
+                       {"target", "es"}});
+        QVERIFY(popup.height() > before);
+        QCOMPARE(popup.geometry().bottom(), bottom);
+        QVERIFY(available.contains(popup.geometry()));
     }
     void tray_click_toggles_the_translator_and_middle_click_starts_snapshot() {
         Window window(defaults(), true);
@@ -4124,6 +4179,9 @@ class UiTests : public QObject {
                     qPrintable(QString("Backdrop shows through the card: %1").arg(color.name())));
             }
             QVERIFY(card.minimumWidth() <= 320 && card.minimumHeight() <= 190);
+            // A card is a child of the screenshot: never a layer surface or a native window.
+            QVERIFY(!card.property("layerShellCandidate").toBool());
+            QVERIFY(!card.testAttribute(Qt::WA_NativeWindow));
         }
         Design::configure(defaults());
     }
