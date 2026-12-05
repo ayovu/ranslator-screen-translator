@@ -1148,6 +1148,13 @@ void GlassButton::leaveEvent(QEvent *event) {
     hoverAnimation.setEndValue(0.0);
     hoverAnimation.start();
 }
+// A window hidden under the pointer, as a capture mode hides the translator, gets no leave
+// event; without this the button would still look hovered when the window comes back.
+void GlassButton::hideEvent(QHideEvent *event) {
+    QPushButton::hideEvent(event);
+    hoverAnimation.stop();
+    hover = 0;
+}
 // Shared controls: capsule buttons, accent-filled primary and selected sidebar rows, borderless
 // toolbar icons whose glyph brightens on hover, and segments that leave the thumb to the bar.
 static void paintGlassButton(GlassButton *button, QPainter &p, qreal hover) {

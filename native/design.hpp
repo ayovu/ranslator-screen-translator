@@ -57,6 +57,7 @@ class GlassButton : public QPushButton {
     void paintEvent(QPaintEvent *) override;
     void enterEvent(QEnterEvent *) override;
     void leaveEvent(QEvent *) override;
+    void hideEvent(QHideEvent *) override;
 
   public:
     explicit GlassButton(const QString &text = {}, QWidget *parent = nullptr);

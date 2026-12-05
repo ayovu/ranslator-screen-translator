@@ -637,6 +637,27 @@ class UiTests : public QObject {
         QCOMPARE(highlighted(first), 255);
         QVERIFY(highlighted(second) < 255);
     }
+    void a_button_hidden_under_the_pointer_does_not_come_back_hovered() {
+        const auto restore = qScopeGuard([] { Design::configure(defaults()); });
+        auto config = defaults();
+        config["appearance"] = "light";
+        config["reduce_motion"] = true;
+        Design::configure(config);
+        GlassButton button(QStringLiteral("Snapshot"));
+        button.setProperty("quiet", true);     // As in the action bar: a fill only when hovered.
+        button.setGeometry(400, 400, 160, 40); // Away from the pointer.
+        button.show();
+        QCoreApplication::processEvents();
+        const auto resting = button.grab().toImage();
+        QEnterEvent enter(QPointF(10, 10), QPointF(10, 10), QPointF(10, 10));
+        QCoreApplication::sendEvent(&button, &enter);
+        QVERIFY(button.grab().toImage() != resting);
+        // Hidden, as a capture mode hides the translator, with no leave event on the way.
+        button.hide();
+        button.show();
+        QCoreApplication::processEvents();
+        QCOMPARE(button.grab().toImage(), resting);
+    }
 #ifndef Q_OS_MACOS
     void a_desktop_accent_change_updates_existing_controls_without_a_theme_switch() {
         const auto original = qApp->palette();
