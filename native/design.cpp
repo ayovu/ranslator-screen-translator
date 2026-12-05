@@ -1553,10 +1553,10 @@ QWidget *overlaySegments(const QList<OverlaySegment> &items, const QString &curr
         button->setProperty("overlayMode", item.id);
         button->setCheckable(true);
         button->setChecked(item.id == current);
-        button->setMinimumHeight(overlayControl - 4);
-        button->setFixedSize(34, overlayControl - 4);
+        // Each mode is named, not only drawn: the switcher is how people find the other modes.
+        button->setProperty("label", item.label.isEmpty() ? item.name : item.label);
         button->setAccessibleName(item.name);
-        button->setToolTip(item.name);
+        button->setToolTip(item.tip.isEmpty() ? item.name : item.name + " · " + item.tip);
         button->setFocusPolicy(Qt::TabFocus);
         button->setCursor(Qt::PointingHandCursor);
         group->addButton(button);
@@ -1568,7 +1568,35 @@ QWidget *overlaySegments(const QList<OverlaySegment> &items, const QString &curr
         });
     }
     surface->setSegments(buttons);
+    labelSegments(surface, 0);
     return surface;
+}
+void labelSegments(QWidget *segments, int compact) {
+    for (auto *button : segments->findChildren<QPushButton *>()) {
+        const bool named = compact == 0 || (compact == 1 && button->isChecked());
+        button->setText(named ? button->property("label").toString() : QString());
+        button->ensurePolished();
+        QFont font = button->font();
+        font.setWeight(QFont::Medium);
+        button->setFixedSize(named ? QFontMetrics(font).horizontalAdvance(button->text()) + 48 : 34,
+                             overlayControl - 4);
+    }
+}
+void fitSegments(QWidget *segments, QWidget *bar, int room) {
+    if (!segments || !bar)
+        return;
+    for (int compact = 0; compact <= 2; ++compact) {
+        labelSegments(segments, compact);
+        // Size hints are cached up the chain; measure the new labels now, not after events.
+        if (segments->layout())
+            segments->layout()->activate();
+        segments->updateGeometry();
+        if (bar->layout())
+            bar->layout()->activate();
+        bar->adjustSize();
+        if (bar->sizeHint().width() <= room)
+            return;
+    }
 }
 void styleOverlayChip(QComboBox *box) {
     const auto &t = theme();

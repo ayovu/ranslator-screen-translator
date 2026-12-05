@@ -7,6 +7,7 @@
 
 #include <QCheckBox>
 #include <QHBoxLayout>
+#include <QKeySequence>
 #include <QLabel>
 
 namespace Modes {
@@ -24,6 +25,27 @@ QString title(const QString &id) {
     return id;
 }
 bool enabled(const QJsonObject &config, const QString &id) { return modeEnabled(config, id); }
+QString shortcut(const QString &id) {
+    const auto config = currentHost.config ? currentHost.config() : QJsonObject{};
+    const auto binding = config[id].toObject();
+    const auto sequence = binding["sequence"].toString().trimmed();
+    if (sequence.isEmpty())
+        return {};
+    const int taps = binding["taps"].toInt(1);
+    return QKeySequence(sequence, QKeySequence::PortableText).toString(QKeySequence::NativeText) +
+           (taps > 1 ? QString(" ×%1").arg(taps) : QString());
+}
+QList<Design::OverlaySegment> captureSegments() {
+    QList<Design::OverlaySegment> segments;
+    for (const auto &[id, glyph, name, label] :
+         QList<std::tuple<QString, QString, QString, QString>>{
+             {"snapshot", "snapshot", UiText::tr("Snapshot"), UiText::tr("Snapshot")},
+             {"screen_translate", "screen", title("screen_translate"),
+              UiText::tr("Translate screen")},
+             {"visual_search", "search-area", title("visual_search"), UiText::tr("Search area")}})
+        segments.append({id, glyph, name, label, shortcut(id)});
+    return segments;
+}
 void action(const QString &id) {
     if (id == "screen_translate")
         ScreenTranslate::start();

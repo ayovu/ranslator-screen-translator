@@ -875,7 +875,30 @@ class ScreenTranslateView : public QWidget {
     void placeToolbar() {
         if (language && !language->lineEdit()->hasFocus())
             language->lineEdit()->setCursorPosition(0);
+        // Narrow screens (1024 px, longer translations) first lose the labels of Original and
+        // Copy all, then the names of the other modes; glyphs and tooltips stay.
+        const int room = width() - 16;
+        for (auto *action : {original, copyAll}) {
+            if (action->property("label").isNull()) {
+                action->setProperty("label", action->text());
+                action->setProperty("labelWidth", action->width());
+            }
+            action->setText(action->property("label").toString());
+            action->setFixedWidth(action->property("labelWidth").toInt());
+        }
+        Design::labelSegments(modes, 0);
+        modes->layout()->activate();
+        modes->updateGeometry();
+        toolbar->layout()->activate();
+        if (toolbar->sizeHint().width() > room)
+            for (auto *action : {original, copyAll}) {
+                action->setText({});
+                action->setFixedWidth(Design::overlayControl);
+            }
+        Design::fitSegments(modes, toolbar, room);
         toolbar->adjustSize();
+        if (toolbar->width() > room)
+            toolbar->resize(room, toolbar->height());
         if (!toolbar->isDragging()) {
             const QSize free = size() - toolbar->size();
             if (barFraction.y() < 0)
@@ -1199,11 +1222,8 @@ class ScreenTranslateView : public QWidget {
         hint->setObjectName("screenTranslateHint");
         auto *row = toolbar->row;
         // The capture modes, to switch without taking a new screenshot where possible.
-        modes = Design::overlaySegments(
-            {{"snapshot", "snapshot", UiText::tr("Snapshot")},
-             {"screen_translate", "screen", Modes::title("screen_translate")},
-             {"visual_search", "search-area", Modes::title("visual_search")}},
-            "screen_translate", [this](const QString &id) { switchMode(id); });
+        modes = Design::overlaySegments(Modes::captureSegments(), "screen_translate",
+                                        [this](const QString &id) { switchMode(id); });
         modes->setObjectName("screenTranslateModes");
         modes->setAccessibleName(UiText::tr("Capture mode"));
         row->addWidget(modes);
@@ -1211,7 +1231,7 @@ class ScreenTranslateView : public QWidget {
         status = new QLabel(UiText::tr("Reading the screen…"));
         status->setObjectName("screenTranslateStatus");
         status->setTextFormat(Qt::PlainText);
-        status->setMinimumWidth(170);
+        status->setMinimumWidth(140);
         row->addWidget(status, 1);
         row->addSpacing(6);
         retry = Design::overlayPrimary("loop", {UiText::tr("Retry failed")});

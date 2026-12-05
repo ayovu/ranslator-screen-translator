@@ -7,6 +7,7 @@
 // the mode is enabled ({"type":"mode_disabled","mode":<id>} otherwise). Messages whose type starts
 // with "<id>_" travel both ways: native → Rust is handled by `src/modes/<id>.rs`, Rust → native
 // by `<Mode>::receive`.
+#include "design.hpp"
 #include <QImage>
 #include <QJsonObject>
 #include <QList>
@@ -69,6 +70,11 @@ void addSettings(const SettingsPage &page, const QJsonObject &config);
 // Human-readable mode name for menus and shortcut rows.
 QString title(const QString &id);
 bool enabled(const QJsonObject &config, const QString &id);
+// The saved shortcut of a mode or tool ("Ctrl+Alt+E"), empty when none is set.
+QString shortcut(const QString &id);
+// Snapshot, Translate screen and Search screen area as labeled overlay segments, with their
+// shortcuts in the tooltips: every overlay offers the same visible switcher.
+QList<Design::OverlaySegment> captureSegments();
 
 } // namespace Modes
 

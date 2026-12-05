@@ -129,10 +129,15 @@ void styleOverlayChip(QComboBox *box);
 // item is checked; choosing another calls `chosen` with its id. Each button carries the
 // "overlayMode" property.
 struct OverlaySegment {
-    QString id, glyph, name;
+    // `label` is the short visible text (the name when empty); `tip` adds e.g. the shortcut.
+    QString id, glyph, name, label = {}, tip = {};
 };
 QWidget *overlaySegments(const QList<OverlaySegment> &items, const QString &current,
                          const std::function<void(const QString &)> &chosen);
+// 0 names every segment, 1 only the current one, 2 none (glyphs with tooltips).
+void labelSegments(QWidget *segments, int compact);
+// Names as many segments as `bar` has `room` for: all, then the current one, then none.
+void fitSegments(QWidget *segments, QWidget *bar, int room);
 } // namespace Design
 
 // The capsule toolbar: a grip to drag it (double-click resets), translucent at rest and solid
