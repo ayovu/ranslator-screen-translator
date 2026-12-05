@@ -4359,7 +4359,13 @@ class UiTests : public QObject {
     void search_panel_builds_the_lens_upload_and_reads_blockers() {
         const QByteArray png("\x89PNG\r\n\x1a\nflag", 12);
         const auto request = SearchPanel::lensUpload(png, 1733400000123, "----RanslatorLensB");
-        QCOMPARE(request.url, QUrl("https://lens.google.com/upload?ep=ccm&s=&st=1733400000123"));
+        QCOMPARE(request.url,
+                 QUrl("https://lens.google.com/upload?ep=ccm&s=&st=1733400000123&hl=en"));
+        // Results come in the interface language, not the language of the network's country.
+        QCOMPARE(SearchPanel::lensUpload(png, 1, "b", "ru").url,
+                 QUrl("https://lens.google.com/upload?ep=ccm&s=&st=1&hl=ru"));
+        QCOMPARE(SearchPanel::lensUpload(png, 1, "b", "pt_BR").url,
+                 QUrl("https://lens.google.com/upload?ep=ccm&s=&st=1&hl=pt-BR"));
         QCOMPARE(request.contentType,
                  QByteArray("multipart/form-data; boundary=----RanslatorLensB"));
         QCOMPARE(request.body,

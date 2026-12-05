@@ -205,10 +205,12 @@ QString fillScript(const QByteArray &png) {
         .arg(QString::fromLatin1(png.toBase64()));
 }
 
-Request lensUpload(const QByteArray &png, qint64 epochMsecs, const QByteArray &boundary) {
+Request lensUpload(const QByteArray &png, qint64 epochMsecs, const QByteArray &boundary,
+                   const QString &language) {
     Request request;
     request.url =
-        QUrl("https://lens.google.com/upload?ep=ccm&s=&st=" + QString::number(epochMsecs));
+        QUrl("https://lens.google.com/upload?ep=ccm&s=&st=" + QString::number(epochMsecs) +
+             "&hl=" + acceptLanguage(language).section(',', 0, 0));
     request.contentType = "multipart/form-data; boundary=" + boundary;
     request.body = "--" + boundary +
                    "\r\nContent-Disposition: form-data; name=\"encoded_image\"; "
@@ -382,7 +384,8 @@ class Window final : public QWidget {
         blockedSinceSend = false;
         const QByteArray boundary =
             "----RanslatorLens" + QUuid::createUuid().toString(QUuid::Id128).toLatin1();
-        view->post(lensUpload(png, QDateTime::currentMSecsSinceEpoch(), boundary));
+        view->post(lensUpload(png, QDateTime::currentMSecsSinceEpoch(), boundary,
+                              I18n::interfaceLanguage()));
     }
     void cancelUpload() {
         guard.stop();

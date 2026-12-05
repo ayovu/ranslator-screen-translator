@@ -75,7 +75,10 @@ struct Request {
     QByteArray contentType, body;
 };
 // The Google Lens upload a browser's own form sends: a multipart POST of `encoded_image`.
-Request lensUpload(const QByteArray &png, qint64 epochMsecs, const QByteArray &boundary);
+// `language` is the interface language ("ru", "pt_BR"); Google answers in it, not in the
+// language of the network's country.
+Request lensUpload(const QByteArray &png, qint64 epochMsecs, const QByteArray &boundary,
+                   const QString &language = {});
 // Accept-Language for the interface language, such as "pt-BR,pt;q=0.9,en;q=0.8".
 QString acceptLanguage(const QString &locale);
 // The profile's user agent without the "QtWebEngine/x.y.z" token, so it reads as Chrome.
