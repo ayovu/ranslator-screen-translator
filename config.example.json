@@ -40,5 +40,9 @@
   "cli_free_only": true,
   "popup_mode": true,
   "translate_as_you_type": true,
-  "snapshot_copy_text": false
+  "snapshot_copy_text": false,
+  "dictionary": {
+    "enabled": true,
+    "online_lookup": false
+  }
 }

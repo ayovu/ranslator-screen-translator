@@ -817,6 +817,10 @@ class UiTests : public QObject {
         named(dialog, "Refresh available models")->click();
         const QJsonValue closingId = sent["id"];
         dialog->close();
+        // The endpoint was edited, so closing asks first; Discard closes.
+        auto *unsaved = dialog->findChild<QMessageBox *>("unsavedSettings");
+        QVERIFY(unsaved);
+        unsaved->button(QMessageBox::Discard)->click();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         named(&window, "Open settings")->click();
         dialog = window.findChild<QDialog *>();
@@ -1686,6 +1690,240 @@ class UiTests : public QObject {
         QVERIFY(dismissed);
         QVERIFY(!popup.isVisible());
     }
+    void quick_popup_opens_beside_the_pointer_and_inside_the_screen() {
+        const QRect area(0, 0, 1920, 1080);
+        const QSize size(490, 280);
+        // Room below: below and right of the pointer.
+        auto position = Placement::popupPosition(area, size, {400, 300});
+        QVERIFY(position.x() > 400 && position.y() > 300);
+        // Near the bottom: above the pointer, so the selection stays visible.
+        position = Placement::popupPosition(area, size, {400, 1000});
+        QVERIFY(position.y() + size.height() <= 1000);
+        // Near the right edge and on a second output: clamped to that output.
+        const QRect second(1920, 0, 1280, 1024);
+        position = Placement::popupPosition(second, size, {3190, 10});
+        QVERIFY(second.contains(QRect(position, size)));
+        position = Placement::fallbackPosition(second, size);
+        QVERIFY(second.contains(QRect(position, size)));
+        // The KWin script reports the pointer and output to this process's bus name.
+        const auto script = Placement::pointerScript(":1.42", 7);
+        QVERIFY(script.startsWith("callDBus(\":1.42\", \"/io/github/ranslator/Pointer\""));
+        QVERIFY(script.contains("\"position\", 7, workspace.cursorPos.x, workspace.cursorPos.y"));
+        QVERIFY(script.contains("workspace.activeScreen.name"));
+        // Outside Plasma Wayland nothing is queried and the answer comes at once.
+        bool answered = false, found = true;
+        Placement::queryPointer(qApp, [&](bool ok, QPoint, QString) {
+            answered = true;
+            found = ok;
+        });
+        QVERIFY(answered);
+        QVERIFY(!found);
+        QuickPopup popup(nullptr, [] {}, [](QString, QString) {}, [] {});
+        QVERIFY(!Placement::isLayerShell(&popup));
+    }
+    void tray_click_toggles_the_translator_and_middle_click_starts_snapshot() {
+        Window window(defaults(), true);
+        QVERIFY(!window.isVisible());
+        window.trayActivated(QSystemTrayIcon::Trigger);
+        QVERIFY(window.isVisible());
+        if (QGuiApplication::platformName() == "offscreen")
+            QApplication::setActiveWindow(&window);
+        QTRY_VERIFY(window.isActiveWindow());
+        window.trayActivated(QSystemTrayIcon::Trigger);
+        QVERIFY(!window.isVisible());
+        window.trayActivated(QSystemTrayIcon::Trigger);
+        QVERIFY(window.isVisible());
+        window.trayActivated(QSystemTrayIcon::MiddleClick);
+        QCOMPARE(sent["type"].toString(), QString("action"));
+        QCOMPARE(sent["action"].toString(), QString("snapshot"));
+        // The tray menu offers the clipboard and every enabled mode.
+        auto *tray = window.findChild<QSystemTrayIcon *>();
+        QVERIFY(tray && tray->contextMenu());
+        QVERIFY(tray->contextMenu()->findChild<QAction *>("trayClipboard"));
+        QVERIFY(tray->contextMenu()->findChild<QAction *>("trayMode_dictate"));
+        // The action bar is a row of actions with an overflow menu for the other modes.
+        auto *more = window.findChild<QPushButton *>("moreActions");
+        QVERIFY(more);
+        auto *menu = more->findChild<QMenu *>("moreActionsMenu");
+        QVERIFY(menu);
+        auto config = defaults();
+        auto modes = config["modes"].toObject();
+        modes["visual_search"] = QJsonObject{{"enabled", false}};
+        config["modes"] = modes;
+        window.receive({{"type", "config_saved"}, {"config", config}});
+        emit menu->aboutToShow();
+        QVERIFY(menu->findChild<QAction *>("moreMode_screen_translate")->isVisible());
+        QVERIFY(!menu->findChild<QAction *>("moreMode_visual_search")->isVisible());
+        QVERIFY(menu->findChild<QAction *>("moreClipboard"));
+        auto *snapshot = named(&window, "Snapshot");
+        QVERIFY(snapshot && !snapshot->property("segment").toBool());
+    }
+    void welcome_card_lists_shortcuts_and_is_remembered_once_dismissed() {
+        auto config = defaults();
+        // A settings file without the flag belongs to an existing user.
+        QVERIFY(!Window(config, true).welcomeDue());
+        config["welcome_shown"] = false;
+        config["snapshot"] = QJsonObject{{"sequence", "Ctrl+Alt+O"}, {"taps", 1}};
+        config["dictate"] = QJsonObject{{"sequence", ""}, {"taps", 1}};
+        config["provider"] = "auto";
+        Window window(config, true);
+        QVERIFY(window.welcomeDue());
+        window.showWelcome();
+        auto *card = window.findChild<QDialog *>("welcome");
+        QVERIFY(card);
+        QStringList keys;
+        for (auto *keycap : card->findChildren<QLabel *>("keycap"))
+            keys.append(keycap->text());
+        QVERIFY(keys.contains(shortcutLabel("Ctrl+Alt+O")));
+        QVERIFY(keys.contains("Not set")); // Dictate has no default shortcut.
+        QCOMPARE(keys.size(), 5);
+        auto *privacy = card->findChild<QLabel *>("welcomePrivacy");
+        QVERIFY(privacy && privacy->text().contains("MyMemory"));
+        const auto start = messages.size();
+        named(card, "Got it")->click();
+        QVERIFY(!window.welcomeDue());
+        bool remembered = false;
+        for (const auto &message : messages.mid(start))
+            remembered |= message["type"] == "ui_state" && message["welcome_shown"].toBool();
+        QVERIFY(remembered);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(!window.findChild<QDialog *>("welcome"));
+        // "Translation settings" opens Settings on the Translation page.
+        config["welcome_shown"] = false;
+        Window other(config, true);
+        other.showWelcome();
+        named(other.findChild<QDialog *>("welcome"), "Translation settings")->click();
+        auto *pages = other.findChild<QStackedWidget *>("settingsPages");
+        QVERIFY(pages);
+        QCOMPARE(pages->currentIndex(), 1);
+    }
+    void hand_picked_target_is_remembered_for_selections_and_offered_as_chips() {
+        auto config = defaults();
+        config["preferred_language"] = "en";
+        config["fallback_language"] = "es";
+        Window window(config, true);
+        auto *target = window.findChildren<QComboBox *>("language").value(1);
+        QVERIFY(target);
+        QCOMPARE(languageValue(target), QString("auto"));
+        auto chipCodes = [&] {
+            QStringList codes;
+            for (auto *chip : window.findChildren<QPushButton *>("targetChip"))
+                if (chip->isVisible() || !window.isVisible())
+                    codes.append(chip->property("language").toString());
+            return codes;
+        };
+        QCOMPARE(chipCodes(), QStringList({"en", "es"}));
+        // Choosing in the picker is remembered, sent to the controller and offered as a chip.
+        auto *picker = qobject_cast<LanguagePicker *>(target);
+        picker->setValue("de");
+        emit picker->activated(picker->currentIndex());
+        QCOMPARE(sent["type"].toString(), QString("ui_state"));
+        QCOMPARE(sent["last_target"].toString(), QString("de"));
+        QCOMPARE(sent["recent_targets"].toArray().first().toString(), QString("de"));
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCOMPARE(chipCodes(), QStringList({"de", "en", "es"}));
+        // A new selection keeps the chosen target instead of resetting to Auto.
+        window.receive({{"type", "selected"}, {"text", "Synthetic"}, {"request_id", "s1"}});
+        QCOMPARE(languageValue(target), QString("de"));
+        // A chip translates into its language at once and stays in place.
+        auto *source = window.findChild<QPlainTextEdit *>("sourceText");
+        source->setPlainText("Synthetic text");
+        QPushButton *spanish = nullptr;
+        for (auto *chip : window.findChildren<QPushButton *>("targetChip"))
+            if (chip->property("language") == "es")
+                spanish = chip;
+        QVERIFY(spanish);
+        spanish->click();
+        QCOMPARE(languageValue(target), QString("es"));
+        QCOMPARE(sent["type"].toString(), QString("translate"));
+        QCOMPARE(sent["target"].toString(), QString("es"));
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCOMPARE(chipCodes(), QStringList({"de", "en", "es"}));
+        // After a restart the remembered target and chips come back from the settings.
+        config["last_target"] = "es";
+        config["recent_targets"] = QJsonArray{"de", "fr"};
+        Window restarted(config, true);
+        QCOMPARE(languageValue(restarted.findChildren<QComboBox *>("language").value(1)),
+                 QString("es"));
+        QStringList restored;
+        for (auto *chip : restarted.findChildren<QPushButton *>("targetChip"))
+            restored.append(chip->property("language").toString());
+        QCOMPARE(restored, QStringList({"de", "fr", "en"}));
+        // The quick popup opens with the remembered target too.
+        QuickPopup popup(nullptr, [] {}, [](QString, QString) {}, [] {});
+        popup.begin(config, nullptr, false);
+        QCOMPARE(languageValue(popup.findChild<QComboBox *>("quickTargetLanguage")), QString("es"));
+    }
+    void escape_leaves_the_text_field_before_hiding_the_translator() {
+        Window window(defaults(), true);
+        window.launch({{"_window", true}});
+        if (QGuiApplication::platformName() == "offscreen")
+            QApplication::setActiveWindow(&window);
+        auto *source = window.findChild<QPlainTextEdit *>("sourceText");
+        QTRY_VERIFY(source->hasFocus());
+        source->setPlainText("Unsent synthetic text");
+        QTest::keyClick(source, Qt::Key_Escape);
+        QVERIFY(window.isVisible());
+        QVERIFY(!source->hasFocus());
+        QCOMPARE(source->toPlainText(), QString("Unsent synthetic text"));
+        QTest::keyClick(&window, Qt::Key_Escape);
+        QVERIFY(!window.isVisible());
+        // An empty editor has nothing to lose: Esc hides at once.
+        window.launch({{"_window", true}});
+        if (QGuiApplication::platformName() == "offscreen")
+            QApplication::setActiveWindow(&window);
+        source->clear();
+        QTRY_VERIFY(source->hasFocus());
+        QTest::keyClick(source, Qt::Key_Escape);
+        QVERIFY(!window.isVisible());
+    }
+    void settings_close_asks_before_discarding_unsaved_changes() {
+        Window window(defaults(), true);
+        named(&window, "Open settings")->click();
+        QPointer<QDialog> dialog = window.findChild<QDialog *>();
+        QVERIFY(dialog);
+        QTRY_VERIFY(dialog->isVisible());
+        // A free top-level: raising Settings must not raise the translator with it.
+        QVERIFY(dialog->windowHandle() && !dialog->windowHandle()->transientParent());
+        auto answer = [&dialog](QMessageBox::StandardButton choice) {
+            auto *box = dialog->findChild<QMessageBox *>("unsavedSettings");
+            QVERIFY(box);
+            box->button(choice)->click();
+        };
+        auto *typing = dialog->findChild<QCheckBox *>("translateAsYouType");
+        QVERIFY(typing);
+        // Unchanged: closes without asking.
+        typing->toggle();
+        typing->toggle();
+        dialog->reject();
+        QTRY_VERIFY(!dialog);
+        named(&window, "Open settings")->click();
+        dialog = window.findChild<QDialog *>();
+        QVERIFY(dialog);
+        typing = dialog->findChild<QCheckBox *>("translateAsYouType");
+        typing->toggle();
+        dialog->reject();
+        answer(QMessageBox::Cancel);
+        QVERIFY(dialog && dialog->isVisible());
+        const auto start = messages.size();
+        dialog->reject();
+        answer(QMessageBox::Save);
+        QVERIFY(dialog && dialog->isVisible());
+        QCOMPARE(sent["type"].toString(), QString("save_config"));
+        QVERIFY(messages.size() > start);
+        window.receive({{"type", "config_saved"}, {"config", sent["config"]}});
+        QTRY_VERIFY(!dialog || !dialog->isVisible());
+        named(&window, "Open settings")->click();
+        dialog = window.findChild<QDialog *>();
+        typing = dialog->findChild<QCheckBox *>("translateAsYouType");
+        typing->toggle();
+        const auto beforeDiscard = messages.size();
+        dialog->reject();
+        answer(QMessageBox::Discard);
+        QTRY_VERIFY(!dialog || !dialog->isVisible());
+        for (const auto &message : messages.mid(beforeDiscard))
+            QVERIFY(message["type"] != "save_config");
+    }
     void snapshot_source_override_is_per_card_and_ignores_old_results() {
         QImage image(800, 600, QImage::Format_RGB32);
         image.fill(Qt::white);
@@ -1805,11 +2043,12 @@ class UiTests : public QObject {
                         {"request_id", corrected["request_id"]}});
         QCOMPARE(result->toPlainText(), QString("Репозиторий"));
         QCOMPARE(languageValue(source), "en");
-        // A new independent selection always starts in automatic mode.
+        // A new independent selection detects its source again but keeps the target chosen
+        // by hand.
         window.receive(
             {{"type", "selected"}, {"text", "Another phrase"}, {"request_id", "next-selection"}});
         QCOMPARE(languageValue(source), "auto");
-        QCOMPARE(languageValue(target), "auto");
+        QCOMPARE(languageValue(target), "ru");
         window.receive({{"type", "translation"},
                         {"text", "Old selection"},
                         {"source", "en"},
@@ -3841,6 +4080,209 @@ class UiTests : public QObject {
         }
         // The panel's glyphs, drawn and from the desktop theme, among the others.
         Design::glyphSheet().save(QString(RANSLATOR_SOURCE_DIR) + "/build/history-glyphs.png");
+        Design::configure(defaults());
+    }
+    static QJsonObject dictionaryEntry(const QString &request, bool cyrillic = false) {
+        auto entry = QJsonDocument::fromJson(cyrillic ? R"({
+            "word": "книга", "source": "ru", "target": "en", "transliteration": "kniga",
+            "groups": [
+              {"pos": "noun", "terms": [
+                {"word": "book", "reverse": ["книга", "книжка", "журнал", "том"], "score": 0.72},
+                {"word": "volume", "reverse": ["объем", "том", "книга"], "score": 0.001}]},
+              {"pos": "abbreviation", "terms": [
+                {"word": "bk", "reverse": ["книга", "назад"], "score": 0.00002}]}],
+            "definitions": [
+              {"pos": "noun", "text": "Напечатанное и переплетённое произведение из многих страниц.",
+               "example": "Новая книга"}]})"
+                                                      : R"({
+            "word": "bank", "source": "en", "target": "de", "transliteration": "",
+            "groups": [
+              {"pos": "noun", "terms": [
+                {"word": "Bank", "article": "die", "reverse": ["bank", "bench", "seat"], "score": 0.68},
+                {"word": "Ufer", "article": "das", "reverse": ["shore", "bank", "edge"], "score": 0.042},
+                {"word": "Reihe", "article": "die", "reverse": ["series", "row"], "score": 0.0019},
+                {"word": "Böschung", "article": "die", "reverse": ["embankment"], "score": 0.0009},
+                {"word": "Damm", "article": "der", "reverse": ["dam", "embankment"], "score": 0.0003}]},
+              {"pos": "verb", "terms": [
+                {"word": "einzahlen", "reverse": ["deposit", "pay in", "bank"], "score": 0.0021},
+                {"word": "sich verlassen", "reverse": ["rely", "count on"], "score": 0.0005}]}],
+            "definitions": [
+              {"pos": "noun", "text": "the sloping ground beside a river or a lake.",
+               "example": "they had a picnic on the bank"},
+              {"pos": "verb", "text": "put money into an account.", "example": ""}]})")
+                         .object();
+        entry["type"] = "dictionary_entry";
+        entry["request_id"] = request;
+        return entry;
+    }
+    static void translateWord(Window &window, const QString &request, const QString &word,
+                              const QString &text, const QString &from, const QString &to) {
+        window.receive({{"type", "selected"}, {"text", word}, {"request_id", request}});
+        window.receive({{"type", "translation"},
+                        {"text", text},
+                        {"source", from},
+                        {"target", to},
+                        {"provider", "google"},
+                        {"request_id", request}});
+    }
+    static QAbstractButton *chip(QWidget *card, const QString &name) {
+        for (auto *button : card->findChildren<QAbstractButton *>())
+            if (button->accessibleName() == name)
+                return button;
+        return nullptr;
+    }
+    void dictionary_card_follows_its_translation_and_chips_copy_or_replace() {
+        QCOMPARE(Dictionary::partOfSpeech("noun"), "noun");
+        QCOMPARE(Dictionary::partOfSpeech("auxiliary verb"), "auxiliary verb");
+        QCOMPARE(Dictionary::partOfSpeech("gerund"), "gerund");
+        auto config = defaults();
+        config["popup_mode"] = false;
+        Window window(config, true);
+        window.resize(564, 720);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto *card = window.findChild<QWidget *>("dictionaryCard");
+        auto *translation = window.findChild<QPlainTextEdit *>("translation");
+        QVERIFY(card && translation && card->isHidden());
+        translateWord(window, "word-1", "bank", "Bank", "en", "de");
+        // Entries for another request are stale.
+        window.receive(dictionaryEntry("word-0"));
+        QVERIFY(card->isHidden());
+        window.receive(dictionaryEntry("word-1"));
+        QVERIFY(card->isVisible());
+        // The card sits under the translation, leaves it room and shows the whole entry.
+        QTRY_VERIFY(card->geometry().top() >= translation->geometry().bottom());
+        QVERIFY(translation->height() >= translation->fontMetrics().lineSpacing());
+        QVERIFY(card->height() > translation->height());
+        auto *shore = chip(card, "das Ufer");
+        auto *current = chip(card, "die Bank");
+        QVERIFY(shore && current && chip(card, "sich verlassen"));
+        QVERIFY(shore->accessibleDescription().contains("shore, edge"));
+        QVERIFY(!shore->accessibleDescription().contains("bank"));
+        // A click copies; the translation stays.
+        QApplication::clipboard()->clear();
+        QTest::mouseClick(shore, Qt::LeftButton);
+        QCOMPARE(QApplication::clipboard()->text(), "Ufer");
+        QCOMPARE(translation->toPlainText(), "Bank");
+        // A double-click (or Return) uses the alternative as the translation.
+        QTest::mouseDClick(shore, Qt::LeftButton);
+        QCOMPARE(translation->toPlainText(), "Ufer");
+        current->setFocus();
+        QTest::keyClick(current, Qt::Key_Return);
+        QCOMPARE(translation->toPlainText(), "Bank");
+        // Copy now copies the chosen word.
+        named(&window, "Copy")->click();
+        QCOMPARE(QApplication::clipboard()->text(), "Bank");
+        // A new request hides the card; its late entry is ignored.
+        window.receive({{"type", "busy"}, {"text", "Working…"}});
+        QVERIFY(card->isHidden());
+        window.receive(dictionaryEntry("word-1"));
+        QVERIFY(card->isHidden());
+        // A translation without a lookup (such as a reopened history entry) shows no card.
+        translateWord(window, "word-2", "книга", "book", "ru", "en");
+        QVERIFY(card->isHidden());
+        window.receive(dictionaryEntry("word-2", true));
+        QVERIFY(card->isVisible());
+        auto *reading = card->findChild<QLabel *>("muted");
+        QVERIFY(reading && reading->text() == "kniga");
+        window.receive({{"type", "cancelled"}});
+        QVERIFY(card->isHidden());
+        // Without the card, the translation gets its usual room back.
+        QCOMPARE(translation->minimumHeight(), 96);
+        QCOMPARE(translation->maximumHeight(), QWIDGETSIZE_MAX);
+    }
+    void dictionary_more_meanings_expands_the_quick_popup() {
+        Window window(defaults(), true);
+        translateWord(window, "quick-1", "bank", "Bank", "en", "de");
+        auto *result = window.findChild<QPlainTextEdit *>("quickTranslation");
+        QVERIFY(result && result->toPlainText() == "Bank");
+        auto *compact = window.findChild<QWidget *>("dictionaryCompact");
+        QVERIFY(compact && compact->isHidden());
+        auto *popup = result->window();
+        const int before = popup->height();
+        window.receive(dictionaryEntry("quick-1"));
+        QVERIFY(!compact->isHidden());
+        auto *expander = compact->findChild<QAbstractButton *>("dictionaryExpander");
+        auto *scroll = compact->findChild<QWidget *>("dictionaryScroll");
+        QVERIFY(expander && scroll && scroll->isHidden());
+        // The collapsed row takes its own space instead of the translation's.
+        const int collapsed = popup->height();
+        QVERIFY(collapsed > before);
+        expander->click();
+        QVERIFY(!scroll->isHidden());
+        QVERIFY(popup->height() > collapsed + 60);
+        QTest::mouseDClick(chip(compact, "das Ufer"), Qt::LeftButton);
+        QCOMPARE(result->toPlainText(), "Ufer");
+        expander->click();
+        QVERIFY(scroll->isHidden());
+        QCOMPARE(popup->height(), collapsed);
+    }
+    void dictionary_settings_keep_online_lookup_opt_in() {
+        QWidget page;
+        auto *form = new QFormLayout(&page);
+        QList<std::function<void(QJsonObject &)>> collectors;
+        Modes::SettingsPage rows;
+        rows.addWidget = [form](QWidget *widget) { form->addRow(widget); };
+        rows.addField = [form](const QString &title, QWidget *field) {
+            form->addRow(title, field);
+        };
+        rows.setRowVisible = [form](QWidget *field, bool visible) {
+            form->setRowVisible(field, visible);
+        };
+        rows.heading = [](const QString &text) { return new QLabel(text); };
+        rows.help = [](const QString &text) { return new QLabel(text); };
+        rows.collectors = &collectors;
+        Modes::addSettings(rows, QJsonObject{});
+        auto *show = page.findChild<QCheckBox *>("dictionaryEnabled");
+        auto *online = page.findChild<QCheckBox *>("dictionaryOnline");
+        QVERIFY(show && online && show->isChecked() && !online->isChecked());
+        show->setChecked(false);
+        QVERIFY(!online->isEnabled());
+        show->setChecked(true);
+        online->setChecked(true);
+        QJsonObject candidate;
+        for (const auto &collect : collectors)
+            collect(candidate);
+        QCOMPARE(candidate["dictionary"].toObject()["enabled"].toBool(), true);
+        QCOMPARE(candidate["dictionary"].toObject()["online_lookup"].toBool(), true);
+    }
+    void dictionary_renders_for_review() {
+        // Writes build/dictionary-*.png for visual review in both themes.
+        for (const bool dark : {false, true}) {
+            auto config = defaults();
+            config["appearance"] = dark ? "dark" : "light";
+            config["popup_mode"] = false;
+            Design::configure(config);
+            const QString theme = dark ? "dark" : "light";
+            const QString prefix = QString(RANSLATOR_SOURCE_DIR) + "/build/dictionary-";
+            {
+                Window window(config, true);
+                window.resize(564, 720);
+                window.show();
+                QVERIFY(QTest::qWaitForWindowExposed(&window));
+                translateWord(window, "render-1", "bank", "Bank", "en", "de");
+                window.receive(dictionaryEntry("render-1"));
+                QVERIFY(Design::preview(&window).save(prefix + "window-" + theme + ".png"));
+                translateWord(window, "render-2", "книга", "book", "ru", "en");
+                window.receive(dictionaryEntry("render-2", true));
+                Design::preview(&window).save(prefix + "cyrillic-" + theme + ".png");
+                window.resize(980, 640);
+                QCoreApplication::processEvents();
+                Design::preview(&window).save(prefix + "wide-" + theme + ".png");
+            }
+            {
+                config["popup_mode"] = true;
+                Window window(config, true);
+                translateWord(window, "render-3", "bank", "Bank", "en", "de");
+                window.receive(dictionaryEntry("render-3"));
+                auto *popup = window.findChild<QPlainTextEdit *>("quickTranslation")->window();
+                QCoreApplication::processEvents();
+                Design::preview(popup).save(prefix + "popup-" + theme + ".png");
+                popup->findChild<QAbstractButton *>("dictionaryExpander")->click();
+                QCoreApplication::processEvents();
+                Design::preview(popup).save(prefix + "popup-open-" + theme + ".png");
+            }
+        }
         Design::configure(defaults());
     }
 };
