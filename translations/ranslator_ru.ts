@@ -2098,7 +2098,7 @@
     <message>
         <location line="+8"/>
         <source>%1 · Could not translate %2 of %3 blocks · Click one for details</source>
-        <translation>%1 · Не переведено блоков: %2 из %3 · Нажмите на блок, чтобы узнать причину</translation>
+        <translation type="vanished">%1 · Не переведено блоков: %2 из %3 · Нажмите на блок, чтобы узнать причину</translation>
     </message>
     <message>
         <source>%1 · Click a block to copy it</source>
@@ -2112,12 +2112,12 @@
     <message>
         <location line="+291"/>
         <source>Translating %1/%2…</source>
-        <translation>Перевод %1/%2…</translation>
+        <translation type="vanished">Перевод %1/%2…</translation>
     </message>
     <message>
         <location line="+18"/>
         <source>%1 · Click to copy · Double-click to open</source>
-        <translation>%1 · Щелчок — копировать · Двойной щелчок — открыть</translation>
+        <translation type="vanished">%1 · Щелчок — копировать · Двойной щелчок — открыть</translation>
     </message>
     <message>
         <location line="+10"/>
@@ -2133,7 +2133,7 @@
     <message>
         <location line="+1"/>
         <source>%1 · TRANSLATION COPIED</source>
-        <translation>%1 · ПЕРЕВОД СКОПИРОВАН</translation>
+        <translation type="vanished">%1 · ПЕРЕВОД СКОПИРОВАН</translation>
     </message>
     <message>
         <location line="+36"/>
@@ -2153,7 +2153,7 @@
     <message>
         <location line="+93"/>
         <source>Copied the translation</source>
-        <translation>Перевод скопирован</translation>
+        <translation type="vanished">Перевод скопирован</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -2163,13 +2163,13 @@
     <message>
         <location line="+2"/>
         <source>Copied the original text</source>
-        <translation>Исходный текст скопирован</translation>
+        <translation type="vanished">Исходный текст скопирован</translation>
     </message>
     <message>
         <location line="+124"/>
         <location line="+139"/>
         <source>Copied all text</source>
-        <translation>Весь текст скопирован</translation>
+        <translation type="vanished">Весь текст скопирован</translation>
     </message>
     <message>
         <location line="-71"/>
@@ -2206,7 +2206,7 @@
     <message>
         <location line="+3"/>
         <source>Copy all translated text</source>
-        <translation>Скопировать весь переведённый текст</translation>
+        <translation type="vanished">Скопировать весь переведённый текст</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -4183,7 +4183,7 @@ Try again, or choose another method in Settings → Screen text.</source>
     <message>
         <location line="+1"/>
         <source>Save…</source>
-        <translation>Сохранить…</translation>
+        <translation type="vanished">Сохранить…</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -4193,7 +4193,7 @@ Try again, or choose another method in Settings → Screen text.</source>
     <message>
         <location line="+5"/>
         <source>Paste</source>
-        <translation>Вставить</translation>
+        <translation type="vanished">Вставить</translation>
     </message>
     <message>
         <location line="+69"/>
@@ -4244,7 +4244,7 @@ Try again, or choose another method in Settings → Screen text.</source>
     <message>
         <location line="+15"/>
         <source>Paste on %1</source>
-        <translation>Вставить на %1</translation>
+        <translation type="vanished">Вставить на %1</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -4315,6 +4315,130 @@ Try again, or choose another method in Settings → Screen text.</source>
         <location line="+3"/>
         <source>After selecting</source>
         <translation>После выделения</translation>
+    </message>
+    <message>
+        <source>%1 failed</source>
+        <translation>ошибок: %1</translation>
+    </message>
+    <message>
+        <source>%1 of %2 translated</source>
+        <translation>Переведено: %1 из %2</translation>
+    </message>
+    <message>
+        <source>%1 skipped</source>
+        <translation>пропущено: %1</translation>
+    </message>
+    <message>
+        <source>%1 · Hover a block to see why it was skipped or failed</source>
+        <translation>%1 · Наведите указатель на блок, чтобы узнать, почему он пропущен или не переведён</translation>
+    </message>
+    <message>
+        <source>All text copied</source>
+        <translation>Весь текст скопирован</translation>
+    </message>
+    <message>
+        <source>Click a block to copy · Double-click to open · Hold Space for the original · Esc to leave</source>
+        <translation>Щелчок по блоку — копировать · Двойной щелчок — открыть · Пробел — показать оригинал · Esc — выйти</translation>
+    </message>
+    <message>
+        <source>Copy all translated text (Ctrl+C)</source>
+        <translation>Копировать весь переведённый текст (Ctrl+C)</translation>
+    </message>
+    <message>
+        <source>Copy image (Ctrl+C)</source>
+        <translation>Копировать изображение (Ctrl+C)</translation>
+    </message>
+    <message>
+        <source>Could not read the screen</source>
+        <translation>Не удалось прочитать экран</translation>
+    </message>
+    <message>
+        <source>Could not translate: %1</source>
+        <translation>Не удалось перевести: %1</translation>
+    </message>
+    <message>
+        <source>Not changed: the translation is the same as the original</source>
+        <translation>Без изменений: перевод совпадает с оригиналом</translation>
+    </message>
+    <message>
+        <source>Not translated</source>
+        <translation>Не переведено</translation>
+    </message>
+    <message>
+        <source>Open %1 and paste</source>
+        <translation>Открыть %1 и вставить</translation>
+    </message>
+    <message>
+        <source>Original</source>
+        <translation>Оригинал</translation>
+    </message>
+    <message>
+        <source>Original copied</source>
+        <translation>Оригинал скопирован</translation>
+    </message>
+    <message>
+        <source>Read the text in the area and search for it</source>
+        <translation>Распознать текст в области и найти его</translation>
+    </message>
+    <message>
+        <source>Read the text in the area and translate it</source>
+        <translation>Распознать текст в области и перевести его</translation>
+    </message>
+    <message>
+        <source>Retry failed</source>
+        <translation>Повторить неудачные</translation>
+    </message>
+    <message>
+        <source>Retry failed blocks</source>
+        <translation>Повторить перевод неудачных блоков</translation>
+    </message>
+    <message>
+        <source>Retry, or choose More options → Open %1 and paste.</source>
+        <translation>Повторите или выберите «Другие параметры» → «Открыть %1 и вставить».</translation>
+    </message>
+    <message>
+        <source>Save the image, or open the search page to paste it</source>
+        <translation>Сохранить изображение или открыть страницу поиска, чтобы вставить его</translation>
+    </message>
+    <message>
+        <source>Skipped: already in %1</source>
+        <translation>Пропущено: текст уже на %1</translation>
+    </message>
+    <message>
+        <source>Skipped: too short to tell its language; it looks like %1 already</source>
+        <translation>Пропущено: текст слишком короткий, чтобы определить язык; похоже, он уже на %1</translation>
+    </message>
+    <message>
+        <source>Translate screen toolbar</source>
+        <translation>Панель «Перевести экран»</translation>
+    </message>
+    <message>
+        <source>Translate the blocks that failed again</source>
+        <translation>Снова перевести блоки, которые не удалось перевести</translation>
+    </message>
+    <message>
+        <source>Translated from %1 · Click to copy · Double-click to open</source>
+        <translation>Переведено с %1 · Щелчок — копировать · Двойной щелчок — открыть</translation>
+    </message>
+    <message>
+        <source>Translated · Click to copy · Double-click to open</source>
+        <translation>Переведено · Щелчок — копировать · Двойной щелчок — открыть</translation>
+    </message>
+    <message>
+        <source>Translating %1 of %2…</source>
+        <translation>Перевод: %1 из %2…</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Попробовать ещё раз</translation>
+    </message>
+    <message>
+        <source>unknown error</source>
+        <translation>неизвестная ошибка</translation>
+    </message>
+    <message>
+        <source>Capture mode</source>
+        <translation>Режим захвата</translation>
     </message>
 </context>
 </TS>

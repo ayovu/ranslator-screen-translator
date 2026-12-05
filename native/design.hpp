@@ -102,3 +102,89 @@ class GlassDialog : public QDialog {
   public:
     explicit GlassDialog(QWidget *parent = nullptr);
 };
+
+// Floating toolbars over a frozen screen (Snapshot, Translate screen, Search area) share one
+// material, size, shadow and hint pill, so the capture modes read as one family.
+namespace Design {
+// Toolbar controls are 32 px tall; with 6 px margins the capsule is 44 px.
+constexpr int overlayControl = 32;
+// Translucent at rest (solidity 0), nearly opaque in use (1), opaque when transparency is
+// reduced or contrast is increased.
+void paintOverlayMaterial(QPainter &p, QRectF rect, qreal radius, qreal solidity);
+void addOverlayShadow(QWidget *widget);
+// Overlay fades and slides are skipped with reduced motion and in offscreen renders.
+bool animatedOverlay();
+// An icon-only tool. It takes focus with Tab only, so a click leaves the keyboard on the screen.
+QPushButton *overlayTool(const QString &glyph, const QString &name, const QString &tip);
+// A secondary action: icon and a short label, borderless like the tools.
+QPushButton *overlayAction(const QString &glyph, const QString &text, const QString &tip);
+// The accent action, wide enough for each of `labels`, so the bar keeps its width when the
+// label changes (for example to Retry).
+QPushButton *overlayPrimary(const QString &glyph, const QStringList &labels);
+// A hairline between groups of toolbar controls.
+QWidget *overlayDivider();
+// A list choice (target language, search engine) drawn as the Snapshot toolbar's chip.
+void styleOverlayChip(QComboBox *box);
+// A segmented control of icon buttons, one per {id, glyph, accessible name}. The `current`
+// item is checked; choosing another calls `chosen` with its id. Each button carries the
+// "overlayMode" property.
+struct OverlaySegment {
+    QString id, glyph, name;
+};
+QWidget *overlaySegments(const QList<OverlaySegment> &items, const QString &current,
+                         const std::function<void(const QString &)> &chosen);
+} // namespace Design
+
+// The capsule toolbar: a grip to drag it (double-click resets), translucent at rest and solid
+// under the pointer, while dragged, holding focus or `engaged` by an open menu. An optional
+// progress line runs along its bottom edge.
+class OverlayBar : public GlassSurface {
+    bool dragging = false;
+    QPoint dragOffset;
+    QVariantAnimation solidAnimation;
+    qreal solidity = 0;
+    double progress = -1;
+    bool drag(QWidget *handle, QEvent *event);
+
+  protected:
+    void paintEvent(QPaintEvent *) override;
+    void enterEvent(QEnterEvent *event) override;
+    void leaveEvent(QEvent *event) override;
+    bool event(QEvent *event) override;
+    bool eventFilter(QObject *object, QEvent *event) override;
+
+  public:
+    QLabel *grip;
+    QHBoxLayout *row;
+    std::function<void()> moved, reset, dragStarted;
+    bool engaged = false;
+    // The least opacity at rest, for bars that carry status text over any content.
+    qreal restSolidity = 0;
+    explicit OverlayBar(QWidget *parent);
+    void refresh();
+    void setProgress(double value);
+    void moveWithin(QPoint point);
+    bool isDragging() const { return dragging; }
+};
+
+// A short status in the toolbar's material beside the bar. Errors and `timeout` 0 stay until
+// replaced; other messages fade after `timeout` milliseconds.
+class OverlayHint : public QLabel {
+    QVariantAnimation fade;
+    QTimer timer;
+    qreal shown = 0;
+    bool error = false;
+    void animate(qreal to);
+
+  protected:
+    void paintEvent(QPaintEvent *) override;
+
+  public:
+    explicit OverlayHint(QWidget *parent);
+    void showMessage(const QString &message, int timeout = 0, bool failure = false);
+    void dismiss();
+    bool isError() const { return error; }
+    // Beside `bar` (under it in the top half of the screen, over it in the bottom half), or at
+    // the top centre without a bar.
+    void place(QRect bar);
+};

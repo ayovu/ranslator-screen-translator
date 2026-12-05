@@ -1330,3 +1330,365 @@ void GlassDialog::resizeEvent(QResizeEvent *e) {
     Design::applyBackdrop(this);
 }
 void GlassDialog::mousePressEvent(QMouseEvent *e) { moveMaterial(this, e); }
+
+// Overlay toolbars. The values match the Snapshot toolbar, the reference for the family.
+namespace Design {
+void paintOverlayMaterial(QPainter &p, QRectF r, qreal radius, qreal solidity) {
+    const auto &t = theme();
+    const bool opaque = t.reducedTransparency || t.highContrast;
+    // About 75% opaque at rest so the frozen screen below stays visible.
+    const int alpha = opaque ? 255 : int(190 + (248 - 190) * std::clamp(solidity, 0.0, 1.0));
+    p.setBrush(t.dark ? QColor(40, 40, 44, alpha) : QColor(251, 251, 253, alpha));
+    p.setPen(QPen(t.highContrast ? t.ink()
+                  : t.dark       ? QColor(255, 255, 255, 34)
+                                 : QColor(0, 0, 0, 30),
+                  1));
+    p.drawRoundedRect(r.adjusted(.5, .5, -.5, -.5), radius, radius);
+}
+void addOverlayShadow(QWidget *widget) {
+    auto *shadow = new QGraphicsDropShadowEffect(widget);
+    shadow->setBlurRadius(24);
+    shadow->setOffset(0, 5);
+    shadow->setColor(QColor(0, 0, 0, theme().dark ? 95 : 44));
+    widget->setGraphicsEffect(shadow);
+}
+bool animatedOverlay() {
+    return !theme().reducedMotion && QGuiApplication::platformName() != "offscreen";
+}
+QPushButton *overlayTool(const QString &glyph, const QString &name, const QString &tip) {
+    auto *button = new GlassButton;
+    button->setProperty("glyph", glyph);
+    button->setProperty("quiet", true);
+    button->setMinimumHeight(overlayControl);
+    button->setFixedSize(overlayControl, overlayControl);
+    button->setAccessibleName(name);
+    button->setToolTip(tip.isEmpty() ? name : tip);
+    button->setFocusPolicy(Qt::TabFocus);
+    return button;
+}
+QPushButton *overlayAction(const QString &glyph, const QString &text, const QString &tip) {
+    auto *button = new GlassButton(text);
+    if (!glyph.isEmpty())
+        button->setProperty("glyph", glyph);
+    button->setProperty("quiet", true);
+    button->setMinimumHeight(overlayControl);
+    button->setAccessibleName(text);
+    button->setToolTip(tip);
+    button->setFocusPolicy(Qt::TabFocus);
+    button->ensurePolished();
+    const QFontMetrics metrics(button->font());
+    button->setFixedSize(metrics.horizontalAdvance(text) + (glyph.isEmpty() ? 26 : 48),
+                         overlayControl);
+    return button;
+}
+QPushButton *overlayPrimary(const QString &glyph, const QStringList &labels) {
+    auto *button = new GlassButton(labels.value(0));
+    button->setObjectName("primary");
+    if (!glyph.isEmpty())
+        button->setProperty("glyph", glyph);
+    button->setFocusPolicy(Qt::TabFocus);
+    button->setMinimumHeight(overlayControl);
+    button->ensurePolished();
+    QFont font = button->font();
+    font.setWeight(QFont::Medium);
+    const QFontMetrics metrics(font);
+    int widest = 0;
+    for (const auto &label : labels)
+        widest = std::max(widest, metrics.horizontalAdvance(label));
+    button->setFixedSize(widest + (glyph.isEmpty() ? 34 : 58), overlayControl);
+    return button;
+}
+namespace {
+class OverlayDivider : public QWidget {
+  protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        p.fillRect(QRectF(width() / 2.0 - .5, (height() - 18) / 2.0, 1, 18),
+                   theme().dark ? QColor(255, 255, 255, 34) : QColor(0, 0, 0, 26));
+    }
+};
+// The six-dot handle that moves an overlay toolbar.
+class OverlayGrip : public QLabel {
+  protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        const auto &t = theme();
+        const qreal size = 18;
+        drawGlyph(p, "grip", QRectF((width() - size) / 2, (height() - size) / 2, size, size),
+                  underMouse() ? t.ink() : t.secondary(), false);
+    }
+    void enterEvent(QEnterEvent *event) override {
+        QLabel::enterEvent(event);
+        update();
+    }
+    void leaveEvent(QEvent *event) override {
+        QLabel::leaveEvent(event);
+        update();
+    }
+
+  public:
+    explicit OverlayGrip(QWidget *parent) : QLabel(parent) { setAttribute(Qt::WA_Hover); }
+};
+} // namespace
+QWidget *overlayDivider() {
+    auto *line = new OverlayDivider;
+    line->setFixedSize(11, 24);
+    return line;
+}
+QWidget *overlaySegments(const QList<OverlaySegment> &items, const QString &current,
+                         const std::function<void(const QString &)> &chosen) {
+    auto *surface = new GlassSurface;
+    surface->setProperty("radius", 30); // A capsule.
+    auto *layout = new QHBoxLayout(surface);
+    layout->setContentsMargins(2, 2, 2, 2);
+    layout->setSpacing(0);
+    auto *group = new QButtonGroup(surface);
+    QList<QAbstractButton *> buttons;
+    for (const auto &item : items) {
+        auto *button = new GlassButton;
+        button->setProperty("glyph", item.glyph);
+        button->setProperty("quiet", true);
+        button->setProperty("overlayMode", item.id);
+        button->setCheckable(true);
+        button->setChecked(item.id == current);
+        button->setMinimumHeight(overlayControl - 4);
+        button->setFixedSize(34, overlayControl - 4);
+        button->setAccessibleName(item.name);
+        button->setToolTip(item.name);
+        button->setFocusPolicy(Qt::TabFocus);
+        button->setCursor(Qt::PointingHandCursor);
+        group->addButton(button);
+        layout->addWidget(button);
+        buttons << button;
+        QObject::connect(button, &QPushButton::clicked, surface, [id = item.id, current, chosen] {
+            if (id != current && chosen)
+                chosen(id);
+        });
+    }
+    surface->setSegments(buttons);
+    return surface;
+}
+void styleOverlayChip(QComboBox *box) {
+    const auto &t = theme();
+    // The same fill and hairline as a secondary capsule button.
+    const QString fill = t.dark ? "rgba(255,255,255,22)" : "rgba(255,255,255,150)";
+    const QString hover = t.dark ? "rgba(255,255,255,36)" : "rgba(255,255,255,220)";
+    const QString edge = t.highContrast ? t.ink().name()
+                         : t.dark       ? "rgba(255,255,255,30)"
+                                        : "rgba(0,0,0,34)";
+    box->setFixedHeight(overlayControl - 2);
+    box->setStyleSheet(
+        QString("QComboBox { background: %1; border: 1px solid %2; border-radius: 15px; "
+                "padding: 0 4px 0 12px; font-size: 13px; font-weight: 500; }"
+                "QComboBox:hover { background: %3; }"
+                "QComboBox:focus { border: 1px solid %4; }"
+                "QComboBox::drop-down { border: none; width: 22px; }"
+                "QComboBox QLineEdit { background: transparent; border: none; padding: 0; }")
+            .arg(fill, edge, hover, t.accent.name()));
+}
+} // namespace Design
+
+OverlayBar::OverlayBar(QWidget *parent) : GlassSurface(parent) {
+    setProperty("overlayToolbar", true);
+    setAttribute(Qt::WA_Hover);
+    setAttribute(Qt::WA_NoMousePropagation);
+    setCursor(Qt::ArrowCursor);
+    Design::addOverlayShadow(this);
+    grip = new Design::OverlayGrip(this);
+    grip->setCursor(Qt::OpenHandCursor);
+    grip->setFixedSize(20, Design::overlayControl);
+    grip->installEventFilter(this);
+    row = new QHBoxLayout(this);
+    row->setContentsMargins(6, 6, 8, 6);
+    row->setSpacing(2);
+    row->addWidget(grip);
+    solidAnimation.setDuration(160);
+    solidAnimation.setEasingCurve(QEasingCurve::OutCubic);
+    connect(&solidAnimation, &QVariantAnimation::valueChanged, this, [this](QVariant value) {
+        solidity = value.toReal();
+        update();
+    });
+    connect(qApp, &QApplication::focusChanged, this, [this] { refresh(); });
+}
+void OverlayBar::paintEvent(QPaintEvent *) {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const QRectF frame(rect());
+    Design::paintOverlayMaterial(p, frame, height() / 2.0, std::max(restSolidity, solidity));
+    if (progress >= 0) {
+        // Progress runs along the bottom edge, inside the rounded ends.
+        const auto &t = Design::theme();
+        const qreal inset = height() / 2.0;
+        const QRectF track(frame.left() + inset, frame.bottom() - 4, frame.width() - inset * 2, 2);
+        p.setPen(Qt::NoPen);
+        p.setBrush(t.dark ? QColor(255, 255, 255, 30) : QColor(0, 0, 0, 22));
+        p.drawRoundedRect(track, 1, 1);
+        p.setBrush(t.accent);
+        p.drawRoundedRect(
+            QRectF(track.topLeft(), QSizeF(std::max(2.0, track.width() * progress), 2)), 1, 1);
+    }
+}
+void OverlayBar::enterEvent(QEnterEvent *event) {
+    GlassSurface::enterEvent(event);
+    refresh();
+}
+void OverlayBar::leaveEvent(QEvent *event) {
+    GlassSurface::leaveEvent(event);
+    refresh();
+}
+bool OverlayBar::drag(QWidget *handle, QEvent *event) {
+    auto *mouse = static_cast<QMouseEvent *>(event);
+    switch (event->type()) {
+    case QEvent::MouseButtonPress:
+        if (mouse->button() != Qt::LeftButton)
+            return false;
+        dragging = true;
+        dragOffset = mouse->globalPosition().toPoint() - pos();
+        handle->setCursor(Qt::ClosedHandCursor);
+        if (dragStarted)
+            dragStarted();
+        refresh();
+        return true;
+    case QEvent::MouseMove:
+    case QEvent::MouseButtonRelease:
+        if (!dragging)
+            return false;
+        moveWithin(mouse->globalPosition().toPoint() - dragOffset);
+        if (event->type() == QEvent::MouseButtonRelease) {
+            dragging = false;
+            handle->setCursor(handle == grip ? Qt::OpenHandCursor : Qt::ArrowCursor);
+            refresh();
+        }
+        if (moved)
+            moved();
+        return true;
+    case QEvent::MouseButtonDblClick:
+        // Double-clicking the grip returns the bar to its default place.
+        if (handle != grip)
+            return false;
+        if (reset)
+            reset();
+        return true;
+    default:
+        return false;
+    }
+}
+bool OverlayBar::event(QEvent *event) {
+    // The bar's background moves it, too.
+    if (drag(this, event))
+        return true;
+    return GlassSurface::event(event);
+}
+bool OverlayBar::eventFilter(QObject *object, QEvent *event) {
+    if (object == grip && drag(grip, event))
+        return true;
+    return GlassSurface::eventFilter(object, event);
+}
+void OverlayBar::refresh() {
+    const auto *focus = QApplication::focusWidget();
+    const qreal target =
+        underMouse() || dragging || engaged || (focus && isAncestorOf(focus)) ? 1 : 0;
+    if (!Design::animatedOverlay() || !isVisible()) {
+        solidAnimation.stop();
+        solidity = target;
+        update();
+        return;
+    }
+    if (solidAnimation.state() == QAbstractAnimation::Running &&
+        solidAnimation.endValue().toReal() == target)
+        return;
+    solidAnimation.stop();
+    solidAnimation.setStartValue(solidity);
+    solidAnimation.setEndValue(target);
+    solidAnimation.start();
+}
+void OverlayBar::setProgress(double value) {
+    if (progress != value) {
+        progress = value;
+        update();
+    }
+}
+void OverlayBar::moveWithin(QPoint point) {
+    if (!parentWidget())
+        return;
+    const auto area = parentWidget()->rect().adjusted(8, 8, -8, -8);
+    move(std::clamp(point.x(), area.left(), std::max(area.left(), area.right() - width())),
+         std::clamp(point.y(), area.top(), std::max(area.top(), area.bottom() - height())));
+}
+
+OverlayHint::OverlayHint(QWidget *parent) : QLabel(parent) {
+    setTextFormat(Qt::PlainText);
+    setAttribute(Qt::WA_TransparentForMouseEvents);
+    timer.setSingleShot(true);
+    connect(&timer, &QTimer::timeout, this, [this] { animate(0); });
+    fade.setDuration(180);
+    fade.setEasingCurve(QEasingCurve::OutCubic);
+    connect(&fade, &QVariantAnimation::valueChanged, this, [this](QVariant value) {
+        shown = value.toReal();
+        update();
+    });
+    connect(&fade, &QVariantAnimation::finished, this, [this] {
+        if (shown <= 0)
+            hide();
+    });
+    hide();
+}
+void OverlayHint::animate(qreal to) {
+    fade.stop();
+    if (!Design::animatedOverlay()) {
+        shown = to;
+        setVisible(to > 0);
+        update();
+        return;
+    }
+    fade.setStartValue(shown);
+    fade.setEndValue(to);
+    fade.start();
+}
+void OverlayHint::paintEvent(QPaintEvent *) {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setOpacity(shown);
+    Design::paintOverlayMaterial(p, rect(), std::min(15.0, height() / 2.0), 1);
+    const auto &t = Design::theme();
+    p.setPen(error && !t.highContrast ? QColor(t.dark ? "#ff6b70" : "#d1343a") : t.ink());
+    p.setFont(font());
+    p.drawText(QRectF(rect()).adjusted(16, 5, -16, -5), Qt::AlignCenter | Qt::TextWordWrap, text());
+}
+void OverlayHint::showMessage(const QString &message, int timeout, bool failure) {
+    timer.stop();
+    error = failure && !message.isEmpty();
+    setText(message);
+    if (message.isEmpty()) {
+        dismiss();
+        return;
+    }
+    ensurePolished();
+    const int widest = std::max(160, std::min(parentWidget()->width() - 32, 560));
+    const QRect bounds = QFontMetrics(font()).boundingRect(
+        QRect(0, 0, widest - 32, 400), Qt::AlignCenter | Qt::TextWordWrap, message);
+    resize(bounds.width() + 32, std::max(30, bounds.height() + 12));
+    if (timeout > 0 && !failure)
+        timer.start(timeout);
+    show();
+    raise();
+    animate(1);
+}
+void OverlayHint::dismiss() {
+    timer.stop();
+    if (isVisible())
+        animate(0);
+}
+void OverlayHint::place(QRect bar) {
+    auto *view = parentWidget();
+    if (!view)
+        return;
+    int x = (view->width() - width()) / 2, y = 22;
+    if (!bar.isNull()) {
+        const bool below = bar.center().y() < view->height() / 2;
+        x = bar.center().x() - width() / 2;
+        y = below ? bar.bottom() + 10 : bar.top() - 10 - height();
+    }
+    move(std::clamp(x, 8, std::max(8, view->width() - width() - 8)),
+         std::clamp(y, 8, std::max(8, view->height() - height() - 8)));
+}
