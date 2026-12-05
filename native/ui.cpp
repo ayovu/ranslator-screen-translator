@@ -5,6 +5,7 @@
 #include "capture.hpp"
 #include "design.hpp"
 #include "gnome.hpp"
+#include "history.hpp"
 #include "i18n.hpp"
 #include "language_picker.hpp"
 #include "modes.hpp"
@@ -3538,6 +3539,7 @@ class Window : public GlassWindow {
         top->addStretch();
         auto *settingsButton = iconButton("settings", UiText::tr("Open settings"));
         auto *closeButton = iconButton("close", UiText::tr("Close translator"));
+        History::attachButton(top);
         top->addWidget(settingsButton);
         top->addWidget(closeButton);
         connect(closeButton, &QPushButton::clicked, this, &QWidget::close);
@@ -3888,6 +3890,20 @@ class Window : public GlassWindow {
             showCard();
             setSourceText(text);
             translate();
+        };
+        // Reopens a history entry as it was: same text and languages, no new request.
+        modeHost.showTranslation = [this](QJsonObject entry) {
+            showCard();
+            if (typingTimer)
+                typingTimer->stop();
+            setSourceText(entry["source_text"].toString());
+            setLanguage(sourceLanguage, entry["requested_source"].toString("auto"));
+            setLanguage(targetLanguage, entry["requested_target"].toString("auto"));
+            lastRequestKey = requestKey();
+            translationRequest = QUuid::createUuid().toString(QUuid::Id128);
+            entry["type"] = "translation";
+            entry["request_id"] = translationRequest;
+            receive(entry);
         };
         modeHost.temporaryDirectory = [this] { return shots.path(); };
         modeHost.openSettings = [this] { openSettings(); };

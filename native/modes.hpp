@@ -35,6 +35,9 @@ struct Host {
     std::function<void(QString purpose)> capture;
     // Shows the translator with this source text and translates it.
     std::function<void(QString text)> translateText;
+    // Shows a finished translation (a history entry: source_text, text, source, target,
+    // requested_source, requested_target, provider) in the translator without a new request.
+    std::function<void(QJsonObject entry)> showTranslation;
     // Directory for temporary files; removed when the app quits.
     std::function<QString()> temporaryDirectory;
     std::function<void()> openSettings;

@@ -533,7 +533,12 @@ static QString symbolName(const QString &glyph) {
                                                {"speak", "speaker.wave.2"},
                                                {"stop", "stop.fill"},
                                                {"check", "checkmark"},
-                                               {"power", "power"}};
+                                               {"power", "power"},
+                                               {"history", "clock.arrow.circlepath"},
+                                               {"star", "star"},
+                                               {"starred", "star.fill"},
+                                               {"trash", "trash"},
+                                               {"search", "magnifyingglass"}};
     return names.value(glyph);
 }
 static bool drawSymbol(QPainter &p, const QString &glyph, QRectF rect, QColor color) {
@@ -585,7 +590,12 @@ static bool drawDesktopSymbol(QPainter &p, const QString &glyph, QRectF rect, QC
         {"speak", {"audio-volume-high-symbolic", "audio-volume-high"}},
         {"stop", {"media-playback-stop-symbolic", "media-playback-stop"}},
         {"check", {"object-select-symbolic", "dialog-ok"}},
-        {"power", {"system-shutdown-symbolic", "system-shutdown"}}};
+        {"power", {"system-shutdown-symbolic", "system-shutdown"}},
+        {"history", {"document-open-recent-symbolic", "document-open-recent"}},
+        {"star", {"non-starred-symbolic", "non-starred"}},
+        {"starred", {"starred-symbolic", "starred"}},
+        {"trash", {"user-trash-symbolic", "edit-delete"}},
+        {"search", {"edit-find-symbolic", "edit-find"}}};
     // Keep our language and appearance outlines: KDE can resolve even a "-symbolic"
     // request to a colored tile whose alpha mask loses its detail when tinted.
     for (const auto &name : names.value(glyph)) {
@@ -754,13 +764,70 @@ void drawGlyph(QPainter &p, const QString &name, QRectF rect, QColor color, bool
     } else if (name == "check") {
         p.drawLine(QPointF(5, 12.5), QPointF(10, 17.5));
         p.drawLine(QPointF(10, 17.5), QPointF(19, 7));
+    } else if (name == "history") {
+        // A clock face whose rim is open on the left, with an arrowhead turning it back.
+        const QPointF center(12.5, 12);
+        const qreal radius = 7.8;
+        const QRectF circle(center - QPointF(radius, radius), QSizeF(2 * radius, 2 * radius));
+        QPainterPath rim;
+        rim.arcMoveTo(circle, 160);
+        rim.arcTo(circle, 160, -300);
+        p.drawPath(rim);
+        const qreal theta = qDegreesToRadians(160.0);
+        const QPointF tip = center + radius * QPointF(std::cos(theta), -std::sin(theta));
+        // Counter-clockwise travel in y-down space has tangent (-sin θ, -cos θ).
+        const QPointF tangent(-std::sin(theta), -std::cos(theta)),
+            normal(std::cos(theta), -std::sin(theta));
+        QPainterPath head;
+        head.moveTo(tip + tangent * 2.4);
+        head.lineTo(tip - tangent * 1.6 + normal * 2.7);
+        head.lineTo(tip - tangent * 1.6 - normal * 2.7);
+        head.closeSubpath();
+        p.save();
+        p.setBrush(color);
+        p.setPen(QPen(color, 1.1, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.drawPath(head);
+        p.restore();
+        p.drawLine(QPointF(12.5, 7.8), QPointF(12.5, 12));
+        p.drawLine(QPointF(12.5, 12), QPointF(15.3, 13.8));
+    } else if (name == "star" || name == "starred") {
+        QPainterPath star;
+        for (int i = 0; i < 10; ++i) {
+            const qreal angle = qDegreesToRadians(-90 + i * 36.0);
+            const qreal radius = i % 2 ? 3.9 : 8.6;
+            const QPointF point(12 + radius * std::cos(angle), 12.6 + radius * std::sin(angle));
+            i ? star.lineTo(point) : star.moveTo(point);
+        }
+        star.closeSubpath();
+        if (name == "starred")
+            p.setBrush(color);
+        p.drawPath(star);
+    } else if (name == "trash") {
+        p.drawLine(QPointF(4.5, 7), QPointF(19.5, 7));
+        p.drawLine(QPointF(9.5, 7), QPointF(10, 4.5));
+        p.drawLine(QPointF(10, 4.5), QPointF(14, 4.5));
+        p.drawLine(QPointF(14, 4.5), QPointF(14.5, 7));
+        QPainterPath can;
+        can.moveTo(6.5, 7);
+        can.lineTo(7.5, 18.5);
+        can.quadTo(7.7, 20, 9.2, 20);
+        can.lineTo(14.8, 20);
+        can.quadTo(16.3, 20, 16.5, 18.5);
+        can.lineTo(17.5, 7);
+        p.drawPath(can);
+        p.drawLine(QPointF(10.3, 10.5), QPointF(10.5, 16.5));
+        p.drawLine(QPointF(13.7, 10.5), QPointF(13.5, 16.5));
+    } else if (name == "search") {
+        p.drawEllipse(QRectF(4.5, 4.5, 11, 11));
+        p.drawLine(QPointF(14, 14), QPointF(19.5, 19.5));
     }
     p.restore();
 }
 QImage glyphSheet() {
     const QStringList names{"select",     "loop",   "scan",     "arrow", "swap",     "copy",
                             "close",      "expand", "settings", "spark", "language", "keyboard",
-                            "appearance", "power",  "pin",      "speak", "stop",     "check"};
+                            "appearance", "power",  "pin",      "speak", "stop",     "check",
+                            "history",    "star",   "starred",  "trash", "search"};
     const QList<int> sizes{16, 20, 24, 48};
     const int cell = 60, label = 96, scale = 2;
     const int columns = sizes.size() * 2;
