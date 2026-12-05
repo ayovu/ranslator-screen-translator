@@ -16,6 +16,7 @@
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QJsonObject>
@@ -97,6 +98,7 @@ class Overlay final : public QWidget {
     QList<QWidget *> actions;
     QComboBox *engineBox = nullptr;
     QTimer glowTimer;
+    QElapsedTimer activity;
     qreal phase = 0;
     QVariantAnimation appear;
     qreal reveal = 1;
@@ -162,7 +164,7 @@ class Overlay final : public QWidget {
             setFailed({});
             setStatus(text);
         }
-        animate();
+        wake();
     }
     // Selection in image pixels.
     QRect crop() const {
@@ -231,10 +233,19 @@ class Overlay final : public QWidget {
         bar->raise();
         placeStatus();
     }
+    // The glow runs while the user works with the selection or a request is in flight, and
+    // rests a few seconds after the last interaction so an idle overlay does not keep waking
+    // the CPU. Any pointer movement, drag or key brings it back.
+    static constexpr int glowRest = 4000;
+    bool idle() const { return !busy && drag == Drag::None && activity.elapsed() > glowRest; }
+    void wake() {
+        activity.restart();
+        animate();
+    }
     void animate() {
         const bool running = isVisible() && !Design::theme().reducedMotion &&
                              !property("designPreview").toBool() &&
-                             (selected || drag == Drag::Stroke);
+                             (selected || drag == Drag::Stroke) && !idle();
         if (running && !glowTimer.isActive())
             glowTimer.start();
         else if (!running)
@@ -252,7 +263,7 @@ class Overlay final : public QWidget {
             appear.stop();
             appear.start();
         }
-        animate();
+        wake();
         update();
         // The automatic action applies to the first selection; adjusting or selecting again
         // leaves the choice to the action bar.
@@ -483,6 +494,7 @@ class Overlay final : public QWidget {
             placeBar();
         };
         bar->hide();
+        bar->installEventFilter(this);
         updateSearchTip();
 
         connect(searchButton, &QPushButton::clicked, this, [this] { primary(); });
@@ -512,7 +524,12 @@ class Overlay final : public QWidget {
         });
         connect(close, &QPushButton::clicked, this, [this] { this->close(); });
         glowTimer.setInterval(33);
+        activity.start();
         connect(&glowTimer, &QTimer::timeout, this, [this] {
+            if (idle()) {
+                glowTimer.stop();
+                return;
+            }
             phase = std::fmod(phase + (busy ? .03 : .008), 1.0);
             update(selected ? selection.toAlignedRect().adjusted(-30, -30, 30, 30) : rect());
         });
@@ -723,6 +740,7 @@ class Overlay final : public QWidget {
         if (event->button() != Qt::LeftButton || busy)
             return;
         setFocus();
+        activity.restart();
         pressPoint = point;
         pressSelection = selection;
         if (const auto edges = edgesAt(point)) {
@@ -742,6 +760,10 @@ class Overlay final : public QWidget {
         update();
     }
     void mouseMoveEvent(QMouseEvent *event) override {
+        if (!glowTimer.isActive())
+            wake();
+        else
+            activity.restart();
         const auto point = event->position();
         if (drag == Drag::None) {
             updateCursor(point);
@@ -791,7 +813,13 @@ class Overlay final : public QWidget {
         updateCursor(event->position());
         update();
     }
+    bool eventFilter(QObject *object, QEvent *event) override {
+        if (object == bar && (event->type() == QEvent::Enter || event->type() == QEvent::KeyPress))
+            wake();
+        return QWidget::eventFilter(object, event);
+    }
     void keyPressEvent(QKeyEvent *event) override {
+        wake();
         if (event->key() == Qt::Key_Escape) {
             close();
         } else if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {

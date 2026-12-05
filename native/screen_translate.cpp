@@ -14,6 +14,9 @@
 #include <array>
 #include <cstring>
 #include <numeric>
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
 
 namespace {
 
@@ -396,6 +399,8 @@ struct Block {
 
 // Where the user left the toolbar, as fractions of the free space (for the session).
 QPointF barFraction{.5, -1};
+
+void releaseMemory();
 
 class ScreenTranslateView : public QWidget {
     QImage image;
@@ -1344,6 +1349,8 @@ class ScreenTranslateView : public QWidget {
         } else if (type == "screen_translate_done") {
             finished = true;
             updateProgress();
+            // Laying out the translations allocated and freed many temporary images.
+            releaseMemory();
         } else if (type == "screen_translate_error") {
             finished = true;
             const auto text = message["text"].toString();
@@ -1365,6 +1372,16 @@ class ScreenTranslateView : public QWidget {
 };
 
 QPointer<ScreenTranslateView> current;
+
+// The full-screen images (the upscaled OCR copies, the light-text pass, the frozen screen) are
+// large, and glibc keeps freed heap mapped. Returning it after they are gone keeps the tray
+// process small between uses.
+void releaseMemory() {
+#if defined(__GLIBC__)
+    // After the event loop has run the pending deletions, so Qt has freed the images first.
+    QTimer::singleShot(0, qApp, [] { malloc_trim(0); });
+#endif
+}
 
 } // namespace
 
@@ -1415,11 +1432,14 @@ void captured(const QImage &image, QScreen *screen) {
     view->darkPath = darkPath;
     view->ocrScale = ocrScale;
     current = view;
+    QObject::connect(view, &QObject::destroyed, qApp, [] { releaseMemory(); });
     Capture::showOnScreen(view, screen, true);
     view->raise();
     view->activateWindow();
     view->setFocus();
     view->start();
+    // The OCR copies above are freed by now.
+    releaseMemory();
 }
 bool close() {
     if (!current)
