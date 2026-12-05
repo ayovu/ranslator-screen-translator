@@ -1,6 +1,11 @@
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, fs, io::Write, path::PathBuf};
+use std::{
+    collections::BTreeMap,
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+};
 
 /// Remember engine-specific settings without changing the active fields used by providers.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -230,11 +235,14 @@ impl Config {
         base.join("ranslator/config.json")
     }
     pub fn load() -> Result<Self> {
-        let path = Self::path();
+        Self::load_from(&Self::path())
+    }
+    /// Loads the settings file at `path`; a missing file gives the defaults.
+    pub fn load_from(path: &Path) -> Result<Self> {
         if !path.exists() {
             return Ok(Self::default());
         }
-        let mut config: Self = serde_json::from_slice(&fs::read(&path)?)
+        let mut config: Self = serde_json::from_slice(&fs::read(path)?)
             .context("Invalid settings JSON; original file was preserved")?;
         config.adopt_new_bindings();
         config.sanitize_ui_state();
@@ -259,12 +267,15 @@ impl Config {
             .retain(|code| code != "auto" && tag(code) && seen.insert(code.to_lowercase()));
         self.recent_targets.truncate(RECENT_TARGETS);
     }
-    /// Applies remembered interface state sent by the native UI (`ui_state` message). Only
-    /// these advisory fields change, so running work and shortcuts are left alone.
+    /// Applies remembered interface state sent by the native UI (`ui_state` message): the
+    /// welcome card, the target languages and the Search area toolbar's image search engine
+    /// (see [`crate::modes::Modes::apply_ui_state`]). Only these fields change, so running work
+    /// and shortcuts are left alone.
     pub fn apply_ui_state(&mut self, state: &serde_json::Value) {
         if let Some(shown) = state["welcome_shown"].as_bool() {
             self.welcome_shown = shown;
         }
+        self.modes.apply_ui_state(&state["modes"]);
         if let Some(target) = state["last_target"].as_str() {
             self.last_target = target.into();
         }
@@ -477,8 +488,11 @@ impl Config {
         Ok(())
     }
     pub fn save(&self) -> Result<()> {
+        self.save_to(&Self::path())
+    }
+    /// Validates and atomically replaces the settings file at `path`.
+    pub fn save_to(&self, path: &Path) -> Result<()> {
         self.validate()?;
-        let path = Self::path();
         let parent = path.parent().context("Settings path has no parent")?;
         fs::create_dir_all(parent)?;
         let mut file = tempfile::NamedTempFile::new_in(parent)?;

@@ -97,6 +97,16 @@ impl Options {
         }
         Ok(())
     }
+    /// Applies the engine chosen on the Search area toolbar (`ui_state`). It is the same
+    /// setting as Settings → Modes → Image search; an unknown engine is ignored.
+    pub fn apply_ui_state(&mut self, state: &Value) {
+        if let Some(engine) = state["engine"]
+            .as_str()
+            .filter(|engine| ENGINES.contains(engine))
+        {
+            self.engine = engine.into();
+        }
+    }
 }
 
 fn validate_template(template: &str) -> Result<()> {

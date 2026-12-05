@@ -2,6 +2,7 @@
 
 #include <QDesktopServices>
 #include <QDir>
+#include <QFileInfo>
 #include <QProcess>
 #include <QStandardPaths>
 
@@ -15,6 +16,10 @@ const QString recordedPrefix = QStringLiteral("RANSLATOR_HOST_");
 bool inside(const QString &path, const QString &directory) {
     const auto clean = QDir::cleanPath(path);
     return clean == directory || clean.startsWith(directory + '/');
+}
+QString normalized(const QString &path) {
+    const auto canonical = QFileInfo(path).canonicalFilePath();
+    return canonical.isEmpty() ? QDir::cleanPath(path) : canonical;
 }
 } // namespace
 
@@ -85,5 +90,39 @@ bool openUrl(const QUrl &url, const QProcessEnvironment &environment) {
     if (opener.isEmpty())
         return false;
     return launcher.startDetached(opener, {url.toString(QUrl::FullyEncoded)}, host);
+}
+
+Relaunch relaunch(const QString &executable, const QStringList &arguments,
+                  const QProcessEnvironment &environment) {
+    Relaunch result;
+    // Options that describe how Ranslator runs rather than a command for the running app.
+    for (const auto &argument : arguments)
+        if (argument == "--background" && !result.arguments.contains(argument))
+            result.arguments << argument;
+    result.program = normalized(executable);
+    result.environment = environment;
+    // APPIMAGE can belong to the terminal's parent application (for example an editor): only
+    // an executable inside APPDIR is this AppImage's.
+    const auto appDir = environment.value("APPDIR");
+    const auto appImage = environment.value("APPIMAGE");
+    const auto bundle = bundleDirectory(environment);
+    if (!appDir.isEmpty() && !appImage.isEmpty() &&
+        result.program == normalized(appDir + "/usr/bin/ranslator")) {
+        // The mount under APPDIR goes away with this process; the image mounts it again.
+        result.program = appImage;
+        result.environment = hostEnvironment(environment);
+        for (const auto &name : {"APPDIR", "APPIMAGE", "ARGV0", "OWD"})
+            result.environment.remove(name);
+    } else if (!bundle.isEmpty() && result.program == normalized(bundle + "/usr/bin/ranslator") &&
+               QFileInfo(bundle + "/AppRun").isExecutable()) {
+        result.program = normalized(bundle + "/AppRun");
+        result.environment = hostEnvironment(environment);
+    }
+    if (result.program.contains("/.mount_") || result.program.contains("/appimage_extracted_"))
+        result.program.clear();
+    // Tokens from this process's launcher are spent; a new one would be refused.
+    for (const auto &name : {"XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"})
+        result.environment.remove(name);
+    return result;
 }
 } // namespace Desktop

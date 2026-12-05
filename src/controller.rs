@@ -632,9 +632,10 @@ pub fn run(config: Config, tx: Sender<Event>, rx: Receiver<Event>) {
                             app.arm(ListenMode::Off);
                             crate::emit(json!({"type":"cancelled"}));
                         }
-                        // Remembered interface state (welcome card, last target language).
-                        // Saved without restarting work: these fields never affect requests
-                        // already running or the registered shortcuts.
+                        // Remembered interface state (welcome card, last target language, the
+                        // Search area toolbar's engine). Saved without restarting work: these
+                        // fields never affect requests already running or the registered
+                        // shortcuts.
                         "ui_state" => {
                             app.config.apply_ui_state(&value);
                             if let Err(error) = app.config.save() {

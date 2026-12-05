@@ -37,4 +37,21 @@ bool startHostProgram(const QString &program, const QStringList &arguments);
 // could be started.
 bool openUrl(const QUrl &url,
              const QProcessEnvironment &environment = QProcessEnvironment::systemEnvironment());
+
+// How this copy of Ranslator starts again (Settings → Restart now).
+struct Relaunch {
+    // Empty when this copy cannot start itself again: its files disappear when it exits (an
+    // AppImage's mount without APPIMAGE naming the image).
+    QString program;
+    QStringList arguments;
+    QProcessEnvironment environment;
+};
+// `executable` is the running binary and `arguments` its command-line options. An AppImage runs
+// its image (APPIMAGE) again, a bundle started through AppRun runs AppRun again, both in
+// hostEnvironment() so AppRun records the user's own values once more; a plain build runs
+// `executable` in `environment`. Only options that say how Ranslator runs (--background) are
+// kept; one-shot commands such as --toggle-window or --image PATH are dropped. Stale launcher
+// tokens are removed.
+Relaunch relaunch(const QString &executable, const QStringList &arguments,
+                  const QProcessEnvironment &environment);
 } // namespace Desktop

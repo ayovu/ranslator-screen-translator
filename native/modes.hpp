@@ -42,6 +42,10 @@ struct Host {
     // Directory for temporary files; removed when the app quits.
     std::function<QString()> temporaryDirectory;
     std::function<void()> openSettings;
+    // Saves an option chosen in a mode's own interface as the setting `modes.<mode>.<key>`,
+    // the value Settings → Modes shows (the Search area toolbar's image search engine). It is
+    // saved at once, like other remembered interface state.
+    std::function<void(QString mode, QString key, QJsonValue value)> rememberOption;
 };
 void setHost(Host host);
 const Host &host();

@@ -41,6 +41,12 @@ impl Modes {
         self.visual_search.validate()?;
         self.dictate.validate()
     }
+    /// Applies options a mode's own interface remembers outside Settings (`ui_state`
+    /// {"modes": {<id>: {…}}}). Only the Search area toolbar's image search engine qualifies;
+    /// other fields are ignored.
+    pub fn apply_ui_state(&mut self, state: &Value) {
+        self.visual_search.apply_ui_state(&state["visual_search"]);
+    }
 }
 
 /// Context a mode handler receives with each native message.
