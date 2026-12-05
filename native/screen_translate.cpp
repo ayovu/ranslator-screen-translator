@@ -1367,7 +1367,7 @@ class ScreenTranslateView : public QWidget {
                 if (block.id != message["id"].toInt())
                     continue;
                 block.laidOut = false;
-                if (message.contains("error")) {
+                if (message.value("error").isString()) {
                     block.state = Block::Failed;
                     block.error = message["error"].toString();
                 } else if (message["unchanged"].toBool()) {

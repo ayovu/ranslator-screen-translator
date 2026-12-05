@@ -91,9 +91,12 @@ QJsonObject BackendMessages::translate(QJsonObject message) {
                                          "visual_search_error",
                                          "dictate_error"};
     // Only status and error lines: "text" of other messages is user content or a translation.
-    if (statusTypes.contains(message["type"].toString()) && message["text"].isString())
-        message["text"] = translate(message["text"].toString());
-    if (message["error"].isString())
-        message["error"] = translate(message["error"].toString());
+    // value() and insert(), never operator[] for reading: on a non-const QJsonObject it inserts
+    // missing keys as null, and an added "error": null marks successful results as failed.
+    if (statusTypes.contains(message.value("type").toString()) &&
+        message.value("text").isString())
+        message.insert("text", translate(message.value("text").toString()));
+    if (message.value("error").isString())
+        message.insert("error", translate(message.value("error").toString()));
     return message;
 }

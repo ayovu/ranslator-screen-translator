@@ -115,6 +115,10 @@ class I18nTests : public QObject {
         const auto content = BackendMessages::translate(
             QJsonObject{{"type", "translation"}, {"text", "Select or enter text first."}});
         QCOMPARE(content["text"].toString(), "Select or enter text first.");
+        // Nothing is added: a stray "error": null made every Translate screen block fail.
+        const QJsonObject block{{"type", "screen_translate_block"}, {"id", 4}, {"text", "Hi"}};
+        QCOMPARE(BackendMessages::translate(block), block);
+        QVERIFY(!BackendMessages::translate(QJsonObject{{"type", "error"}}).contains("text"));
         QCoreApplication::removeTranslator(&translator);
     }
 };
