@@ -5,6 +5,7 @@
 #include "backend_messages.hpp"
 #include "capture.hpp"
 #include "design.hpp"
+#include "dictionary.hpp"
 #include "gnome.hpp"
 #include "history.hpp"
 #include "i18n.hpp"
@@ -1855,6 +1856,13 @@ class QuickPopup : public GlassWindow {
         result->viewport()->setAutoFillBackground(false);
         result->setPlaceholderText(UiText::tr("Translating…"));
         layout->addWidget(result, 1);
+        Dictionary::attachCompact(layout, result, [this](int extra) {
+            if (reading || userSized)
+                return;
+            programmaticSize = true;
+            resize(width(), qMax(minimumHeight(), height() + extra));
+            programmaticSize = false;
+        });
         auto *footer = new QHBoxLayout;
         footer->setSpacing(6);
         source = languages(true);
@@ -4085,6 +4093,7 @@ class Window : public GlassWindow {
         translated->setFrameShape(QFrame::NoFrame);
         translated->viewport()->setAutoFillBackground(false);
         resultLayout->addWidget(translated, 1);
+        Dictionary::attach(resultLayout, translated);
         connect(clearButton, &QPushButton::clicked, this, [this] {
             send({{"type", "cancel"}});
             typingTimer->stop();

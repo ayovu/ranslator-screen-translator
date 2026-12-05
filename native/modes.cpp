@@ -1,4 +1,5 @@
 #include "modes.hpp"
+#include "dictionary.hpp"
 #include "history.hpp"
 #include "i18n.hpp"
 
@@ -38,6 +39,9 @@ void captured(const QString &purpose, const QImage &image, QScreen *screen) {
 }
 bool receive(const QJsonObject &message) {
     const auto type = message["type"].toString();
+    // The dictionary card also follows the translation lifecycle without consuming it.
+    if (Dictionary::receive(message))
+        return true;
     if (type.startsWith("screen_translate_"))
         return ScreenTranslate::receive(message);
     if (type.startsWith("visual_search_"))
@@ -82,5 +86,6 @@ void addSettings(const SettingsPage &page, const QJsonObject &config) {
     }
     // Translation history is not a mode, but its privacy switch belongs with these options.
     History::addSettings(page, config);
+    Dictionary::addSettings(page, config);
 }
 } // namespace Modes

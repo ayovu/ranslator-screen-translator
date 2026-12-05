@@ -3518,6 +3518,209 @@ class UiTests : public QObject {
         Design::glyphSheet().save(QString(RANSLATOR_SOURCE_DIR) + "/build/history-glyphs.png");
         Design::configure(defaults());
     }
+    static QJsonObject dictionaryEntry(const QString &request, bool cyrillic = false) {
+        auto entry = QJsonDocument::fromJson(cyrillic ? R"({
+            "word": "книга", "source": "ru", "target": "en", "transliteration": "kniga",
+            "groups": [
+              {"pos": "noun", "terms": [
+                {"word": "book", "reverse": ["книга", "книжка", "журнал", "том"], "score": 0.72},
+                {"word": "volume", "reverse": ["объем", "том", "книга"], "score": 0.001}]},
+              {"pos": "abbreviation", "terms": [
+                {"word": "bk", "reverse": ["книга", "назад"], "score": 0.00002}]}],
+            "definitions": [
+              {"pos": "noun", "text": "Напечатанное и переплетённое произведение из многих страниц.",
+               "example": "Новая книга"}]})"
+                                                      : R"({
+            "word": "bank", "source": "en", "target": "de", "transliteration": "",
+            "groups": [
+              {"pos": "noun", "terms": [
+                {"word": "Bank", "article": "die", "reverse": ["bank", "bench", "seat"], "score": 0.68},
+                {"word": "Ufer", "article": "das", "reverse": ["shore", "bank", "edge"], "score": 0.042},
+                {"word": "Reihe", "article": "die", "reverse": ["series", "row"], "score": 0.0019},
+                {"word": "Böschung", "article": "die", "reverse": ["embankment"], "score": 0.0009},
+                {"word": "Damm", "article": "der", "reverse": ["dam", "embankment"], "score": 0.0003}]},
+              {"pos": "verb", "terms": [
+                {"word": "einzahlen", "reverse": ["deposit", "pay in", "bank"], "score": 0.0021},
+                {"word": "sich verlassen", "reverse": ["rely", "count on"], "score": 0.0005}]}],
+            "definitions": [
+              {"pos": "noun", "text": "the sloping ground beside a river or a lake.",
+               "example": "they had a picnic on the bank"},
+              {"pos": "verb", "text": "put money into an account.", "example": ""}]})")
+                         .object();
+        entry["type"] = "dictionary_entry";
+        entry["request_id"] = request;
+        return entry;
+    }
+    static void translateWord(Window &window, const QString &request, const QString &word,
+                              const QString &text, const QString &from, const QString &to) {
+        window.receive({{"type", "selected"}, {"text", word}, {"request_id", request}});
+        window.receive({{"type", "translation"},
+                        {"text", text},
+                        {"source", from},
+                        {"target", to},
+                        {"provider", "google"},
+                        {"request_id", request}});
+    }
+    static QAbstractButton *chip(QWidget *card, const QString &name) {
+        for (auto *button : card->findChildren<QAbstractButton *>())
+            if (button->accessibleName() == name)
+                return button;
+        return nullptr;
+    }
+    void dictionary_card_follows_its_translation_and_chips_copy_or_replace() {
+        QCOMPARE(Dictionary::partOfSpeech("noun"), "noun");
+        QCOMPARE(Dictionary::partOfSpeech("auxiliary verb"), "auxiliary verb");
+        QCOMPARE(Dictionary::partOfSpeech("gerund"), "gerund");
+        auto config = defaults();
+        config["popup_mode"] = false;
+        Window window(config, true);
+        window.resize(564, 720);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto *card = window.findChild<QWidget *>("dictionaryCard");
+        auto *translation = window.findChild<QPlainTextEdit *>("translation");
+        QVERIFY(card && translation && card->isHidden());
+        translateWord(window, "word-1", "bank", "Bank", "en", "de");
+        // Entries for another request are stale.
+        window.receive(dictionaryEntry("word-0"));
+        QVERIFY(card->isHidden());
+        window.receive(dictionaryEntry("word-1"));
+        QVERIFY(card->isVisible());
+        // The card sits under the translation, leaves it room and shows the whole entry.
+        QTRY_VERIFY(card->geometry().top() >= translation->geometry().bottom());
+        QVERIFY(translation->height() >= translation->fontMetrics().lineSpacing());
+        QVERIFY(card->height() > translation->height());
+        auto *shore = chip(card, "das Ufer");
+        auto *current = chip(card, "die Bank");
+        QVERIFY(shore && current && chip(card, "sich verlassen"));
+        QVERIFY(shore->accessibleDescription().contains("shore, edge"));
+        QVERIFY(!shore->accessibleDescription().contains("bank"));
+        // A click copies; the translation stays.
+        QApplication::clipboard()->clear();
+        QTest::mouseClick(shore, Qt::LeftButton);
+        QCOMPARE(QApplication::clipboard()->text(), "Ufer");
+        QCOMPARE(translation->toPlainText(), "Bank");
+        // A double-click (or Return) uses the alternative as the translation.
+        QTest::mouseDClick(shore, Qt::LeftButton);
+        QCOMPARE(translation->toPlainText(), "Ufer");
+        current->setFocus();
+        QTest::keyClick(current, Qt::Key_Return);
+        QCOMPARE(translation->toPlainText(), "Bank");
+        // Copy now copies the chosen word.
+        named(&window, "Copy")->click();
+        QCOMPARE(QApplication::clipboard()->text(), "Bank");
+        // A new request hides the card; its late entry is ignored.
+        window.receive({{"type", "busy"}, {"text", "Working…"}});
+        QVERIFY(card->isHidden());
+        window.receive(dictionaryEntry("word-1"));
+        QVERIFY(card->isHidden());
+        // A translation without a lookup (such as a reopened history entry) shows no card.
+        translateWord(window, "word-2", "книга", "book", "ru", "en");
+        QVERIFY(card->isHidden());
+        window.receive(dictionaryEntry("word-2", true));
+        QVERIFY(card->isVisible());
+        auto *reading = card->findChild<QLabel *>("muted");
+        QVERIFY(reading && reading->text() == "kniga");
+        window.receive({{"type", "cancelled"}});
+        QVERIFY(card->isHidden());
+        // Without the card, the translation gets its usual room back.
+        QCOMPARE(translation->minimumHeight(), 96);
+        QCOMPARE(translation->maximumHeight(), QWIDGETSIZE_MAX);
+    }
+    void dictionary_more_meanings_expands_the_quick_popup() {
+        Window window(defaults(), true);
+        translateWord(window, "quick-1", "bank", "Bank", "en", "de");
+        auto *result = window.findChild<QPlainTextEdit *>("quickTranslation");
+        QVERIFY(result && result->toPlainText() == "Bank");
+        auto *compact = window.findChild<QWidget *>("dictionaryCompact");
+        QVERIFY(compact && compact->isHidden());
+        auto *popup = result->window();
+        const int before = popup->height();
+        window.receive(dictionaryEntry("quick-1"));
+        QVERIFY(!compact->isHidden());
+        auto *expander = compact->findChild<QAbstractButton *>("dictionaryExpander");
+        auto *scroll = compact->findChild<QWidget *>("dictionaryScroll");
+        QVERIFY(expander && scroll && scroll->isHidden());
+        // The collapsed row takes its own space instead of the translation's.
+        const int collapsed = popup->height();
+        QVERIFY(collapsed > before);
+        expander->click();
+        QVERIFY(!scroll->isHidden());
+        QVERIFY(popup->height() > collapsed + 60);
+        QTest::mouseDClick(chip(compact, "das Ufer"), Qt::LeftButton);
+        QCOMPARE(result->toPlainText(), "Ufer");
+        expander->click();
+        QVERIFY(scroll->isHidden());
+        QCOMPARE(popup->height(), collapsed);
+    }
+    void dictionary_settings_keep_online_lookup_opt_in() {
+        QWidget page;
+        auto *form = new QFormLayout(&page);
+        QList<std::function<void(QJsonObject &)>> collectors;
+        Modes::SettingsPage rows;
+        rows.addWidget = [form](QWidget *widget) { form->addRow(widget); };
+        rows.addField = [form](const QString &title, QWidget *field) {
+            form->addRow(title, field);
+        };
+        rows.setRowVisible = [form](QWidget *field, bool visible) {
+            form->setRowVisible(field, visible);
+        };
+        rows.heading = [](const QString &text) { return new QLabel(text); };
+        rows.help = [](const QString &text) { return new QLabel(text); };
+        rows.collectors = &collectors;
+        Modes::addSettings(rows, QJsonObject{});
+        auto *show = page.findChild<QCheckBox *>("dictionaryEnabled");
+        auto *online = page.findChild<QCheckBox *>("dictionaryOnline");
+        QVERIFY(show && online && show->isChecked() && !online->isChecked());
+        show->setChecked(false);
+        QVERIFY(!online->isEnabled());
+        show->setChecked(true);
+        online->setChecked(true);
+        QJsonObject candidate;
+        for (const auto &collect : collectors)
+            collect(candidate);
+        QCOMPARE(candidate["dictionary"].toObject()["enabled"].toBool(), true);
+        QCOMPARE(candidate["dictionary"].toObject()["online_lookup"].toBool(), true);
+    }
+    void dictionary_renders_for_review() {
+        // Writes build/dictionary-*.png for visual review in both themes.
+        for (const bool dark : {false, true}) {
+            auto config = defaults();
+            config["appearance"] = dark ? "dark" : "light";
+            config["popup_mode"] = false;
+            Design::configure(config);
+            const QString theme = dark ? "dark" : "light";
+            const QString prefix = QString(RANSLATOR_SOURCE_DIR) + "/build/dictionary-";
+            {
+                Window window(config, true);
+                window.resize(564, 720);
+                window.show();
+                QVERIFY(QTest::qWaitForWindowExposed(&window));
+                translateWord(window, "render-1", "bank", "Bank", "en", "de");
+                window.receive(dictionaryEntry("render-1"));
+                QVERIFY(Design::preview(&window).save(prefix + "window-" + theme + ".png"));
+                translateWord(window, "render-2", "книга", "book", "ru", "en");
+                window.receive(dictionaryEntry("render-2", true));
+                Design::preview(&window).save(prefix + "cyrillic-" + theme + ".png");
+                window.resize(980, 640);
+                QCoreApplication::processEvents();
+                Design::preview(&window).save(prefix + "wide-" + theme + ".png");
+            }
+            {
+                config["popup_mode"] = true;
+                Window window(config, true);
+                translateWord(window, "render-3", "bank", "Bank", "en", "de");
+                window.receive(dictionaryEntry("render-3"));
+                auto *popup = window.findChild<QPlainTextEdit *>("quickTranslation")->window();
+                QCoreApplication::processEvents();
+                Design::preview(popup).save(prefix + "popup-" + theme + ".png");
+                popup->findChild<QAbstractButton *>("dictionaryExpander")->click();
+                QCoreApplication::processEvents();
+                Design::preview(popup).save(prefix + "popup-open-" + theme + ".png");
+            }
+        }
+        Design::configure(defaults());
+    }
 };
 QTEST_MAIN(UiTests)
 #include "ui.moc"
