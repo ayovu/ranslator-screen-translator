@@ -157,6 +157,32 @@ class DictationTests : public QObject {
         window.hide();
     }
 
+    // Optional: RANSLATOR_DICTATE_SPEECH=raw 16 kHz s16le speech followed by silence, and
+    // RANSLATOR_DICTATE_KEEP=where to copy the recorded WAV for an engine check.
+    void synthetic_speech_is_recorded_through_word_gaps_until_the_pause() {
+        const auto speech = qEnvironmentVariable("RANSLATOR_DICTATE_SPEECH");
+        if (speech.isEmpty())
+            QSKIP("Set RANSLATOR_DICTATE_SPEECH to a raw synthetic speech recording");
+        Dictation::setRecorderCommand({"/bin/sh", "-c", "cat \"$1\"; exec sleep 30", "fake", speech});
+        Dictation::start();
+        QTRY_VERIFY_WITH_TIMEOUT(!lastOfType("dictate_transcribe").isEmpty(), 10000);
+        const auto path = lastOfType("dictate_transcribe")["path"].toString();
+        const auto recorded = QFileInfo(path).size() - 44, total = QFileInfo(speech).size();
+        qInfo() << "recorded" << recorded << "of" << total << "bytes";
+        // Everything up to the final pause was kept: word gaps did not stop the recording.
+        QVERIFY(recorded > total - 32000 * 2);
+        const auto keep = qEnvironmentVariable("RANSLATOR_DICTATE_KEEP");
+        if (!keep.isEmpty()) {
+            QFile::remove(keep);
+            QVERIFY(QFile::copy(path, keep));
+        }
+        Modes::receive({{"type", "dictate_error"}, {"id", lastOfType("dictate_transcribe")["id"]}, {"text", "done"}});
+        Dictation::start();
+        for (auto *button : Dictation::pill()->findChildren<QPushButton *>())
+            if (button->accessibleName() == "Cancel dictation")
+                button->click();
+    }
+
     void without_auto_translate_the_text_is_only_inserted() {
         setOptions({{"auto_translate", false}, {"language", "de"}});
         const auto raw = writeRaw("short.raw", synthetic(600, 1800));

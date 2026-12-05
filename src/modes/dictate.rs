@@ -834,6 +834,49 @@ mod tests {
         assert!(source.exists());
     }
 
+    #[test]
+    fn handler_replies_with_the_transcript_for_the_request() {
+        let directory = tempfile::tempdir().unwrap();
+        let recording = directory.path().join("dictation-7.wav");
+        std::fs::write(&recording, encode_wav(&[0; 8000])).unwrap();
+        let mut config = crate::config::Config::default();
+        config.modes.dictate.engine = Engine::Custom;
+        config.modes.dictate.custom_command = strings(&[
+            "/bin/sh",
+            "-c",
+            "printf ' heard %s \\n' \"$1\"",
+            "fake",
+            "{language}",
+        ]);
+        let replies = Arc::new(Mutex::new(Vec::new()));
+        let sink = replies.clone();
+        let context = Context {
+            config: &config,
+            resolved: &config,
+            emit: Arc::new(move |value| sink.lock().unwrap().push(value)),
+        };
+        handle(
+            &context,
+            &json!({"type": "dictate_transcribe", "id": 7, "path": recording, "language": "fr"}),
+        );
+        handle(
+            &context,
+            &json!({"type": "dictate_transcribe", "id": 8, "path": "relative.wav"}),
+        );
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while replies.lock().unwrap().len() < 2 && std::time::Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+        }
+        let replies = replies.lock().unwrap();
+        let text = replies.iter().find(|reply| reply["id"] == 7).unwrap();
+        assert_eq!(text["type"], "dictate_text");
+        assert_eq!(text["text"], "heard fr");
+        assert_eq!(text["engine"], "custom");
+        let error = replies.iter().find(|reply| reply["id"] == 8).unwrap();
+        assert_eq!(error["type"], "dictate_error");
+        assert!(!recording.exists());
+    }
+
     /// Real engine check with synthetic speech: set RANSLATOR_DICTATE_SAMPLE to a WAV file and
     /// RANSLATOR_DICTATE_EXPECT to a word it contains, then run with `--ignored`.
     #[test]
