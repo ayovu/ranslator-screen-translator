@@ -52,6 +52,11 @@ impl Default for Binding {
 }
 /// Number of shortcut actions returned by [`Config::bindings`].
 pub const BINDING_COUNT: usize = 7;
+/// How many recent target languages the translator offers as one-click chips.
+pub const RECENT_TARGETS: usize = 3;
+fn already_welcomed() -> bool {
+    true
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -88,6 +93,8 @@ pub struct Config {
     pub modes: crate::modes::Modes,
     /// Translation history kept on this computer; see [`crate::history`].
     pub history: crate::history::Options,
+    /// Dictionary card for single words; see [`crate::dictionary`].
+    pub dictionary: crate::dictionary::Options,
     pub tap_window_ms: u64,
     pub selection_delay_ms: u64,
     pub watch_clipboard: bool,
@@ -106,6 +113,16 @@ pub struct Config {
     /// Optional contact address sent to MyMemory (`de=`) to raise its free daily quota.
     /// Empty by default; only the MyMemory provider sends it.
     pub email: String,
+    /// The first-run welcome card was dismissed. A new installation (no settings file) starts
+    /// with `false`; a settings file written before this field existed belongs to someone who
+    /// already uses the app, so a missing field reads as `true`.
+    #[serde(default = "already_welcomed")]
+    pub welcome_shown: bool,
+    /// The target language last chosen by hand (`auto` when Auto was chosen). New selections
+    /// translate into it instead of resetting to Auto.
+    pub last_target: String,
+    /// Up to [`RECENT_TARGETS`] hand-chosen target languages for the one-click chips.
+    pub recent_targets: Vec<String>,
     /// Replaces built-in service URLs (`ollama`, `google`, `mymemory`) for tests. Never read
     /// from or written to settings, so stale saved URLs cannot redirect these services.
     #[serde(skip)]
@@ -161,6 +178,7 @@ impl Default for Config {
             },
             modes: crate::modes::Modes::default(),
             history: crate::history::Options::default(),
+            dictionary: crate::dictionary::Options::default(),
             tap_window_ms: 450,
             selection_delay_ms: 500,
             watch_clipboard: false,
@@ -174,6 +192,9 @@ impl Default for Config {
             reduce_motion: false,
             formality: String::new(),
             email: String::new(),
+            welcome_shown: false,
+            last_target: "auto".into(),
+            recent_targets: vec![],
             service_endpoints: BTreeMap::new(),
             automatic: false,
         }
@@ -204,8 +225,44 @@ impl Config {
         let mut config: Self = serde_json::from_slice(&fs::read(&path)?)
             .context("Invalid settings JSON; original file was preserved")?;
         config.adopt_new_bindings();
+        config.sanitize_ui_state();
         config.validate()?;
         Ok(config)
+    }
+    /// Remembered interface state is advisory: drop anything that is not a short language tag
+    /// instead of refusing to start.
+    pub fn sanitize_ui_state(&mut self) {
+        let tag = |code: &str| {
+            !code.is_empty()
+                && code.len() <= 32
+                && code
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        };
+        if !tag(&self.last_target) {
+            self.last_target = "auto".into();
+        }
+        let mut seen = std::collections::HashSet::new();
+        self.recent_targets
+            .retain(|code| code != "auto" && tag(code) && seen.insert(code.to_lowercase()));
+        self.recent_targets.truncate(RECENT_TARGETS);
+    }
+    /// Applies remembered interface state sent by the native UI (`ui_state` message). Only
+    /// these advisory fields change, so running work and shortcuts are left alone.
+    pub fn apply_ui_state(&mut self, state: &serde_json::Value) {
+        if let Some(shown) = state["welcome_shown"].as_bool() {
+            self.welcome_shown = shown;
+        }
+        if let Some(target) = state["last_target"].as_str() {
+            self.last_target = target.into();
+        }
+        if let Some(recent) = state["recent_targets"].as_array() {
+            self.recent_targets = recent
+                .iter()
+                .filter_map(|code| code.as_str().map(String::from))
+                .collect();
+        }
+        self.sanitize_ui_state();
     }
     /// Settings saved before an optional action existed receive its default chord. When another
     /// action already uses that chord, the newer action is disabled rather than failing to load.

@@ -250,6 +250,40 @@ fn turned_off_modes_release_their_chords_for_other_actions() {
     assert!(!config.binding_active("dictate"));
 }
 #[test]
+fn welcome_is_shown_once_and_only_to_new_installations() {
+    // No settings file: the welcome card is due.
+    assert!(!Config::default().welcome_shown);
+    // A settings file from before the welcome card existed belongs to an existing user.
+    let older: Config = serde_json::from_str(r#"{"preferred_language":"de"}"#).unwrap();
+    assert!(older.welcome_shown);
+    // A saved choice round-trips either way.
+    let mut fresh = Config::default();
+    let saved: Config = serde_json::from_value(serde_json::to_value(&fresh).unwrap()).unwrap();
+    assert!(!saved.welcome_shown);
+    fresh.apply_ui_state(&serde_json::json!({"welcome_shown": true}));
+    let saved: Config = serde_json::from_value(serde_json::to_value(&fresh).unwrap()).unwrap();
+    assert!(saved.welcome_shown);
+}
+#[test]
+fn remembered_target_and_recent_targets_are_sanitized() {
+    let mut config = Config::default();
+    assert_eq!(config.last_target, "auto");
+    assert!(config.recent_targets.is_empty());
+    config.apply_ui_state(&serde_json::json!({
+        "last_target": "de",
+        "recent_targets": ["de", "auto", "pt-BR", "DE", "not a tag", "fr", "ja"]
+    }));
+    assert_eq!(config.last_target, "de");
+    // Auto, duplicates and junk are dropped; the chip list keeps the first three.
+    assert_eq!(config.recent_targets, ["de", "pt-BR", "fr"]);
+    // Only the fields that were sent change.
+    config.apply_ui_state(&serde_json::json!({"welcome_shown": true}));
+    assert_eq!(config.last_target, "de");
+    config.apply_ui_state(&serde_json::json!({"last_target": "<script>"}));
+    assert_eq!(config.last_target, "auto");
+    config.validate().unwrap();
+}
+#[test]
 fn remote_credentials_require_https_and_never_use_url_auth() {
     assert!(provider::validate_endpoint("https://example.com/v1").is_ok());
     assert!(provider::validate_endpoint("http://127.0.0.1:11434").is_ok());

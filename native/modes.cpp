@@ -1,6 +1,7 @@
 #include "modes.hpp"
 #include "actions.hpp"
 #include "design.hpp"
+#include "dictionary.hpp"
 #include "history.hpp"
 #include "i18n.hpp"
 
@@ -44,6 +45,9 @@ bool closeOverlays() {
 }
 bool receive(const QJsonObject &message) {
     const auto type = message["type"].toString();
+    // The dictionary card also follows the translation lifecycle without consuming it.
+    if (Dictionary::receive(message))
+        return true;
     if (type.startsWith("screen_translate_"))
         return ScreenTranslate::receive(message);
     if (type.startsWith("visual_search_"))
@@ -54,7 +58,16 @@ bool receive(const QJsonObject &message) {
         return History::receive(message);
     return false;
 }
-void addSettings(const SettingsPage &page, const QJsonObject &config) {
+void addSettings(const SettingsPage &original, const QJsonObject &config) {
+    // Every section heading on this page starts at the same left edge as its fields: a styled
+    // label would otherwise indent itself by half an "x".
+    SettingsPage page = original;
+    if (original.heading)
+        page.heading = [heading = original.heading](const QString &text) {
+            auto *label = heading(text);
+            label->setIndent(0);
+            return label;
+        };
     const auto modes = config["modes"].toObject();
     // What each tool does, in plain words, before how it works.
     const QList<QPair<QString, QString>> list{
@@ -75,7 +88,6 @@ void addSettings(const SettingsPage &page, const QJsonObject &config) {
         rowLayout->setContentsMargins(0, 0, 0, 0);
         rowLayout->setSpacing(12);
         auto *heading = page.heading(title(id));
-        heading->setIndent(0);
         rowLayout->addWidget(heading, 1);
         auto *toggle = new GlassSwitch;
         toggle->setObjectName(QString("modeEnabled_%1").arg(id));
@@ -104,5 +116,6 @@ void addSettings(const SettingsPage &page, const QJsonObject &config) {
     }
     // Translation history is not a mode; it has its own "History & privacy" heading here.
     History::addSettings(page, config);
+    Dictionary::addSettings(page, config);
 }
 } // namespace Modes
