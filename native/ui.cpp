@@ -2537,9 +2537,19 @@ class Window : public GlassWindow {
     QBoxLayout *panes = nullptr;
     QPushButton *maximizeButton = nullptr;
     QWidget *languageBar = nullptr, *tagline = nullptr;
-    // The height before a long text made the window taller; Clear returns to it.
+    // The height before a long text made the window taller, 0 while it has not grown. A shorter
+    // text returns toward it, Clear returns to it, and a height set by hand replaces it.
     int heightBeforeText = 0;
+    // The height the text last gave the window, to tell its own resizes from the user's.
+    int textHeight = 0;
     QTimer *fitTimer = nullptr;
+    // Runs while someone types or deletes: a shorter text shrinks the window only after it.
+    QTimer *typingPause = nullptr;
+    // The text was replaced as a whole, or typing paused: the next fit may shrink the window.
+    bool textReplaced = false;
+    // A translation for the window is on its way. The height waits for it instead of following
+    // the cleared or dimmed result shown meanwhile, so it does not shrink and grow back.
+    bool resultPending = false;
     QTemporaryDir shots{Capture::temporaryDirectoryTemplate()};
     QList<QAction *> shortcuts;
     QString translatedSource, translatedTarget;
@@ -2641,6 +2651,27 @@ class Window : public GlassWindow {
         const QSignalBlocker blocker(sourceText->document());
         sourceText->setPlainText(text);
         updateSourceChrome();
+        // A new text as a whole: the window may fit it, shorter or taller.
+        textReplaced = true;
+        fitTimer->start();
+    }
+    // Typing and deleting wait for a pause before a shorter text may shrink the window. A paste,
+    // a text replaced in one edit, or one the app places may shrink it at once.
+    void noteSourceEdit(int removed, int added) {
+        const bool whole = !sourceText->hasFocus() || added - removed > 3 ||
+                           added >= sourceText->document()->characterCount() - 1;
+        if (whole)
+            textReplaced = true;
+        else
+            typingPause->start();
+    }
+    // The awaited translation, its failure or a stop arrived: the height may follow the result.
+    void resultSettled() {
+        if (!resultPending)
+            return;
+        resultPending = false;
+        textReplaced = true;
+        fitTimer->start();
     }
     void updateSourceChrome() {
         const auto text = sourceText->toPlainText();
@@ -2680,6 +2711,7 @@ class Window : public GlassWindow {
         connect(sourceText->document(), &QTextDocument::contentsChange, this,
                 [this](int, int removed, int added) {
                     updateSourceChrome();
+                    noteSourceEdit(removed, added);
                     // Only people typing or pasting here start a request; text the app places
                     // has its own.
                     if (!sourceText->hasFocus())
@@ -2688,6 +2720,7 @@ class Window : public GlassWindow {
                         typingTimer->stop();
                         lastRequestKey.clear();
                         translationRequest.clear();
+                        resultPending = false;
                         translated->clear();
                         translationError->hide();
                         copyButton->setEnabled(false);
@@ -3135,6 +3168,7 @@ class Window : public GlassWindow {
                        {"text", sourceText->toPlainText()},
                        {"source", languageValue(sourceLanguage)},
                        {"target", languageValue(targetLanguage)}};
+        resultPending = true;
         send(lastRequest);
     }
     // Sends the failed request again: the same text and languages, under a new identity so a
@@ -3164,6 +3198,7 @@ class Window : public GlassWindow {
         route->setText(UiText::tr("TRANSLATING"));
         if (quickSession && quick && quick->isVisible())
             quick->busy();
+        resultPending = true;
         send(lastRequest);
     }
     void openProviderSettings() {
@@ -4942,6 +4977,20 @@ class Window : public GlassWindow {
     void resizeEvent(QResizeEvent *e) override {
         GlassWindow::resizeEvent(e);
         adaptLayout();
+        // A height set by hand becomes the new base: a shorter text never shrinks the window
+        // below it. The text's own resizes reach the height it asked for.
+        if (heightBeforeText && !edgeToEdge() && height() != textHeight &&
+            height() != e->oldSize().height()) {
+            heightBeforeText = 0;
+            textHeight = 0;
+        }
+    }
+    void showEvent(QShowEvent *e) override {
+        GlassWindow::showEvent(e);
+        // Text that arrived while the window was hidden, such as a selection shown in the
+        // popup, is fitted once it opens.
+        if (fitTimer)
+            fitTimer->start();
     }
     void changeEvent(QEvent *e) override {
         GlassWindow::changeEvent(e);
@@ -5014,28 +5063,36 @@ class Window : public GlassWindow {
                                                  Qt::TextWordWrap | Qt::TextExpandTabs, text);
         return int(std::ceil(bounds.height() + 2 * margin)) - edit->viewport()->height();
     }
-    // Long results read in a smaller face; a short phrase stays large. The two thresholds keep
-    // the size from flipping back and forth while a text is typed around one length.
-    // A long text makes the window taller, up to 85% of the screen's free height. It only
-    // grows, so translate-as-you-type never makes it bounce; Clear returns to the earlier size.
+    // A long text makes the window taller, up to 85% of the screen's free height. A shorter one
+    // makes it shorter again, never below the height it had before: only once the text was
+    // replaced as a whole or typing paused, and not while a translation is on its way, so
+    // translate-as-you-type never makes it bounce. Clear returns to the earlier size.
     void fitToText() {
         if (!isVisible() || edgeToEdge() || !screen() || !panes)
             return;
+        const bool shrink = textReplaced && !resultPending && !typingPause->isActive();
+        if (shrink)
+            textReplaced = false;
         const int source = overflow(sourceText), result = overflow(translated);
-        if (source <= 0 && result <= 0)
-            return;
         // Stacked panes share added height equally. A little headroom means a growing text
-        // takes a few steps, not one per line.
+        // takes a few steps, not one per line, and a window that shrank does not grow again
+        // for the next line.
         const bool stacked = panes->direction() == QBoxLayout::TopToBottom;
-        const int need = (stacked ? 2 : 1) * std::max(source, result) + 48;
+        const int wanted = height() + (stacked ? 2 : 1) * std::max(source, result) + 48;
+        if (source <= 0 && result <= 0) {
+            if (shrink && heightBeforeText)
+                shrinkForText(shrunkHeight(height(), wanted, heightBeforeText));
+            return;
+        }
         // Tests and previews may stand in a larger screen than the offscreen one.
         const auto forced = property("availableArea").toRect();
         const auto available = forced.isValid() ? forced : screen()->availableGeometry();
-        const int target = grownHeight(height(), height() + need, available.height());
+        const int target = grownHeight(height(), wanted, available.height());
         if (target <= height())
             return;
         if (!heightBeforeText)
             heightBeforeText = height();
+        textHeight = target;
         if (QGuiApplication::platformName() == "wayland") {
             resize(width(), target); // The compositor keeps it on screen.
             return;
@@ -5048,11 +5105,24 @@ class Window : public GlassWindow {
             frame.moveTop(available.top());
         setGeometry(frame);
     }
-    void restoreTextHeight() {
-        if (heightBeforeText && !edgeToEdge() && height() > heightBeforeText)
-            resize(width(), heightBeforeText);
-        heightBeforeText = 0;
+    // The top edge stays where it is, so the text the user reads does not move.
+    void shrinkForText(int target) {
+        if (target >= height())
+            return;
+        textHeight = target > heightBeforeText ? target : 0;
+        if (!textHeight)
+            heightBeforeText = 0;
+        resize(width(), target);
     }
+    void restoreTextHeight() {
+        const int base = heightBeforeText;
+        heightBeforeText = textHeight = 0;
+        textReplaced = false;
+        if (base && !edgeToEdge() && height() > base)
+            resize(width(), base);
+    }
+    // Long results read in a smaller face; a short phrase stays large. The two thresholds keep
+    // the size from flipping back and forth while a text is typed around one length.
     void fitResultFont() {
         const auto text = translated->toPlainText();
         const int lines = text.count('\n') + 1;
@@ -5089,6 +5159,12 @@ class Window : public GlassWindow {
     static int grownHeight(int current, int wanted, int available) {
         const int cap = std::max(current, available * 85 / 100);
         return std::clamp(wanted, current, cap);
+    }
+    // The height a shorter text returns to: what it needs, never below the base. Steps under
+    // 60 px wait unless they reach the base, so deleting a word does not nudge the window.
+    static int shrunkHeight(int current, int wanted, int base) {
+        const int target = std::max(wanted, base);
+        return target < current && (target == base || current - target >= 60) ? target : current;
     }
     Window(QJsonObject cfg, bool smoke, Autostart *startup = nullptr)
         : config(cfg), portal(this), autostart(startup ? startup : new Autostart(this, !smoke)),
@@ -5280,9 +5356,24 @@ class Window : public GlassWindow {
         fitTimer->setSingleShot(true);
         fitTimer->setInterval(150);
         connect(fitTimer, &QTimer::timeout, this, [this] { fitToText(); });
+        typingPause = new QTimer(this);
+        typingPause->setSingleShot(true);
+        // Longer than translate-as-you-type's pause, so its request is on its way by then and
+        // the height waits for that result.
+        typingPause->setInterval(750);
+        connect(typingPause, &QTimer::timeout, this, [this] {
+            if (typingTimer->isActive()) {
+                typingPause->start(); // Coarse timers may fire a little out of order.
+                return;
+            }
+            textReplaced = true;
+            fitToText();
+        });
         connect(sourceText, &QPlainTextEdit::textChanged, fitTimer, qOverload<>(&QTimer::start));
+        // Nobody types into the result: each change replaces it as a whole.
         connect(translated, &QPlainTextEdit::textChanged, this, [this] {
             fitResultFont();
+            textReplaced = true;
             fitTimer->start();
         });
         connect(clearButton, &QPushButton::clicked, this, [this] {
@@ -5290,6 +5381,7 @@ class Window : public GlassWindow {
             typingTimer->stop();
             lastRequestKey.clear();
             translationRequest.clear();
+            resultPending = false;
             sourceText->clear();
             translated->clear();
             translationError->hide();
@@ -5569,11 +5661,14 @@ class Window : public GlassWindow {
                 quickSession = false;
                 quickPending = false;
                 ++quickPlacementGeneration;
+                // Dismissing stops the translation: no result is on its way any more.
+                resultPending = false;
                 send({{"type", "dismiss_popup"}});
             });
         quick->retryRequested = [this] { retryTranslation(); };
         quick->changeProvider = [this] {
             quickSession = false;
+            resultPending = false;
             send({{"type", "dismiss_popup"}});
             openProviderSettings();
         };
@@ -5841,6 +5936,7 @@ class Window : public GlassWindow {
             setStatus(value["text"].toString());
         } else if (type == "selected") {
             translationRequest = value["request_id"].toString();
+            resultPending = true;
             const auto placement = ++quickPlacementGeneration;
             quickPending = false;
             setSourceText(value["text"].toString());
@@ -5903,6 +5999,7 @@ class Window : public GlassWindow {
             if (value["request_id"].toString() != translationRequest)
                 return;
             working(false);
+            resultSettled();
             translatedSource = value["source"].toString();
             translatedTarget = value["target"].toString();
             translated->setFont(Design::textFont(translated->font(), translatedTarget));
@@ -5944,6 +6041,7 @@ class Window : public GlassWindow {
             const bool translationFailed =
                 value.contains("request_id") && !value["request_id"].toString().isEmpty();
             if (translationFailed) {
+                resultSettled();
                 // Show the failure where the translation would be, not only in the status line.
                 translated->clear();
                 translated->setPlaceholderText(QString());
@@ -5981,6 +6079,7 @@ class Window : public GlassWindow {
                 captureProcess->kill();
             closeSnapshots();
             working(false);
+            resultSettled();
             setStatus(UiText::tr("Stopped. Your text stays here."));
         } else if (type == "provider")
             providerLabel->setText(value["text"].toString());

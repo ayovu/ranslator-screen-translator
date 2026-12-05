@@ -2178,6 +2178,51 @@ class UiTests : public QObject {
         QTest::qWait(30);
         QVERIFY(!window.isMaximized());
     }
+    static QString longParagraph() {
+        QString paragraph;
+        for (int i = 0; i < 24; ++i)
+            paragraph += "A long sentence that keeps going and wraps across the pane. ";
+        return paragraph;
+    }
+    static QJsonObject lastTranslationRequest() {
+        for (auto message = messages.crbegin(); message != messages.crend(); ++message)
+            if ((*message)["type"] == "translate")
+                return *message;
+        return {};
+    }
+    // Answers the translator's latest request as the backend would.
+    static void answer(Window &window, const QString &text, const QString &target = "es") {
+        window.receive({{"type", "translation"},
+                        {"text", text},
+                        {"source", "en"},
+                        {"target", target},
+                        {"request_id", lastTranslationRequest()["request_id"]}});
+    }
+    // A translator on a stand-in 1920×1080 screen with its text field focused, as after a
+    // shortcut opened it.
+    static bool openForText(Window &window) {
+        window.setProperty("availableArea", QRect(0, 0, 1920, 1080));
+        window.launch({{"_window", true}});
+        if (QGuiApplication::platformName() == "offscreen")
+            QApplication::setActiveWindow(&window);
+        if (!QTest::qWaitForWindowExposed(&window))
+            return false;
+        window.move(100, 100);
+        auto *source = window.findChild<QPlainTextEdit *>("sourceText");
+        return QTest::qWaitFor([source] { return source->hasFocus(); });
+    }
+    // Replaces the whole text field in one edit, as a paste over a selection does, and answers
+    // the translation that starts.
+    static void replaceText(Window &window, const QString &text, const QString &translation) {
+        auto *source = window.findChild<QPlainTextEdit *>("sourceText");
+        source->setFocus();
+        QTRY_VERIFY(source->hasFocus());
+        const int before = countTranslations();
+        source->selectAll();
+        source->insertPlainText(text);
+        QTRY_COMPARE_WITH_TIMEOUT(countTranslations(), before + 1, 2000);
+        answer(window, translation);
+    }
     void long_text_grows_the_translator_within_the_screen() {
         // Never shorter than now, never past 85% of the free height.
         QCOMPARE(Window::grownHeight(720, 600, 1000), 720);
@@ -2194,9 +2239,7 @@ class UiTests : public QObject {
         auto *source = window.findChild<QPlainTextEdit *>("sourceText");
         auto *result = window.findChild<QPlainTextEdit *>("translation");
         QVERIFY(source && result);
-        QString paragraph;
-        for (int i = 0; i < 24; ++i)
-            paragraph += "A long sentence that keeps going and wraps across the pane. ";
+        const auto paragraph = longParagraph();
         source->setPlainText(paragraph);
         result->setPlainText(paragraph);
         // A long result reads in the smaller face; the window grows, inside the screen.
@@ -2206,14 +2249,7 @@ class UiTests : public QObject {
         // The platform reports the move a little later than the resize.
         QTRY_VERIFY(window.geometry().bottom() <= screen.bottom());
         QVERIFY(window.geometry().top() >= screen.top());
-        // It does not shrink while the text gets shorter, so typing never makes it bounce.
-        const int grown = window.height();
-        source->setPlainText(paragraph.left(400));
-        result->setPlainText(paragraph.left(100));
-        QTest::qWait(250);
-        QCOMPARE(window.height(), grown);
-        QVERIFY(!result->property("long").toBool());
-        // A short text keeps the large face; Clear returns to the earlier height.
+        // Clear returns to the earlier height at once.
         named(&window, "Clear text")->click();
         QCOMPARE(window.height(), before);
         // A maximized window is not resized by its text.
@@ -2224,7 +2260,139 @@ class UiTests : public QObject {
         result->setPlainText(paragraph);
         QTest::qWait(250);
         QCOMPARE(window.size(), maximized);
+        source->setPlainText("Short");
+        result->setPlainText("Corto");
+        QTest::qWait(250);
+        QCOMPARE(window.size(), maximized);
         window.showNormal();
+    }
+    void shorter_text_returns_the_translator_to_its_earlier_height() {
+        // What the text needs, never below the base; small steps wait unless they reach it.
+        QCOMPARE(Window::shrunkHeight(918, 500, 720), 720);
+        QCOMPARE(Window::shrunkHeight(918, 800, 720), 800);
+        QCOMPARE(Window::shrunkHeight(918, 880, 720), 918);
+        QCOMPARE(Window::shrunkHeight(750, 600, 720), 720);
+        QCOMPARE(Window::shrunkHeight(720, 600, 720), 720);
+        auto config = defaults();
+        config["popup_mode"] = false;
+        Window window(config, true);
+        QVERIFY(openForText(window));
+        const int base = window.height();
+        messages.clear();
+        // A long text pasted in translates at once; its long result makes the window taller.
+        replaceText(window, longParagraph(), longParagraph());
+        QTRY_VERIFY(window.height() > base);
+        const int grown = window.height();
+        // A new selection replaces it with a short text. While its translation is on the way
+        // the window keeps its height, so it does not shrink and then grow back.
+        window.receive(
+            {{"type", "selected"}, {"text", "Good morning"}, {"request_id", "selection-short"}});
+        QTest::qWait(400);
+        QCOMPARE(window.height(), grown);
+        window.receive({{"type", "translation"},
+                        {"text", "Buenos días"},
+                        {"source", "en"},
+                        {"target", "es"},
+                        {"request_id", "selection-short"}});
+        QTRY_COMPARE(window.height(), base);
+        // A short text pasted over a long one, too; until its translation arrives the long
+        // result is still shown, and the window still holds it.
+        auto *source = window.findChild<QPlainTextEdit *>("sourceText");
+        replaceText(window, longParagraph(), longParagraph());
+        QTRY_VERIFY(window.height() > base);
+        const int regrown = window.height();
+        source->selectAll();
+        source->insertPlainText("Hello");
+        QTRY_COMPARE_WITH_TIMEOUT(lastTranslationRequest()["text"].toString(), QString("Hello"),
+                                  2000);
+        QTest::qWait(300);
+        QCOMPARE(window.height(), regrown);
+        answer(window, "Hola");
+        QTRY_COMPARE(window.height(), base);
+        // Text replaced while the window is hidden, as a selection shown in the popup is, fits
+        // once the window opens again.
+        replaceText(window, longParagraph(), longParagraph());
+        QTRY_VERIFY(window.height() > base);
+        const int hidden = window.height();
+        window.hide();
+        source->clearFocus();
+        source->setPlainText("Good night");
+        window.findChild<QPlainTextEdit *>("translation")->setPlainText("Buenas noches");
+        QTest::qWait(300);
+        QCOMPARE(window.height(), hidden);
+        window.show();
+        QTRY_COMPARE(window.height(), base);
+    }
+    void translator_height_set_by_hand_is_the_new_floor() {
+        Window window(defaults(), true);
+        QVERIFY(openForText(window));
+        const int base = window.height();
+        messages.clear();
+        replaceText(window, longParagraph(), longParagraph());
+        QTRY_VERIFY(window.height() > base);
+        // Dragged shorter, but still taller than it was: that height is the new base.
+        const int byHand = base + 100;
+        window.resize(window.width(), byHand);
+        QCOMPARE(window.height(), byHand);
+        replaceText(window, "Hello", "Hola");
+        QTest::qWait(400);
+        QCOMPARE(window.height(), byHand);
+        // A long text grows it again; a short one returns to the height set by hand.
+        replaceText(window, longParagraph(), longParagraph());
+        QTRY_VERIFY(window.height() > byHand);
+        replaceText(window, "Hello", "Hola");
+        QTRY_COMPARE(window.height(), byHand);
+        // Dragged below the old base while grown: never shrunk below that, nor back up to it.
+        replaceText(window, longParagraph(), longParagraph());
+        QTRY_VERIFY(window.height() > byHand);
+        const int lower = base - 60;
+        window.resize(window.width(), lower);
+        QCOMPARE(window.height(), lower);
+        replaceText(window, "Hello", "Hola");
+        QTest::qWait(400);
+        QCOMPARE(window.height(), lower);
+        // Clear has nothing to return to after a height set by hand.
+        named(&window, "Clear text")->click();
+        QCOMPARE(window.height(), lower);
+    }
+    void typing_does_not_resize_the_translator_on_each_keystroke() {
+        Window window(defaults(), true);
+        QVERIFY(openForText(window));
+        auto *source = window.findChild<QPlainTextEdit *>("sourceText");
+        const int base = window.height();
+        messages.clear();
+        // A long original with a short result: the original alone makes the window taller.
+        replaceText(window, longParagraph(), "Hola");
+        QTRY_VERIFY(window.height() > base);
+        const int grown = window.height();
+        // Delete it piece by piece, a key at a time, quicker than the typing pause. Neither
+        // the keys nor a result arriving meanwhile change the height.
+        const int requests = countTranslations();
+        for (int step = 0; source->toPlainText().size() > 100; ++step) {
+            auto cursor = source->textCursor();
+            cursor.movePosition(QTextCursor::End);
+            cursor.movePosition(QTextCursor::Left, QTextCursor::KeepAnchor, 150);
+            source->setTextCursor(cursor);
+            QTest::keyClick(source, Qt::Key_Backspace);
+            if (step == 3)
+                answer(window, "Hola otra vez");
+            QTest::qWait(200);
+            QCOMPARE(window.height(), grown);
+        }
+        // Once typing pauses, its translation goes out and the window waits for it, then
+        // returns to the earlier height.
+        QCOMPARE(countTranslations(), requests);
+        QTRY_COMPARE_WITH_TIMEOUT(countTranslations(), requests + 1, 2000);
+        QTest::qWait(300);
+        QCOMPARE(window.height(), grown);
+        answer(window, "Hola");
+        QTRY_COMPARE(window.height(), base);
+        // Typing more stays where it is, and so does typing it away again.
+        for (const auto key : {Qt::Key_A, Qt::Key_B, Qt::Key_Backspace, Qt::Key_Backspace}) {
+            QTest::keyClick(source, key);
+            QTest::qWait(200);
+            QCOMPARE(window.height(), base);
+        }
     }
     // END window size tests
     // Renders the translator with a long text at common sizes into RANSLATOR_TEST_RENDER_DIR;
@@ -2265,6 +2433,7 @@ class UiTests : public QObject {
                 window.setProperty("availableArea", QRect(0, 0, 1920, 1080));
                 window.show();
                 QVERIFY(QTest::qWaitForWindowExposed(&window));
+                const int base = window.height();
                 if (size.isValid()) {
                     // The offscreen screen is small: stand in a maximized window of this size.
                     window.setProperty("edgeToEdge", true);
@@ -2282,9 +2451,11 @@ class UiTests : public QObject {
                     QString("%1/translator-%2-%3-%4.png")
                         .arg(directory, language, name, dark ? "dark" : "light"));
                 if (!size.isValid()) {
+                    // A short text translated in its place: the window returns to its height.
                     sourceText->setPlainText("Good morning");
-                    translated->setPlainText("Доброе утро");
-                    QTest::qWait(50);
+                    QTest::keyClick(sourceText, Qt::Key_Return, Qt::ControlModifier);
+                    answer(window, "Доброе утро", "ru");
+                    QTRY_COMPARE(window.height(), base);
                     Design::preview(&window).save(
                         QString("%1/translator-%2-short-%3.png")
                             .arg(directory, language, dark ? "dark" : "light"));
