@@ -2468,18 +2468,39 @@ class Window : public GlassWindow {
     }
     void translateClipboard() {
         showCard();
-        // Wayland offers the clipboard to the focused client, so read it once the translator
-        // is in front.
-        QTimer::singleShot(QGuiApplication::platformName().startsWith("wayland") ? 200 : 0, this,
-                           [this] {
-                               const auto text = QApplication::clipboard()->text();
-                               if (text.trimmed().isEmpty()) {
-                                   setStatus(UiText::tr("The clipboard has no text to translate."));
-                                   return;
-                               }
-                               setSourceText(text);
-                               translate();
-                           });
+        const auto generation = ++clipboardRequest;
+        if (!QGuiApplication::platformName().startsWith("wayland"))
+            return readClipboard(generation, false);
+        // Wayland offers the clipboard only to the focused client: read it once the translator
+        // is active (or after 1.5 s), and once more shortly after if the offer came late.
+        auto *wait = new QTimer(this);
+        wait->setInterval(40);
+        QElapsedTimer started;
+        started.start();
+        connect(wait, &QTimer::timeout, this, [this, wait, started, generation] {
+            if (generation == clipboardRequest && !isActiveWindow() && started.elapsed() < 1500)
+                return;
+            wait->stop();
+            wait->deleteLater();
+            readClipboard(generation, true);
+        });
+        wait->start();
+    }
+    quint64 clipboardRequest = 0;
+    void readClipboard(quint64 generation, bool retry) {
+        if (generation != clipboardRequest)
+            return;
+        const auto text = QApplication::clipboard()->text();
+        if (text.trimmed().isEmpty()) {
+            if (retry)
+                QTimer::singleShot(300, this,
+                                   [this, generation] { readClipboard(generation, false); });
+            else
+                setStatus(UiText::tr("The clipboard has no text to translate."));
+            return;
+        }
+        setSourceText(text);
+        translate();
     }
     void openImage() {
         QString path = QFileDialog::getOpenFileName(
