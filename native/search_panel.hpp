@@ -104,6 +104,14 @@ struct Placement {
     bool side = true;
 };
 Placement placement(QSize overlay, const QRectF &selection);
+// Sizes set by dragging the panel's handle, kept for this session as shares of the overlay: the
+// bottom sheet's height and the side panel's width. 0 is the default size.
+extern double sheetShare, sideShare;
+// The shares a size set by hand stays within.
+constexpr double minSheet = 0.3, maxSheet = 0.9, minSide = 0.3, maxSide = 0.7;
+// `at` with `share` of the overlay (its height for a bottom sheet, its width for a side panel),
+// within the ranges above; the edge along the overlay's border stays. 0 keeps `at` as it is.
+QRect resizedRect(QSize overlay, const Placement &at, double share);
 // Saves a search in History (Searches): a copy of `image` at most 512 px on its longer side
 // goes to the Rust core with the engine and the results URL where it can be reopened. Nothing
 // is sent while "Keep translation history" is off.
@@ -197,6 +205,8 @@ class Panel : public QWidget {
     std::function<void()> leave;
     // The user chose another engine for the current result in the panel.
     std::function<void(const QString &engine)> engineChanged;
+    // The panel was resized with its handle.
+    std::function<void()> sizeChanged;
 
   protected:
     void paintEvent(QPaintEvent *) override;

@@ -622,6 +622,11 @@ class Overlay final : public QWidget {
                     setFocus();
                 }
             };
+            panel->sizeChanged = [this] {
+                placeBar();
+                placeStatus();
+                update();
+            };
             panel->leave = [this] { this->close(); };
             panel->engineChanged = [this](const QString &id) {
                 // The toolbar's engine follows, so the next area is searched with it too.

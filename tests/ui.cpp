@@ -5120,6 +5120,80 @@ class UiTests : public QObject {
     }
     // No stage loads forever: each ends in a page or a state that names the problem, with
     // Retry and another engine.
+    // Dragging the bottom sheet's handle resizes it within 30–90 % of the overlay's height, and
+    // a double-click switches between the default and the largest size; a side panel's inner
+    // edge does the same with its width (30–70 %). The size stays for this session.
+    void search_panel_resizes_with_its_handle() {
+        FakeSearchViews views;
+        VisualSearchHost host({{"engine", "bing"}});
+        const auto reset = qScopeGuard([] {
+            SearchPanel::sheetShare = SearchPanel::sideShare = 0;
+            closeVisualSearch();
+        });
+        const auto open = [] {
+            auto *overlay = openVisualSearch();
+            drag(overlay, {{100, 40}, {300, 180}});
+            visualAction(overlay, "search")->click();
+            return overlay;
+        };
+        auto *overlay = open();
+        auto *panel = panelOf(overlay);
+        QVERIFY(panel && panel->isVisible());
+        const auto body = [&panel] { return panel->geometry().adjusted(14, 14, -14, -14); };
+        auto *grip = panel->findChild<QWidget *>("searchPanelGrip");
+        QVERIFY(grip && grip->isVisible());
+        QCOMPARE(grip->cursor().shape(), Qt::SizeVerCursor);
+        QVERIFY(!grip->toolTip().isEmpty());
+        // Along the sheet's top edge, above its controls.
+        auto *engine = panel->findChild<QWidget *>("searchPanelEngine");
+        QVERIFY(grip->geometry().bottom() < engine->geometry().top());
+        QCOMPARE(body(), QRect(12, 228, 776, 360));
+        const auto pull = [&grip](int dx, int dy) {
+            const QPoint from = grip->rect().center();
+            drag(grip, {from, from + QPoint(dx, dy)});
+        };
+        // Up by 120 px: taller by as much, the bottom edge stays; the toolbar stays above it.
+        pull(0, -120);
+        QCOMPARE(body(), QRect(12, 108, 776, 480));
+        auto *bar = overlay->findChild<QWidget *>("visualSearchBar");
+        QVERIFY(bar->isVisible() && bar->geometry().top() < 108);
+        // At most 90 % and at least 30 % of the overlay's height.
+        pull(0, -300);
+        QCOMPARE(body(), QRect(12, 48, 776, 540));
+        pull(0, 600);
+        QCOMPARE(body(), QRect(12, 408, 776, 180));
+        // A double-click: the largest size, then the default one.
+        QTest::mouseDClick(grip, Qt::LeftButton, {}, grip->rect().center());
+        QCOMPARE(body(), QRect(12, 48, 776, 540));
+        QTest::mouseDClick(grip, Qt::LeftButton, {}, grip->rect().center());
+        QCOMPARE(body(), QRect(12, 228, 776, 360));
+        // The next overlay of this session opens with the size chosen last.
+        pull(0, -120);
+        closeVisualSearch();
+        overlay = open();
+        panel = panelOf(overlay);
+        grip = panel->findChild<QWidget *>("searchPanelGrip");
+        QVERIFY(panel && panel->isVisible() && grip);
+        QCOMPARE(body(), QRect(12, 108, 776, 480));
+        // On a wide screen the side panel's inner edge changes its width; the outer one stays.
+        overlay->resize(1600, 1000);
+        QCOMPARE(body(), QRect(948, 12, 640, 976));
+        QCOMPARE(grip->cursor().shape(), Qt::SizeHorCursor);
+        QVERIFY(grip->geometry().contains(QPoint(14, panel->height() / 2)));
+        pull(-200, 0);
+        QCOMPARE(body(), QRect(748, 12, 840, 976));
+        pull(-600, 0);
+        QCOMPARE(body(), QRect(468, 12, 1120, 976));
+        pull(1000, 0);
+        QCOMPARE(body(), QRect(1108, 12, 480, 976));
+        QTest::mouseDClick(grip, Qt::LeftButton, {}, grip->rect().center());
+        QCOMPARE(body(), QRect(468, 12, 1120, 976));
+        QTest::mouseDClick(grip, Qt::LeftButton, {}, grip->rect().center());
+        QCOMPARE(body(), QRect(948, 12, 640, 976));
+        // The sheet kept its own size.
+        overlay->resize(800, 600);
+        QCOMPARE(body(), QRect(12, 108, 776, 480));
+    }
     void search_panel_ends_every_stage_in_a_page_or_a_named_state() {
         using SearchPanel::State;
         FakeSearchViews views(true, 60);

@@ -288,6 +288,25 @@ Placement placement(QSize overlay, const QRectF &selection) {
     return result;
 }
 
+double sheetShare = 0, sideShare = 0;
+
+QRect resizedRect(QSize overlay, const Placement &at, double share) {
+    if (share <= 0 || at.rect.isEmpty())
+        return at.rect;
+    QRect rect = at.rect;
+    if (at.side) {
+        const int width = qRound(overlay.width() * std::clamp(share, minSide, maxSide));
+        if (rect.center().x() < overlay.width() / 2)
+            rect.setWidth(width);
+        else
+            rect.setLeft(rect.right() + 1 - width);
+    } else {
+        rect.setTop(rect.bottom() + 1 -
+                    qRound(overlay.height() * std::clamp(share, minSheet, maxSheet)));
+    }
+    return rect;
+}
+
 void remember(const QImage &image, const QString &engine, const QUrl &url) {
     const auto &host = Modes::host();
     if (!host.send || image.isNull() || !knownEngine(engine))
@@ -361,6 +380,50 @@ QPixmap roundedThumbnail(const QImage &image, int size, qreal ratio, qreal corne
 
 // A result as a round-cornered thumbnail. The current one has an accent ring; a small dot says
 // that it is loading (accent), waits for the user (amber) or failed (red).
+// The panel's handle: dragging it resizes the panel, a double-click switches between the default
+// and the largest size.
+class Grip final : public QWidget {
+  public:
+    explicit Grip(QWidget *parent) : QWidget(parent) {
+        setObjectName("searchPanelGrip");
+        setAttribute(Qt::WA_NoMousePropagation);
+        setToolTip(UiText::tr("Drag to resize · Double-click to enlarge or restore"));
+        setAccessibleName(toolTip());
+    }
+    // `start` when a drag begins; then the pointer's way since then.
+    std::function<void(QPoint moved, bool start)> dragged;
+    std::function<void()> toggled;
+
+  protected:
+    void mousePressEvent(QMouseEvent *event) override {
+        event->accept();
+        if (event->button() != Qt::LeftButton)
+            return;
+        origin = event->globalPosition().toPoint();
+        pressed = true;
+        if (dragged)
+            dragged({}, true);
+    }
+    void mouseMoveEvent(QMouseEvent *event) override {
+        event->accept();
+        if (pressed && dragged)
+            dragged(event->globalPosition().toPoint() - origin, false);
+    }
+    void mouseReleaseEvent(QMouseEvent *event) override {
+        event->accept();
+        pressed = false;
+    }
+    void mouseDoubleClickEvent(QMouseEvent *event) override {
+        event->accept();
+        if (event->button() == Qt::LeftButton && toggled)
+            toggled();
+    }
+
+  private:
+    QPoint origin;
+    bool pressed = false;
+};
+
 class ResultChip final : public QAbstractButton {
   public:
     QPixmap thumb;
@@ -581,6 +644,9 @@ struct Panel::Private {
     int nextNumber = 0;
     bool placed = false, side = true, left = false;
     QRect body;
+    Grip *grip = nullptr;
+    // The panel's height (a sheet) or width (a side panel) when a drag of the handle began.
+    int dragStart = 0;
 
     QComboBox *engineBox = nullptr;
     QPushButton *backButton = nullptr, *reloadButton = nullptr, *browserButton = nullptr,
@@ -1352,6 +1418,35 @@ Panel::Panel(QWidget *overlay) : QWidget(overlay), d(std::make_unique<Private>(t
                 d->current->view->back();
         });
     }
+    d->grip = new Grip(this);
+    d->grip->dragged = [this](QPoint moved, bool start) {
+        if (!d->overlay)
+            return;
+        if (start) {
+            d->dragStart = d->side ? d->body.width() : d->body.height();
+            return;
+        }
+        const QSize size = d->overlay->size();
+        if (d->side)
+            sideShare = std::clamp((d->dragStart + (d->left ? moved.x() : -moved.x())) /
+                                       double(size.width()),
+                                   minSide, maxSide);
+        else
+            sheetShare =
+                std::clamp((d->dragStart - moved.y()) / double(size.height()), minSheet, maxSheet);
+        place();
+    };
+    d->grip->toggled = [this] {
+        if (!d->overlay)
+            return;
+        const QSize size = d->overlay->size();
+        auto &share = d->side ? sideShare : sheetShare;
+        const double largest = d->side ? maxSide : maxSheet;
+        const double now = d->side ? d->body.width() / double(size.width())
+                                   : d->body.height() / double(size.height());
+        share = now >= largest - 0.01 ? 0 : largest;
+        place();
+    };
     panels().append(this);
     d->updateView();
     hide();
@@ -1440,8 +1535,24 @@ void Panel::place() {
     const auto at =
         placement(size, d->left ? QRectF(size.width() - 2, 0, 1, 1) : QRectF(1, 0, 1, 1));
     d->side = at.side;
-    d->body = at.rect;
+    const QRect before = d->body;
+    d->body = resizedRect(size, at, at.side ? sideShare : sheetShare);
     setGeometry(d->body.adjusted(-shadow, -shadow, shadow, shadow));
+    // The handle covers the panel's inner edge, outside the controls: the top edge of a sheet,
+    // the edge of a side panel that faces the screen.
+    const QRect body(shadow, shadow, d->body.width(), d->body.height());
+    const int inset = int(radius);
+    if (!d->side) {
+        d->grip->setGeometry(body.left() + inset, body.top() - 6, body.width() - 2 * inset, 14);
+        d->grip->setCursor(Qt::SizeVerCursor);
+    } else {
+        d->grip->setGeometry(d->left ? body.right() - 9 : body.left() - 6, body.top() + inset, 16,
+                             body.height() - 2 * inset);
+        d->grip->setCursor(Qt::SizeHorCursor);
+    }
+    d->grip->raise();
+    if (d->body != before && !before.isNull() && sizeChanged)
+        sizeChanged();
 }
 
 QRect Panel::freeArea() const {
@@ -1502,10 +1613,15 @@ void Panel::paintEvent(QPaintEvent *) {
         p.setPen(QPen(t.dark ? QColor(255, 255, 255, 22) : QColor(0, 0, 0, 20), 1));
         p.drawRoundedRect(page, 12, 12);
     }
-    // A handle along the top edge, as on a sheet.
+    // The handle: along the top edge of a sheet, along the inner edge of a side panel.
     p.setPen(Qt::NoPen);
     p.setBrush(t.dark ? QColor(255, 255, 255, 60) : QColor(0, 0, 0, 40));
-    p.drawRoundedRect(QRectF(body.center().x() - 18, body.top() + 5, 36, 4), 2, 2);
+    if (!d->side)
+        p.drawRoundedRect(QRectF(body.center().x() - 18, body.top() + 5, 36, 4), 2, 2);
+    else
+        p.drawRoundedRect(
+            QRectF(d->left ? body.right() - 9 : body.left() + 5, body.center().y() - 18, 4, 36), 2,
+            2);
 }
 
 void Panel::resizeEvent(QResizeEvent *event) {
