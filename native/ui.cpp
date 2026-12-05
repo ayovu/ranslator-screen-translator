@@ -181,6 +181,22 @@ class SettingsForm : public QFormLayout {
 };
 
 // Child cards share the frozen screenshot's surface and stacking order on every compositor.
+// Snapshot surfaces name languages in the interface language. An automatic target is shown
+// as the language it resolves to, the preferred language from Settings: "English (auto)".
+static QString snapshotLanguageName(const QString &code) {
+    const auto *entry = Languages::find(code);
+    return entry ? entry->localized : code.toUpper();
+}
+static QString snapshotPreferredLanguage() {
+    const auto &host = Modes::host();
+    return host.config ? host.config().value("preferred_language").toString() : QString();
+}
+static QString automaticTargetLabel(const QString &resolved) {
+    return resolved.isEmpty() || resolved == "auto"
+               ? UiText::tr("Automatic target")
+               : UiText::tr("%1 (auto)").arg(snapshotLanguageName(resolved));
+}
+
 class SnapshotCard : public GlassSurface {
     QLabel *caption = nullptr, *excerpt = nullptr;
     QWidget *header;
@@ -248,15 +264,23 @@ class SnapshotCard : public GlassSurface {
         if (moved)
             moved();
     }
-    void paintEvent(QPaintEvent *event) override {
-        GlassSurface::paintEvent(event);
+    // Opaque, so overlapping cards never show the controls of the card beneath.
+    void paintEvent(QPaintEvent *) override {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
+        const auto &theme = Design::theme();
+        const QRectF body = QRectF(rect()).adjusted(.5, .5, -.5, -.5);
+        p.setPen(QPen(theme.highContrast ? theme.ink()
+                      : theme.dark       ? QColor(255, 255, 255, 34)
+                                         : QColor(0, 0, 0, 30),
+                      1));
+        p.setBrush(theme.dark ? QColor(40, 40, 44) : QColor(251, 251, 253));
+        p.drawRoundedRect(body, 18, 18);
         QColor edge = accent;
         edge.setAlpha(active ? 215 : 95);
         p.setPen(QPen(edge, active ? 1.6 : 1));
         p.setBrush(Qt::NoBrush);
-        p.drawRoundedRect(QRectF(rect()).adjusted(1, 1, -1, -1), 22, 22);
+        p.drawRoundedRect(body.adjusted(.5, .5, -.5, -.5), 17.5, 17.5);
     }
 
   public:
@@ -269,16 +293,16 @@ class SnapshotCard : public GlassSurface {
         setAttribute(Qt::WA_NoMousePropagation);
         setCursor(Qt::ArrowCursor);
         setProperty("overlayToolbar", true);
-        setMinimumSize(360, 220);
-        resize(400, 248);
+        setMinimumSize(320, 184);
+        resize(380, 212);
         auto *shadow = new QGraphicsDropShadowEffect(this);
         shadow->setBlurRadius(24);
         shadow->setOffset(0, 6);
         shadow->setColor(QColor(5, 15, 35, 65));
         setGraphicsEffect(shadow);
         auto *layout = new QVBoxLayout(this);
-        layout->setContentsMargins(16, 14, 16, 14);
-        layout->setSpacing(8);
+        layout->setContentsMargins(12, 10, 12, 10);
+        layout->setSpacing(4);
         header = new QWidget(this);
         header->setObjectName("cardDragHandle");
         header->setAccessibleName(UiText::tr("Drag translation card"));
@@ -301,7 +325,7 @@ class SnapshotCard : public GlassSurface {
         row->addWidget(close);
         layout->addWidget(header);
         excerpt = label(UiText::tr("Reading selected area…"), "muted");
-        excerpt->setFixedHeight(20);
+        excerpt->setFixedHeight(18);
         layout->addWidget(excerpt);
         readerHint = label(UiText::tr("Shift or Esc to return to the card"), "muted");
         readerHint->hide();
@@ -324,7 +348,8 @@ class SnapshotCard : public GlassSurface {
         footer->addWidget(label("→", "muted"));
         target = languages(false);
         compactLanguage(target, "snapshotTargetLanguage");
-        target->setItemText(0, UiText::tr("Auto target"));
+        // The footer states the same route as the header: "Auto · EN → Russian (auto)".
+        target->setItemText(0, automaticTargetLabel(snapshotPreferredLanguage()));
         footer->addWidget(target, 1);
         retry = button(UiText::tr("Retry"));
         retry->hide();
@@ -415,8 +440,21 @@ class SnapshotCard : public GlassSurface {
         const bool error = value["phase"].toString() == "error";
         result->setFont(Design::textFont(result->font(), value["target"].toString()));
         result->setPlainText(value["text"].toString());
-        caption->setText(error ? UiText::tr("COULD NOT TRANSLATE")
-                               : translatedRoute(source, value));
+        if (error) {
+            caption->setText(UiText::tr("COULD NOT TRANSLATE"));
+        } else {
+            // The source field becomes "Auto · EN" and the automatic target names its
+            // language, so the header can state the route once, compactly: "EN → RU".
+            translatedRoute(source, value);
+            const auto from = value["source"].toString(), to = value["target"].toString();
+            if (languageValue(target) == "auto" && !to.isEmpty()) {
+                const QSignalBlocker blocker(target);
+                target->setItemText(0, automaticTargetLabel(to));
+            }
+            caption->setText(UiText::tr("%1 → %2").arg(
+                from.isEmpty() || from == "auto" ? UiText::tr("Auto") : from.toUpper(),
+                to.toUpper()));
+        }
         copy->setEnabled(!error);
         retry->setVisible(error);
     }
@@ -705,7 +743,10 @@ class SnapshotToolbar : public GlassSurface {
             return true;
         }
         if (event->type() == QEvent::MouseButtonDblClick) {
-            // Double-clicking the grip returns the bar to its default place.
+            // Double-clicking the grip returns the bar to its default place. The press before
+            // it started a drag; the release after it must not move the bar back.
+            dragging = false;
+            grip->setCursor(Qt::OpenHandCursor);
             toolbarFraction = {.5, -1};
             if (reset)
                 reset();
@@ -775,8 +816,12 @@ class SnapshotView : public QWidget {
     bool dragging = false;
     bool ready = false, pending = false, submitted = false;
     QPointF hover;
+    bool pointerInside = false;
     SnapshotToast *toast = nullptr;
     QString lastHint;
+    // The instructions capsule fades after a moment and for good after the first selection;
+    // the grip and the toolbar keep the text as their tooltip.
+    bool hintShowing = false, hintRetired = false;
     std::function<void(QImage, QPoint)> recognizeRegion;
     bool copySelection = false;
     bool panning = false;
@@ -784,11 +829,12 @@ class SnapshotView : public QWidget {
     double zoom = 1.0;
     QLabel *zoomLabel = nullptr;
     QPushButton *selectAllAction = nullptr, *primaryAction = nullptr, *copyAction = nullptr;
-    QPushButton *keepOpenAction = nullptr, *openAction = nullptr, *targetChip = nullptr;
+    QPushButton *keepOpenAction = nullptr, *openAction = nullptr;
     QPushButton *moreAction = nullptr, *screenMode = nullptr, *searchMode = nullptr;
     SnapshotDivider *modesDivider = nullptr;
-    SnapshotPopover *moreMenu = nullptr, *targetMenu = nullptr;
-    QComboBox *sessionTarget = nullptr;
+    SnapshotPopover *moreMenu = nullptr;
+    // Target language for new selections: the shared searchable picker, in the toolbar itself.
+    LanguagePicker *sessionTarget = nullptr;
     QSet<int> chosen;
     struct Region {
         SnapshotCard *card;
@@ -823,6 +869,7 @@ class SnapshotView : public QWidget {
     }
     // Status appears briefly beside the toolbar; `timeout` 0 keeps it until the next message.
     void notify(const QString &text, int timeout = 0, bool error = false) {
+        hintShowing = false;
         toast->showMessage(text, timeout, error);
         placeToast();
         toolbar->setAccessibleDescription(text);
@@ -833,23 +880,38 @@ class SnapshotView : public QWidget {
         const QRect bar = toolbar->geometry();
         bool below = bar.center().y() < height() / 2;
         // Keep clear of an open panel: the status goes to the other side of the bar.
-        for (auto *panel : {moreMenu, targetMenu})
-            if (panel && panel->isVisible() && (panel->y() > bar.y()) == below)
-                below = !below;
+        if (moreMenu && moreMenu->isVisible() && (moreMenu->y() > bar.y()) == below)
+            below = !below;
         const int x =
             qBound(8, bar.center().x() - toast->width() / 2, qMax(8, width() - toast->width() - 8));
         const int y = below ? bar.bottom() + 10 : bar.top() - 10 - toast->height();
         toast->move(x, qBound(8, y, qMax(8, height() - toast->height() - 8)));
     }
-    // Instructions are shown when they change, not again for every new card.
+    QString hintText() const {
+        return cardsMode() ? UiText::tr("Select more text · Drag cards · Esc to leave")
+                           : UiText::tr("Select text · Keep open (or hold Shift) for several "
+                                        "translations · Esc to leave");
+    }
+    // Instructions are shown briefly when they change, not again for every new card, and not
+    // at all after the first selection. They stay available as the toolbar's tooltip.
     void updateHint(bool force = false) {
-        const auto text = cardsMode() ? UiText::tr("Select more text · Drag cards · Esc to leave")
-                                      : UiText::tr("Select text · Keep open (or hold Shift) for "
-                                                   "several translations · Esc to leave");
-        if (!force && text == lastHint)
+        const auto text = hintText();
+        toolbar->setToolTip(text);
+        toolbar->grip->setToolTip(text + "\n" + UiText::tr("Drag to move · Double-click to reset"));
+        if (hintRetired || (!force && text == lastHint))
             return;
         lastHint = text;
-        notify(text, 5000);
+        notify(text, 3000);
+        hintShowing = true;
+    }
+    // The first selection shows the instructions were understood: they fade at once.
+    void retireHint() {
+        if (hintRetired)
+            return;
+        hintRetired = true;
+        if (hintShowing)
+            toast->dismiss();
+        hintShowing = false;
     }
     // Selections become cards in this snapshot instead of one quick translation.
     bool cardsMode() const {
@@ -897,20 +959,26 @@ class SnapshotView : public QWidget {
         primaryAction->setToolTip(selection ? UiText::tr("Translate the selected words (Enter)")
                                             : UiText::tr("Translate all recognized text"));
     }
+    // The target always names a language: "English (auto)" or "German".
     void syncTargetChip() {
         const auto value = sharedSession->target;
         const bool automatic = value.isEmpty() || value == "auto";
-        const auto *entry = automatic ? nullptr : Languages::find(value);
-        const QString name = automatic ? UiText::tr("Automatic target")
-                             : entry   ? entry->localized
-                                       : value;
-        targetChip->setText(
-            UiText::tr("→ %1").arg(automatic ? UiText::tr("Auto") : value.toUpper()));
-        targetChip->setAccessibleName(
-            UiText::tr("Target language for new selections: %1").arg(name));
-        targetChip->setToolTip(
+        const auto automaticName = automaticTargetLabel(snapshotPreferredLanguage());
+        // Never rewrite the field while someone is typing a language into it.
+        if (!sessionTarget->lineEdit()->hasFocus()) {
+            const QSignalBlocker blocker(sessionTarget);
+            sessionTarget->setItemText(0, automaticName);
+            setLanguage(sessionTarget, value);
+        }
+        const QString name = automatic ? automaticName : snapshotLanguageName(value);
+        sessionTarget->setToolTip(
             UiText::tr("New selections are translated into %1. Click to change.").arg(name));
-        // A longer code widens the capsule instead of squeezing its controls.
+        // The field fits its language, so a longer name widens the capsule instead of
+        // squeezing its controls.
+        sessionTarget->ensurePolished();
+        const int text = sessionTarget->fontMetrics().horizontalAdvance(
+            sessionTarget->lineEdit()->hasFocus() ? name : sessionTarget->currentText());
+        sessionTarget->setFixedWidth(qBound(80, text + 30, 200));
         if (toolbar->isVisible())
             placeToolbar();
     }
@@ -919,7 +987,6 @@ class SnapshotView : public QWidget {
             const QSignalBlocker blocker(keepOpenAction);
             keepOpenAction->setChecked(sharedSession->keepOpen || sharedSession->multiple);
         }
-        setLanguage(sessionTarget, sharedSession->target);
         syncTargetChip();
         updateHint();
     }
@@ -935,11 +1002,14 @@ class SnapshotView : public QWidget {
     // Closes the toolbar's panels; true when one was open.
     bool closePanels() {
         bool closed = false;
-        for (auto *panel : {moreMenu, targetMenu})
-            if (panel && panel->isVisible()) {
-                panel->hide();
-                closed = true;
-            }
+        if (moreMenu && moreMenu->isVisible()) {
+            moreMenu->hide();
+            closed = true;
+        }
+        if (sessionTarget && sessionTarget->isListVisible()) {
+            sessionTarget->hidePopup();
+            closed = true;
+        }
         if (closed)
             setFocus();
         return closed;
@@ -953,8 +1023,6 @@ class SnapshotView : public QWidget {
             syncModes();
         toast->dismiss();
         panel->open(anchor, toolbar->geometry());
-        if (panel == targetMenu)
-            sessionTarget->showPopup();
     }
     // Reuses this screenshot for another mode instead of capturing the screen again.
     void handOver(const QString &mode) {
@@ -973,16 +1041,39 @@ class SnapshotView : public QWidget {
         close();
         Modes::captured(mode, shot, output);
     }
+    // Area of recognized text a toolbar at `bar` would cover, with a small clearance.
+    double coveredText(const QRect &bar) const {
+        const QRectF area = QRectF(bar).adjusted(-8, -8, 8, 8);
+        double covered = 0;
+        for (int i = 0; i < words.size(); ++i) {
+            const auto overlap = area.intersected(wordRect(i));
+            covered += overlap.width() * overlap.height();
+        }
+        return covered;
+    }
     void placeToolbar() {
         toolbar->adjustSize();
         toolbar->resize(qMin(toolbar->sizeHint().width(), width() - 16),
                         toolbar->sizeHint().height());
         const QSize free = size() - toolbar->size();
-        toolbar->moveWithin(toolbarFraction.y() < 0
-                                ? QPoint(free.width() / 2, 24)
-                                : QPoint(qRound(toolbarFraction.x() * free.width()),
-                                         qRound(toolbarFraction.y() * free.height())));
+        QPoint point(qRound(toolbarFraction.x() * free.width()),
+                     qRound(toolbarFraction.y() * free.height()));
+        if (toolbarFraction.y() < 0) {
+            // Top centre, unless the bar would cover recognized text there and less at the
+            // bottom, as the macOS screenshot bar does. A place the user chose always wins.
+            const QPoint top(free.width() / 2, 24), bottom(free.width() / 2, free.height() - 24);
+            point = coveredText(QRect(top, toolbar->size())) >
+                            coveredText(QRect(bottom, toolbar->size()))
+                        ? bottom
+                        : top;
+        }
+        toolbar->moveWithin(point);
         placeToast();
+    }
+    void keepCardsClear() {
+        for (auto &region : regions)
+            if (!region.card->isReading())
+                region.card->move(boundedPosition(region.card->pos(), region.card->size()));
     }
     // Cards stay inside the screen and off the toolbar's rectangle, not the band above it.
     QPoint boundedPosition(QPoint point, QSize size) const {
@@ -1276,29 +1367,48 @@ class SnapshotView : public QWidget {
         p.setRenderHint(QPainter::Antialiasing);
         p.fillRect(rect(), QColor(17, 20, 30));
         p.drawImage(imageRect(), image);
-        QRadialGradient shade(hover, 145);
-        shade.setColorAt(0, QColor(8, 15, 30, 0));
-        shade.setColorAt(.48, QColor(8, 15, 30, 20));
-        shade.setColorAt(1, QColor(8, 15, 30, 110));
-        p.fillRect(rect(), shade);
-        // A quiet halo follows the cursor without continuous animation or GPU work.
-        QRadialGradient halo(hover, 72);
-        halo.setColorAt(0, QColor(145, 194, 255, 24));
-        halo.setColorAt(1, Qt::transparent);
-        p.fillRect(QRectF(hover - QPointF(72, 72), QSizeF(144, 144)), halo);
+        // A faint accent glow marks the pointer, without continuous animation or GPU work. It
+        // is a little stronger over dark content than over light, and never a white stain.
+        if (pointerInside && !dragging) {
+            const auto area = imageRect();
+            const QPoint pixel(
+                ((hover - area.topLeft()) * (image.width() / area.width())).toPoint());
+            const bool darkUnder = image.rect().contains(pixel) && qGray(image.pixel(pixel)) < 110;
+            QColor glow = Design::theme().accent;
+            glow.setAlpha(darkUnder ? 30 : 18);
+            QRadialGradient halo(hover, 56);
+            halo.setColorAt(0, glow);
+            halo.setColorAt(1, Qt::transparent);
+            p.fillRect(QRectF(hover - QPointF(56, 56), QSizeF(112, 112)), halo);
+        }
         for (int i = 0; i < words.size(); ++i) {
             QRectF r = wordRect(i).adjusted(-2, -1, 2, 1);
             const bool selected = chosen.contains(i);
-            const bool nearby = r.adjusted(-35, -35, 35, 35).contains(hover);
-            // Show every selectable word on every output, including before the pointer enters
-            // that window. A dark outer edge keeps the outline visible over light screenshots.
+            // Words stay quiet away from the pointer: a faint tick under each one marks what
+            // can be picked, on every output and before the pointer arrives. Outlines grow in
+            // near the pointer and stay on the selection, so the page never becomes a grid.
+            qreal nearness = selected ? 1 : 0;
+            if (!selected && pointerInside) {
+                const qreal dx = qMax(0.0, qMax(r.left() - hover.x(), hover.x() - r.right()));
+                const qreal dy = qMax(0.0, qMax(r.top() - hover.y(), hover.y() - r.bottom()));
+                nearness = qBound(0.0, 1 - std::hypot(dx, dy) / 60, 1.0);
+            }
+            if (nearness < 1) {
+                p.setPen(QPen(QColor(72, 132, 255, int(150 * (1 - nearness))), 1.5, Qt::SolidLine,
+                              Qt::RoundCap));
+                p.drawLine(QPointF(r.left() + 2, r.bottom() + 1),
+                           QPointF(r.right() - 2, r.bottom() + 1));
+            }
+            if (nearness <= 0)
+                continue;
+            // A dark outer edge keeps the outline visible over light screenshots.
             p.setBrush(Qt::NoBrush);
-            p.setPen(QPen(QColor(10, 25, 45, 110), selected || nearby ? 3 : 2.5));
+            p.setPen(QPen(QColor(10, 25, 45, int(110 * nearness)), 3));
             p.drawRoundedRect(r, 2, 2);
             p.setPen(
-                QPen(selected ? QColor(106, 175, 255) : QColor(155, 205, 255, nearby ? 240 : 165),
-                     selected || nearby ? 1.5 : 1));
-            p.setBrush(chosen.contains(i) ? QColor(50, 130, 255, 100) : Qt::transparent);
+                QPen(selected ? QColor(106, 175, 255) : QColor(155, 205, 255, int(240 * nearness)),
+                     1.5));
+            p.setBrush(selected ? QColor(50, 130, 255, 100) : Qt::transparent);
             p.drawRoundedRect(r, 2, 2);
         }
         if (dragging) {
@@ -1329,6 +1439,7 @@ class SnapshotView : public QWidget {
         if (e->button() != Qt::LeftButton)
             return;
         setFocus();
+        retireHint();
         keepSelection = e->modifiers().testFlag(Qt::ShiftModifier) ||
                         e->modifiers().testFlag(Qt::ControlModifier);
         dragging = true;
@@ -1342,6 +1453,7 @@ class SnapshotView : public QWidget {
             return;
         }
         hover = e->position();
+        pointerInside = true;
         update();
         if (panning) {
             pan += e->position() - panStart;
@@ -1417,6 +1529,11 @@ class SnapshotView : public QWidget {
         } else
             finish();
     }
+    void leaveEvent(QEvent *event) override {
+        QWidget::leaveEvent(event);
+        pointerInside = false;
+        update();
+    }
     void wheelEvent(QWheelEvent *e) override {
         if (expandedReader()) {
             e->accept();
@@ -1445,6 +1562,7 @@ class SnapshotView : public QWidget {
             send({{"type", "cancel"}});
         }
         if (e->matches(QKeySequence::SelectAll)) {
+            retireHint();
             for (int i = 0; i < words.size(); ++i)
                 chosen.insert(i);
             syncActions();
@@ -1505,6 +1623,9 @@ class SnapshotView : public QWidget {
         for (auto w : words)
             recognized << w.toObject()["text"].toString();
         setAccessibleDescription(recognized.join(' '));
+        // The default place may now cover text; a place the user chose stays.
+        placeToolbar();
+        keepCardsClear();
         updateHint(true);
         if (pending || dragging) {
             choose();
@@ -1567,12 +1688,19 @@ class SnapshotView : public QWidget {
         for (auto *action : {selectAllAction, copyAction, keepOpenAction, openAction})
             controls->addWidget(action);
         controls->addWidget(new SnapshotDivider);
-        targetChip = button({}, "snapshotTargetChip");
-        targetChip->setProperty("dropdown", true);
-        targetChip->setFixedHeight(30);
-        targetChip->setFocusPolicy(Qt::TabFocus);
-        controls->addWidget(targetChip);
-        controls->addSpacing(6);
+        // The target language is the shared searchable picker itself, not a panel around it:
+        // click or Tab to it and type, and the list opens under the field.
+        auto *arrow = label("→", "muted");
+        arrow->setAccessibleName({});
+        controls->addSpacing(4);
+        controls->addWidget(arrow);
+        sessionTarget = static_cast<LanguagePicker *>(languages(false));
+        compactLanguage(sessionTarget, "snapshotSessionTarget");
+        sessionTarget->setAccessibleName(UiText::tr("Target language for new selections"));
+        sessionTarget->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+        sessionTarget->setFixedHeight(30);
+        controls->addWidget(sessionTarget);
+        controls->addSpacing(4);
         primaryAction = button(UiText::tr("Translate all"), "primary");
         primaryAction->setFocusPolicy(Qt::TabFocus);
         {
@@ -1641,48 +1769,36 @@ class SnapshotView : public QWidget {
                          UiText::tr("Search an area of this screenshot on the web"));
         moreMenu->setMinimumWidth(228);
 
-        // The target language chip opens the shared searchable picker in a small panel.
-        targetMenu = new SnapshotPopover(this, "snapshotTargetMenu");
-        targetMenu->setAccessibleName(UiText::tr("Target language for new selections"));
-        auto *targetLayout = new QVBoxLayout(targetMenu);
-        targetLayout->setContentsMargins(12, 10, 12, 12);
-        targetLayout->setSpacing(8);
-        targetLayout->addWidget(label(UiText::tr("Translate new selections into"), "muted"));
-        sessionTarget = languages(false);
-        sessionTarget->setObjectName("snapshotSessionTarget");
-        sessionTarget->setAccessibleName(UiText::tr("Target language for new selections"));
-        // As wide as the suggestion list, which then opens flush under the field.
-        sessionTarget->setMinimumWidth(290);
-        setLanguage(sessionTarget, sharedSession->target);
-        targetLayout->addWidget(sessionTarget);
         syncTargetChip();
         syncActions();
+        lastHint = hintText();
+        updateHint();
         notify(UiText::tr("Select text · Reading screen…"));
+        hintShowing = true;
 
-        for (auto *panel : {moreMenu, targetMenu})
-            panel->visibilityChanged = [this] {
-                const bool menuOpen = moreMenu->isVisible();
-                {
-                    const QSignalBlocker blocker(moreAction);
-                    moreAction->setChecked(menuOpen);
-                }
-                toolbar->engaged = menuOpen || targetMenu->isVisible();
-                toolbar->refresh();
-            };
+        moreMenu->visibilityChanged = [this] {
+            const bool menuOpen = moreMenu->isVisible();
+            {
+                const QSignalBlocker blocker(moreAction);
+                moreAction->setChecked(menuOpen);
+            }
+            toolbar->engaged = menuOpen;
+            toolbar->refresh();
+        };
         toolbar->dragStarted = [this] { closePanels(); };
         toolbar->moved = [this] {
             const QSize free = size() - toolbar->size();
             toolbarFraction = {free.width() > 0 ? qreal(toolbar->x()) / free.width() : .5,
                                free.height() > 0 ? qreal(toolbar->y()) / free.height() : 0};
-            for (auto &region : regions)
-                if (!region.card->isReading())
-                    region.card->move(boundedPosition(region.card->pos(), region.card->size()));
+            keepCardsClear();
             placeToast();
             update();
         };
+        // Back to the default place, which again avoids covering text.
         toolbar->reset = [this] {
             placeToolbar();
-            toolbar->moved();
+            keepCardsClear();
+            update();
         };
         placeToolbar();
         connect(zoomOut, &QPushButton::clicked, this,
@@ -1691,6 +1807,7 @@ class SnapshotView : public QWidget {
                 [this] { setZoom(zoom * 1.4, rect().center()); });
         connect(fit, &QPushButton::clicked, this, [this] { setZoom(1, rect().center()); });
         connect(selectAllAction, &QPushButton::clicked, this, [this] {
+            retireHint();
             for (int i = 0; i < words.size(); ++i)
                 chosen.insert(i);
             syncActions();
@@ -1706,20 +1823,24 @@ class SnapshotView : public QWidget {
                 modifiers.testFlag(Qt::ShiftModifier) || modifiers.testFlag(Qt::ControlModifier);
             finish();
         });
-        connect(targetChip, &QPushButton::clicked, this,
-                [this] { togglePanel(targetMenu, targetChip); });
         connect(moreAction, &QPushButton::clicked, this,
                 [this] { togglePanel(moreMenu, moreAction); });
-        connect(sessionTarget, &QComboBox::activated, this, [this] {
-            sharedSession->target = languageValue(sessionTarget);
-            syncTargetChip();
-            if (targetMenu->isVisible()) {
-                targetMenu->hide();
-                setFocus();
-            }
+        const auto chooseTarget = [this] {
+            const auto value = languageValue(sessionTarget);
+            if (value.isEmpty())
+                return;
+            sharedSession->target = value;
+            // Back to the screenshot, so its shortcuts work again.
+            setFocus();
             for (auto view : sharedSession->views)
                 if (view)
                     view->syncSession();
+        };
+        connect(sessionTarget, &QComboBox::activated, this, chooseTarget);
+        // A typed provider tag ("pt-BR") is committed when the field is left.
+        connect(sessionTarget->lineEdit(), &QLineEdit::editingFinished, this, [this, chooseTarget] {
+            if (languageValue(sessionTarget) != sharedSession->target)
+                chooseTarget();
         });
         connect(keepOpenAction, &QPushButton::toggled, this, [this](bool checked) {
             sharedSession->keepOpen = checked;
