@@ -14,6 +14,10 @@ pub struct ProviderProfile {
     pub cli_args: Vec<String>,
     pub cli_free_only: bool,
     pub timeout_seconds: u64,
+    /// DeepL formality preference: empty (default), `prefer_more` or `prefer_less`.
+    pub formality: String,
+    /// Optional contact address MyMemory accepts (`de=`) to raise its free daily quota.
+    pub email: String,
 }
 impl Default for ProviderProfile {
     fn default() -> Self {
@@ -26,6 +30,8 @@ impl Default for ProviderProfile {
             cli_args: vec![],
             cli_free_only: true,
             timeout_seconds: 90,
+            formality: String::new(),
+            email: String::new(),
         }
     }
 }
@@ -91,6 +97,19 @@ pub struct Config {
     pub ui_language: String,
     pub reduce_transparency: bool,
     pub reduce_motion: bool,
+    /// DeepL formality preference: empty (default), `prefer_more` or `prefer_less`.
+    pub formality: String,
+    /// Optional contact address sent to MyMemory (`de=`) to raise its free daily quota.
+    /// Empty by default; only the MyMemory provider sends it.
+    pub email: String,
+    /// Replaces built-in service URLs (`ollama`, `google`, `mymemory`) for tests. Never read
+    /// from or written to settings, so stale saved URLs cannot redirect these services.
+    #[serde(skip)]
+    pub service_endpoints: BTreeMap<String, String>,
+    /// Set by `provider::resolve_auto`: the provider was chosen by Automatic mode, which may
+    /// fall back to the next engine in its chain. Never saved.
+    #[serde(skip)]
+    pub automatic: bool,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -147,6 +166,10 @@ impl Default for Config {
             ui_language: "system".into(),
             reduce_transparency: false,
             reduce_motion: false,
+            formality: String::new(),
+            email: String::new(),
+            service_endpoints: BTreeMap::new(),
+            automatic: false,
         }
     }
 }
@@ -299,17 +322,21 @@ impl Config {
                 );
             }
         }
-        if ![
-            "auto",
-            "ollama",
-            "compatible",
-            "libretranslate",
-            "mymemory",
-            "cli",
-        ]
-        .contains(&self.provider.as_str())
-        {
+        if !crate::provider::PROVIDERS.contains(&self.provider.as_str()) {
             bail!("Unknown translation provider.");
+        }
+        if !["", "prefer_more", "prefer_less"].contains(&self.formality.as_str()) {
+            bail!("Choose default, more formal, or less formal wording.");
+        }
+        let email = self.email.trim();
+        if !email.is_empty()
+            && (email.len() > 254
+                || email.contains(char::is_whitespace)
+                || !email
+                    .split_once('@')
+                    .is_some_and(|(user, domain)| !user.is_empty() && domain.contains('.')))
+        {
+            bail!("Enter a valid email address for MyMemory, or leave it empty.");
         }
         if self.provider == "cli" && self.cli_program.trim().is_empty() {
             bail!("Choose the CLI executable.");

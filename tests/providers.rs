@@ -1,0 +1,783 @@
+//! Online translation providers: chunking, response parsing, language detection, and the
+//! Automatic chain. Network tests use local mock servers only; no text leaves the machine.
+use ranslator::{
+    config::Config,
+    language,
+    provider::{self, chunk, deepl, google, lingva, mymemory},
+};
+use serde_json::{Value, json};
+use std::{
+    io::{Read, Write},
+    net::TcpListener,
+    sync::{Arc, Mutex, atomic::AtomicBool},
+    time::Duration,
+};
+
+fn never() -> Arc<AtomicBool> {
+    Arc::new(AtomicBool::new(false))
+}
+
+// ---------- chunking ----------
+
+fn assert_chunks(text: &str, max: usize, measure: chunk::Measure) -> Vec<&str> {
+    let pieces = chunk::split(text, max, measure);
+    assert_eq!(pieces.concat(), text, "chunks must reproduce the source");
+    for piece in &pieces {
+        let size = match measure {
+            chunk::Measure::Bytes => piece.len(),
+            chunk::Measure::Chars => piece.chars().count(),
+        };
+        assert!(size <= max, "chunk of {size} exceeds {max}: {piece:?}");
+        assert!(!piece.is_empty());
+    }
+    pieces
+}
+
+#[test]
+fn short_text_is_one_chunk() {
+    assert_eq!(
+        assert_chunks("Hello world.", 500, chunk::Measure::Bytes),
+        ["Hello world."]
+    );
+    assert!(chunk::split("", 500, chunk::Measure::Bytes).is_empty());
+}
+
+#[test]
+fn chunks_split_after_sentences_not_inside_words() {
+    let text = "This is a synthetic sentence number one. ".repeat(30);
+    let pieces = assert_chunks(&text, 500, chunk::Measure::Bytes);
+    assert!(pieces.len() >= 3);
+    for piece in &pieces {
+        assert!(piece.ends_with(". "), "split inside a sentence: {piece:?}");
+    }
+}
+
+#[test]
+fn cyrillic_chunks_respect_byte_limit_and_char_boundaries() {
+    // ~1200 bytes: two bytes per Cyrillic letter.
+    let text = "Это синтетическое предложение. ".repeat(21);
+    let pieces = assert_chunks(&text, 500, chunk::Measure::Bytes);
+    assert_eq!(pieces.len(), 3);
+    for piece in &pieces {
+        assert!(piece.ends_with(". "));
+    }
+}
+
+#[test]
+fn cjk_without_spaces_splits_after_full_width_punctuation() {
+    let text = "这是一个用于测试的句子。".repeat(40);
+    let pieces = assert_chunks(&text, 500, chunk::Measure::Bytes);
+    for piece in &pieces {
+        assert!(piece.ends_with('。'), "{piece:?}");
+    }
+    // No punctuation or spaces at all: hard cut on a character boundary.
+    let unbroken = "漢".repeat(400);
+    let pieces = assert_chunks(&unbroken, 500, chunk::Measure::Bytes);
+    assert!(pieces.iter().all(|piece| piece.len() % 3 == 0));
+}
+
+#[test]
+fn paragraphs_are_preferred_and_character_limits_count_chars() {
+    let paragraph = "Word ".repeat(70);
+    let text = format!("{paragraph}\n\n{paragraph}");
+    let pieces = assert_chunks(&text, 400, chunk::Measure::Chars);
+    assert!(pieces[0].ends_with("\n\n"), "{:?}", pieces[0]);
+    // Exactly at the limit stays whole; one more character splits.
+    let exact = "é".repeat(100);
+    assert_eq!(assert_chunks(&exact, 100, chunk::Measure::Chars).len(), 1);
+    assert_eq!(
+        assert_chunks(&format!("{exact}é"), 100, chunk::Measure::Chars).len(),
+        2
+    );
+    assert_eq!(assert_chunks(&exact, 200, chunk::Measure::Bytes).len(), 1);
+    assert_eq!(assert_chunks(&exact, 199, chunk::Measure::Bytes).len(), 2);
+}
+
+// ---------- language detection ----------
+
+#[test]
+fn short_ui_strings_are_detected_among_the_users_languages() {
+    let mine = ["ru", "en", "eng+rus+ukr"];
+    for (text, expected) in [
+        ("OK", "en"),
+        ("Save", "en"),
+        ("Settings", "en"),
+        ("Open", "en"),
+        ("Cancel", "en"),
+        ("Hello world", "en"),
+        ("error: file not found", "en"),
+        ("Да", "ru"),
+        ("Настройки", "ru"),
+        ("Налаштування", "uk"),
+        ("Привіт, як справи? Що нового? Їжак", "uk"),
+    ] {
+        assert_eq!(
+            language::detect_among(text, &mine).as_deref(),
+            Some(expected),
+            "{text}"
+        );
+    }
+    assert_eq!(language::detect_among("12345 + 6", &mine), None);
+    // A reliable guess outside the user's languages still wins.
+    assert_eq!(
+        language::detect_among(
+            "Dies ist ein vollständiger deutscher Satz über das Übersetzen von Texten am Computer.",
+            &mine
+        )
+        .as_deref(),
+        Some("de")
+    );
+    // Scripts used by a single language need no allowlist.
+    assert_eq!(
+        language::detect_among("こんにちは", &mine).as_deref(),
+        Some("ja")
+    );
+}
+
+// ---------- response parsing ----------
+
+#[test]
+fn google_response_joins_segments_and_reports_detected_language() {
+    let value = json!([
+        [
+            ["Привет, мир. ", "Hello world. ", null, null, 10],
+            [
+                "Как вы?",
+                "How are you?",
+                null,
+                null,
+                10,
+                null,
+                null,
+                [[]],
+                [[["x", "y"]]]
+            ]
+        ],
+        null,
+        "en",
+        null,
+        null,
+        null,
+        0.98,
+        [],
+        [["en"], null, [0.98], ["en"]]
+    ]);
+    let (text, detected) = google::parse(&value).unwrap();
+    assert_eq!(text, "Привет, мир. Как вы?");
+    assert_eq!(detected.as_deref(), Some("en"));
+    let (_, detected) = google::parse(&json!([[["你好", "Hello"]], null, "zh-CN"])).unwrap();
+    assert_eq!(detected.as_deref(), Some("zh"));
+    for invalid in [json!(null), json!([]), json!([[]]), json!([[[null, "x"]]])] {
+        assert!(google::parse(&invalid).is_err(), "{invalid}");
+    }
+    assert_eq!(google::code("zh"), "zh-CN");
+    assert_eq!(google::code("ru"), "ru");
+}
+
+#[test]
+fn mymemory_in_body_errors_are_actionable() {
+    for (value, expected) in [
+        (
+            json!({"responseStatus":"403","responseDetails":"PLEASE SELECT TWO DISTINCT LANGUAGES","responseData":{"translatedText":"PLEASE SELECT TWO DISTINCT LANGUAGES"}}),
+            "same",
+        ),
+        (
+            json!({"responseStatus":"403","responseDetails":"'AUTO' IS AN INVALID SOURCE LANGUAGE . EXAMPLE: LANGPAIR=EN|IT","responseData":{"translatedText":"'AUTO' IS AN INVALID SOURCE LANGUAGE"}}),
+            "does not support this language pair",
+        ),
+        (
+            json!({"responseStatus":403,"responseDetails":"QUERY LENGTH LIMIT EXCEEDED. MAX ALLOWED QUERY : 500 CHARS","responseData":{"translatedText":"QUERY LENGTH LIMIT EXCEEDED"}}),
+            "too long",
+        ),
+        (
+            json!({"responseStatus":200,"quotaFinished":false,"responseData":{"translatedText":"MYMEMORY WARNING: YOU USED ALL AVAILABLE FREE TRANSLATIONS FOR TODAY. NEXT AVAILABLE IN  10 HOURS 05 MINUTES 07 SECONDS VISIT HTTPS://MYMEMORY.TRANSLATED.NET/DOC/USAGELIMITS.PHP TO TRANSLATE MORE"}}),
+            "quota",
+        ),
+        (
+            json!({"responseStatus":"429","responseData":{"translatedText":""}}),
+            "quota",
+        ),
+        (
+            json!({"responseStatus":"500","responseData":{"translatedText":"x"}}),
+            "status 500",
+        ),
+        (
+            json!({"responseStatus":200,"responseData":{"translatedText":" "}}),
+            "no translation",
+        ),
+    ] {
+        let error = mymemory::parse(&value).unwrap_err().to_string();
+        assert!(error.contains(expected), "{value}: {error}");
+        assert!(!error.contains("MYMEMORY.TRANSLATED.NET"));
+    }
+    let quota = mymemory::parse(&json!({"responseStatus":200,"responseData":{"translatedText":"MYMEMORY WARNING: YOU USED ALL AVAILABLE FREE TRANSLATIONS FOR TODAY. NEXT AVAILABLE IN  10 HOURS 05 MINUTES 07 SECONDS VISIT X"}}))
+        .unwrap_err()
+        .to_string();
+    assert!(quota.contains("10 hours 05 minutes 07 seconds"), "{quota}");
+    let (text, detected) = mymemory::parse_with_language(
+        &json!({"responseStatus":200,"responseData":{"translatedText":"Привет","detectedLanguage":"en"}}),
+    )
+    .unwrap();
+    assert_eq!(text, "Привет");
+    assert_eq!(detected.as_deref(), Some("en"));
+}
+
+#[test]
+fn deepl_endpoint_follows_the_key_type_unless_overridden() {
+    assert_eq!(deepl::endpoint("abc-123:fx", ""), deepl::FREE_ENDPOINT);
+    assert_eq!(deepl::endpoint(" abc-123:fx \n", ""), deepl::FREE_ENDPOINT);
+    assert_eq!(deepl::endpoint("abc-123", ""), deepl::PRO_ENDPOINT);
+    assert_eq!(
+        deepl::endpoint("abc:fx", "https://proxy.example/"),
+        "https://proxy.example"
+    );
+    assert_eq!(deepl::code("pt"), "PT");
+    let (text, detected) =
+        deepl::parse(&json!({"translations":[{"detected_source_language":"EN","text":"Hallo"}]}))
+            .unwrap();
+    assert_eq!((text.as_str(), detected.as_deref()), ("Hallo", Some("en")));
+    assert!(deepl::parse(&json!({"translations":[]})).is_err());
+}
+
+#[test]
+fn lingva_encodes_text_as_a_single_path_segment() {
+    assert_eq!(lingva::encode_segment("a/b c?é"), "a%2Fb%20c%3F%C3%A9");
+    let (text, detected) =
+        lingva::parse(&json!({"translation":"Hallo","info":{"detectedSource":"en"}})).unwrap();
+    assert_eq!((text.as_str(), detected.as_deref()), ("Hallo", Some("en")));
+    assert!(lingva::parse(&json!({"error":"x"})).is_err());
+}
+
+// ---------- mock servers ----------
+
+struct Request {
+    line: String,
+    headers: String,
+    body: Vec<u8>,
+}
+
+/// Serves one scripted response per connection, in order, and records the requests.
+fn serve(responses: Vec<(u16, String)>) -> (String, Arc<Mutex<Vec<Request>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let recorded = log.clone();
+    std::thread::spawn(move || {
+        for (status, response) in responses {
+            let Ok((mut stream, _)) = listener.accept() else {
+                return;
+            };
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut input = Vec::new();
+            let (head, body) = loop {
+                let mut bytes = [0; 8192];
+                let length = stream.read(&mut bytes).unwrap_or(0);
+                if length == 0 {
+                    break (String::from_utf8_lossy(&input).into_owned(), Vec::new());
+                }
+                input.extend_from_slice(&bytes[..length]);
+                if let Some(end) = input.windows(4).position(|part| part == b"\r\n\r\n") {
+                    let head = String::from_utf8_lossy(&input[..end]).into_owned();
+                    let length = head
+                        .to_lowercase()
+                        .lines()
+                        .find_map(|line| line.strip_prefix("content-length:").map(str::to_owned))
+                        .map_or(0, |value| value.trim().parse::<usize>().unwrap());
+                    if input.len() >= end + 4 + length {
+                        break (head, input[end + 4..end + 4 + length].to_vec());
+                    }
+                }
+            };
+            let mut lines = head.lines();
+            recorded.lock().unwrap().push(Request {
+                line: lines.next().unwrap_or_default().into(),
+                headers: lines.collect::<Vec<_>>().join("\n"),
+                body,
+            });
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status} Fixture\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
+                response.len()
+            );
+        }
+    });
+    (base, log)
+}
+
+fn query_value(line: &str, key: &str) -> Option<String> {
+    let target = line.split(' ').nth(1)?;
+    let query = target.split_once('?')?.1;
+    query.split('&').find_map(|pair| {
+        let (name, value) = pair.split_once('=')?;
+        (name == key).then(|| decode(value))
+    })
+}
+
+fn decode(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut output = Vec::new();
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'%' => {
+                output.push(u8::from_str_radix(&value[index + 1..index + 3], 16).unwrap());
+                index += 3;
+            }
+            b'+' => {
+                output.push(b' ');
+                index += 1;
+            }
+            byte => {
+                output.push(byte);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8(output).unwrap()
+}
+
+fn with_services(services: &[(&str, &str)], provider: &str) -> Config {
+    let mut config = Config {
+        provider: provider.into(),
+        preferred_language: "ru".into(),
+        fallback_language: "en".into(),
+        ocr_languages: "eng+rus".into(),
+        ..Config::default()
+    };
+    for (id, url) in services {
+        config.service_endpoints.insert((*id).into(), (*url).into());
+    }
+    config
+}
+
+fn google_reply(text: &str, detected: &str) -> String {
+    json!([[[text, "source", null, null, 10]], null, detected]).to_string()
+}
+
+#[test]
+fn google_sends_long_text_in_form_bodies_and_reports_the_detected_source() {
+    let first = "Synthetic sentence for chunking. ".repeat(140); // > 4500 chars
+    let (base, log) = serve(vec![
+        (200, google_reply("Часть один.", "en")),
+        (200, google_reply("Часть два.", "en")),
+    ]);
+    let config = with_services(&[("google", &format!("{base}/translate"))], "google");
+    let result = provider::translate(&config, &first, None, None, &never()).unwrap();
+    assert_eq!(result.provider, "google");
+    assert_eq!(result.source, "en");
+    assert_eq!(result.target, "ru");
+    assert_eq!(result.text, "Часть один. Часть два.");
+    let requests = log.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    for request in requests.iter() {
+        assert!(request.line.starts_with("POST /translate?"));
+        assert_eq!(query_value(&request.line, "sl").as_deref(), Some("auto"));
+        assert_eq!(query_value(&request.line, "tl").as_deref(), Some("ru"));
+        assert_eq!(query_value(&request.line, "client").as_deref(), Some("gtx"));
+        let body = String::from_utf8(request.body.clone()).unwrap();
+        let q = decode(body.strip_prefix("q=").unwrap());
+        assert!(q.chars().count() <= google::CHUNK_CHARS);
+        assert!(q.ends_with("chunking."), "split inside a sentence");
+    }
+}
+
+#[test]
+fn google_retries_one_transient_server_error() {
+    let (base, log) = serve(vec![
+        (503, "{}".into()),
+        (200, google_reply("Привет", "en")),
+    ]);
+    let config = with_services(&[("google", &base)], "google");
+    let result = provider::translate(&config, "Hello", None, None, &never()).unwrap();
+    assert_eq!(result.text, "Привет");
+    assert_eq!(log.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn google_rate_limit_is_reported_without_falling_back() {
+    let (google, _) = serve(vec![(429, "private-server-body".into())]);
+    let (memory, memory_log) = serve(vec![(200, "{}".into())]);
+    let config = with_services(&[("google", &google), ("mymemory", &memory)], "google");
+    let error = provider::translate(&config, "Hello there", None, None, &never())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("Google Translate") && error.contains("rate limit"),
+        "{error}"
+    );
+    assert!(error.contains("Automatic or another provider"), "{error}");
+    assert!(!error.contains("private-server-body"));
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(
+        memory_log.lock().unwrap().is_empty(),
+        "explicit provider must not fall back"
+    );
+}
+
+#[test]
+fn google_answer_in_the_target_language_switches_to_the_fallback() {
+    // Local detection guesses English, but Google finds Russian: translate into English.
+    let (base, log) = serve(vec![
+        (200, google_reply("Привет", "ru")),
+        (200, google_reply("Hello", "ru")),
+    ]);
+    let config = with_services(&[("google", &base)], "google");
+    let result = provider::translate(&config, "Privet", None, None, &never()).unwrap();
+    assert_eq!(
+        (result.text.as_str(), result.target.as_str()),
+        ("Hello", "en")
+    );
+    let requests = log.lock().unwrap();
+    assert_eq!(query_value(&requests[1].line, "tl").as_deref(), Some("en"));
+}
+
+#[test]
+fn mymemory_uses_detected_pairs_and_chunks_cyrillic() {
+    let reply = |text: &str| {
+        json!({"responseStatus":200,"responseData":{"translatedText":text}}).to_string()
+    };
+    let (base, log) = serve(vec![
+        (200, reply("Save it")),
+        (200, reply("Settings")),
+        (200, reply("One.")),
+        (200, reply("Two.")),
+        (200, reply("Three.")),
+    ]);
+    let config = with_services(&[("mymemory", &base)], "mymemory");
+    let save = provider::translate(&config, "Save", None, None, &never()).unwrap();
+    assert_eq!((save.source.as_str(), save.target.as_str()), ("en", "ru"));
+    let settings = provider::translate(&config, "Настройки", None, None, &never()).unwrap();
+    assert_eq!(
+        (settings.source.as_str(), settings.target.as_str()),
+        ("ru", "en")
+    );
+    let long = "Это синтетическое предложение. ".repeat(21);
+    let result = provider::translate(&config, &long, None, None, &never()).unwrap();
+    assert_eq!(result.text, "One. Two. Three.");
+    let requests = log.lock().unwrap();
+    assert_eq!(
+        query_value(&requests[0].line, "langpair").as_deref(),
+        Some("en|ru")
+    );
+    assert_eq!(
+        query_value(&requests[1].line, "langpair").as_deref(),
+        Some("ru|en")
+    );
+    for request in &requests[2..] {
+        let q = query_value(&request.line, "q").unwrap();
+        assert!(
+            q.len() <= mymemory::CHUNK_BYTES && !q.is_empty(),
+            "{}",
+            q.len()
+        );
+        assert_eq!(
+            query_value(&request.line, "langpair").as_deref(),
+            Some("ru|en")
+        );
+        assert!(query_value(&request.line, "de").is_none());
+    }
+}
+
+#[test]
+fn mymemory_sends_optional_email_and_never_sends_auto() {
+    let reply = json!({"responseStatus":200,"responseData":{"translatedText":"Bonjour","detectedLanguage":"en"}}).to_string();
+    let (base, log) = serve(vec![(200, reply)]);
+    let mut config = with_services(&[("mymemory", &base)], "mymemory");
+    config.email = "someone@example.org".into();
+    let result = provider::translate(&config, "Hi!", Some("auto"), Some("fr"), &never()).unwrap();
+    assert_eq!(result.text, "Bonjour");
+    let requests = log.lock().unwrap();
+    let pair = query_value(&requests[0].line, "langpair").unwrap();
+    assert!(!pair.starts_with("auto|"), "{pair}");
+    assert_eq!(
+        query_value(&requests[0].line, "de").as_deref(),
+        Some("someone@example.org")
+    );
+}
+
+#[test]
+fn mymemory_quota_and_same_language_errors_are_distinct() {
+    let (base, _) = serve(vec![
+        (429, "{}".into()),
+        (
+            200,
+            json!({"responseStatus":"403","responseDetails":"PLEASE SELECT TWO DISTINCT LANGUAGES","responseData":{"translatedText":"PLEASE SELECT TWO DISTINCT LANGUAGES"}}).to_string(),
+        ),
+        (200, "<html>private-page</html>".into()),
+    ]);
+    let config = with_services(&[("mymemory", &base)], "mymemory");
+    let quota = provider::translate(&config, "Good morning everyone", None, None, &never())
+        .unwrap_err()
+        .to_string();
+    assert!(quota.contains("quota"), "{quota}");
+    let same = provider::translate(&config, "Good evening everyone", Some("de"), None, &never())
+        .unwrap_err()
+        .to_string();
+    assert!(same.contains("same"), "{same}");
+    let html = provider::translate(&config, "Good night everyone", None, None, &never())
+        .unwrap_err()
+        .to_string();
+    assert!(html.contains("unexpected"), "{html}");
+    assert!(!html.contains("private-page"));
+}
+
+#[test]
+fn text_without_letters_passes_through_without_a_request() {
+    let (base, log) = serve(vec![(200, "{}".into())]);
+    let config = with_services(&[("mymemory", &base)], "mymemory");
+    let result = provider::translate(&config, " 12345 ", None, None, &never()).unwrap();
+    assert_eq!(result.text, "12345");
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(log.lock().unwrap().is_empty());
+}
+
+/// Reliability audit, section B: preferred ru, fallback en, OCR eng+rus+ukr. whatlang alone
+/// routed these as tur|ru ("Save" → "Саве"), nld|ru, bg|ru (Russian "translated" into
+/// Russian) and bel|ru, and failed on "12345".
+#[test]
+fn audit_strings_route_to_sensible_mymemory_pairs() {
+    let cases = [
+        ("Save", "en|ru"),
+        ("Hello world", "en|ru"),
+        ("OK", "en|ru"),
+        ("Настройки", "ru|en"),
+        ("Налаштування", "uk|ru"),
+    ];
+    let reply =
+        json!({"responseStatus":200,"responseData":{"translatedText":"Translated"}}).to_string();
+    let (base, log) = serve(cases.iter().map(|_| (200, reply.clone())).collect());
+    let mut config = with_services(&[("mymemory", &base)], "mymemory");
+    config.ocr_languages = "eng+rus+ukr".into();
+    for (text, pair) in cases {
+        let result = provider::translate(&config, text, None, None, &never()).unwrap();
+        let (source, target) = pair.split_once('|').unwrap();
+        assert_eq!(
+            (result.source.as_str(), result.target.as_str()),
+            (source, target),
+            "{text}"
+        );
+        assert_eq!(result.text, "Translated");
+        let requests = log.lock().unwrap();
+        let sent = requests.last().unwrap();
+        assert_eq!(query_value(&sent.line, "q").as_deref(), Some(text));
+        assert_eq!(query_value(&sent.line, "langpair").as_deref(), Some(pair));
+    }
+    // Digits alone pass through unchanged, without a request or an error.
+    let digits = provider::translate(&config, "12345", None, None, &never()).unwrap();
+    assert_eq!(
+        (
+            digits.text.as_str(),
+            digits.source.as_str(),
+            digits.target.as_str()
+        ),
+        ("12345", "auto", "ru")
+    );
+    assert_eq!(log.lock().unwrap().len(), cases.len());
+}
+
+#[test]
+fn deepl_sends_key_header_formality_and_parses_detection() {
+    let (base, log) = serve(vec![(
+        200,
+        json!({"translations":[{"detected_source_language":"EN","text":"Guten Tag"}]}).to_string(),
+    )]);
+    let config = Config {
+        provider: "deepl".into(),
+        endpoint: base,
+        api_key: "private-key:fx".into(),
+        api_key_env: String::new(),
+        formality: "prefer_more".into(),
+        ..Config::default()
+    };
+    let result = provider::translate(&config, "Good day", None, Some("de"), &never()).unwrap();
+    assert_eq!(
+        (result.text.as_str(), result.source.as_str()),
+        ("Guten Tag", "en")
+    );
+    let requests = log.lock().unwrap();
+    assert!(requests[0].line.starts_with("POST /v2/translate "));
+    assert!(
+        requests[0]
+            .headers
+            .to_lowercase()
+            .contains("authorization: deepl-auth-key private-key:fx")
+    );
+    let body: Value = serde_json::from_slice(&requests[0].body).unwrap();
+    assert_eq!(body["text"], json!(["Good day"]));
+    assert_eq!(body["target_lang"], "DE");
+    assert_eq!(body["formality"], "prefer_more");
+    assert!(body.get("source_lang").is_none());
+}
+
+#[test]
+fn deepl_quota_and_key_errors_are_specific() {
+    for (status, expected) in [(456, "quota"), (403, "API key")] {
+        let (base, _) = serve(vec![(status, "private-server-body".into())]);
+        let config = Config {
+            provider: "deepl".into(),
+            endpoint: base,
+            api_key: "private-key".into(),
+            api_key_env: String::new(),
+            ..Config::default()
+        };
+        let error = provider::translate(&config, "Good day", None, Some("de"), &never())
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(expected), "{status}: {error}");
+        assert!(!error.contains("private-"));
+    }
+    let missing = Config {
+        provider: "deepl".into(),
+        api_key_env: String::new(),
+        ..Config::default()
+    };
+    assert!(
+        provider::translate(&missing, "Good day", None, Some("de"), &never())
+            .unwrap_err()
+            .to_string()
+            .contains("DeepL API key")
+    );
+}
+
+#[test]
+fn lingva_requests_use_the_configured_instance() {
+    let (base, log) = serve(vec![(
+        200,
+        json!({"translation":"Hallo Welt","info":{"detectedSource":"en"}}).to_string(),
+    )]);
+    let config = Config {
+        provider: "lingva".into(),
+        endpoint: format!("{base}/"),
+        ..Config::default()
+    };
+    let result = provider::translate(&config, "Hello/world", None, Some("de"), &never()).unwrap();
+    assert_eq!(
+        (result.text.as_str(), result.source.as_str()),
+        ("Hallo Welt", "en")
+    );
+    assert!(
+        log.lock().unwrap()[0]
+            .line
+            .starts_with("GET /api/v1/auto/de/Hello%2Fworld ")
+    );
+}
+
+// ---------- Automatic chain ----------
+
+fn ollama_tags() -> String {
+    json!({"models":[{"name":"fixture-model"}]}).to_string()
+}
+
+#[test]
+fn automatic_mode_falls_back_from_ollama_to_google_and_reports_the_provider() {
+    // Ollama lists a model, then fails the chat request; Google answers.
+    let (ollama, ollama_log) = serve(vec![(200, ollama_tags()), (404, "{}".into())]);
+    let (google, google_log) = serve(vec![(200, google_reply("Привет", "en"))]);
+    let config = with_services(&[("ollama", &ollama), ("google", &google)], "auto");
+    let resolved = provider::resolve_auto(&config);
+    assert_eq!(resolved.provider, "ollama");
+    assert_eq!(resolved.model, "fixture-model");
+    let result = provider::translate(&resolved, "Hello there", None, None, &never()).unwrap();
+    assert_eq!(result.provider, "google");
+    assert_eq!(result.text, "Привет");
+    assert_eq!(ollama_log.lock().unwrap().len(), 2);
+    assert_eq!(google_log.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn automatic_mode_uses_google_then_mymemory_without_ollama() {
+    let closed = TcpListener::bind("127.0.0.1:0").unwrap();
+    let dead = format!("http://{}", closed.local_addr().unwrap());
+    drop(closed);
+    let (google, _) = serve(vec![(429, "{}".into())]);
+    let (memory, memory_log) = serve(vec![(
+        200,
+        json!({"responseStatus":200,"responseData":{"translatedText":"Привет всем"}}).to_string(),
+    )]);
+    let mut config = with_services(
+        &[
+            ("ollama", &dead),
+            ("google", &google),
+            ("mymemory", &memory),
+        ],
+        "auto",
+    );
+    // Saved settings of other providers are never forwarded to online fallbacks.
+    config.endpoint = "http://127.0.0.1:9".into();
+    config.api_key = "private-key".into();
+    config.email = "someone@example.org".into();
+    let resolved = provider::resolve_auto(&config);
+    assert_eq!(resolved.provider, "google");
+    let result = provider::translate(&config, "Hello everyone", None, None, &never()).unwrap();
+    assert_eq!(result.provider, "mymemory");
+    assert_eq!(result.text, "Привет всем");
+    let requests = memory_log.lock().unwrap();
+    assert!(!requests[0].line.contains("private-key"));
+    assert!(query_value(&requests[0].line, "de").is_none());
+}
+
+#[test]
+fn automatic_mode_reports_every_failure_when_the_chain_is_exhausted() {
+    let closed = TcpListener::bind("127.0.0.1:0").unwrap();
+    let dead = format!("http://{}", closed.local_addr().unwrap());
+    drop(closed);
+    let (google, _) = serve(vec![(429, "{}".into())]);
+    let (memory, _) = serve(vec![(429, "{}".into())]);
+    let config = with_services(
+        &[
+            ("ollama", &dead),
+            ("google", &google),
+            ("mymemory", &memory),
+        ],
+        "auto",
+    );
+    let error = provider::translate(&config, "Hello everyone", None, None, &never())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.starts_with("Automatic mode could not translate"),
+        "{error}"
+    );
+    assert!(
+        error.contains("Google Translate:") && error.contains("MyMemory:"),
+        "{error}"
+    );
+}
+
+#[test]
+fn cancellation_prevents_requests() {
+    let (google, google_log) = serve(vec![(200, google_reply("x", "en"))]);
+    let config = with_services(&[("google", &google)], "google");
+    let cancel = Arc::new(AtomicBool::new(true));
+    assert!(provider::translate(&config, "Hello", None, None, &cancel).is_err());
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(google_log.lock().unwrap().is_empty());
+}
+
+#[test]
+fn old_settings_load_with_new_provider_fields_defaulted() {
+    let config: Config = serde_json::from_value(json!({
+        "provider":"mymemory", "endpoint":"http://127.0.0.1:11434",
+        "provider_profiles": {"compatible": {"endpoint":"https://x.example/v1"}}
+    }))
+    .unwrap();
+    config.validate().unwrap();
+    assert!(config.formality.is_empty() && config.email.is_empty());
+    assert!(config.service_endpoints.is_empty() && !config.automatic);
+    let saved = serde_json::to_value(&config).unwrap();
+    assert!(saved.get("service_endpoints").is_none() && saved.get("automatic").is_none());
+    for id in ["google", "deepl", "lingva"] {
+        let mut next = config.clone();
+        next.provider = id.into();
+        next.endpoint.clear();
+        next.validate().unwrap();
+    }
+    let mut invalid = config.clone();
+    invalid.formality = "very".into();
+    assert!(invalid.validate().is_err());
+    invalid = config.clone();
+    invalid.email = "not an email".into();
+    assert!(invalid.validate().is_err());
+}

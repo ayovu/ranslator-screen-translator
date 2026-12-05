@@ -1,0 +1,109 @@
+//! Shared request handling for online services: one quick retry for transient failures,
+//! cancellation checks, bounded JSON bodies, and errors that never echo URLs, server
+//! bodies or credentials.
+use crate::process::{self, Cancellation};
+use anyhow::{Result, bail};
+use serde_json::Value;
+use std::{io::ErrorKind, sync::atomic::Ordering, thread, time::Duration};
+
+pub(crate) type Response = ureq::http::Response<ureq::Body>;
+
+pub(crate) const SUGGESTION: &str =
+    "Choose Automatic or another provider in Settings → Translation.";
+
+/// Fast failures worth repeating once: server hiccups and dropped connections. Timeouts are
+/// not retried because they already consumed the configured waiting time.
+pub(crate) fn transient(error: &ureq::Error) -> bool {
+    match error {
+        ureq::Error::StatusCode(500 | 502 | 503) => true,
+        ureq::Error::Io(error) => matches!(
+            error.kind(),
+            ErrorKind::ConnectionReset
+                | ErrorKind::ConnectionAborted
+                | ErrorKind::UnexpectedEof
+                | ErrorKind::BrokenPipe
+        ),
+        _ => false,
+    }
+}
+
+fn cancelled(cancel: &Cancellation) -> bool {
+    cancel.load(Ordering::Relaxed)
+}
+
+/// Runs `attempt`, repeating it once after a short pause when the failure is transient.
+pub(crate) fn send_with(
+    cancel: &Cancellation,
+    mut attempt: impl FnMut() -> Result<Response, ureq::Error>,
+    describe: impl Fn(ureq::Error) -> anyhow::Error,
+) -> Result<Response> {
+    if cancelled(cancel) {
+        bail!("Operation cancelled.");
+    }
+    match attempt() {
+        Err(error) if transient(&error) => {
+            for _ in 0..6 {
+                if cancelled(cancel) {
+                    bail!("Operation cancelled.");
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
+            // A status from the retry is the freshest diagnosis; if the retry could not even
+            // connect, the first failure describes the service better.
+            attempt().map_err(|retry| match retry {
+                ureq::Error::StatusCode(_) => describe(retry),
+                _ => describe(error),
+            })
+        }
+        result => result.map_err(describe),
+    }
+}
+
+pub(crate) fn send(
+    name: &str,
+    cancel: &Cancellation,
+    attempt: impl FnMut() -> Result<Response, ureq::Error>,
+) -> Result<Response> {
+    send_with(cancel, attempt, |error| service_error(name, error))
+}
+
+pub(crate) fn read_json(name: &str, mut response: Response) -> Result<Value> {
+    response
+        .body_mut()
+        .with_config()
+        .limit(process::OUTPUT_LIMIT)
+        .read_json()
+        .map_err(|_| {
+            anyhow::anyhow!(
+                "{name} returned an unexpected or oversized response. The service may be down or blocking automated requests. {SUGGESTION}"
+            )
+        })
+}
+
+/// Actionable message for a failed request to a translation service (not an LLM).
+pub(crate) fn service_error(name: &str, error: ureq::Error) -> anyhow::Error {
+    let detail = match error {
+        ureq::Error::StatusCode(400 | 422) => {
+            "rejected the request. Check the source and target languages, or select a shorter passage."
+        }
+        ureq::Error::StatusCode(401 | 403) => {
+            "refused access. Check the API key, or the service may be blocking requests from this network."
+        }
+        ureq::Error::StatusCode(404) => "endpoint was not found. Check the URL in Settings.",
+        ureq::Error::StatusCode(408 | 504) | ureq::Error::Timeout(_) => {
+            "timed out. Retry, or increase the request timeout in Settings."
+        }
+        ureq::Error::StatusCode(413 | 414) => {
+            "rejected the request size. Select a shorter passage."
+        }
+        ureq::Error::StatusCode(429) => {
+            "reached its rate limit or quota for this network or key. Wait a few minutes and retry."
+        }
+        ureq::Error::StatusCode(500..=599) => "is temporarily unavailable. Retry later.",
+        ureq::Error::HostNotFound | ureq::Error::ConnectionFailed | ureq::Error::Io(_) => {
+            "could not be reached. Check your network connection."
+        }
+        _ => "request failed. Check your network connection and retry.",
+    };
+    anyhow::anyhow!("{name} {detail} {SUGGESTION}")
+}
