@@ -4314,6 +4314,11 @@ class Window : public GlassWindow {
         Modes::setHost(std::move(modeHost));
         registerShortcuts();
     }
+    ~Window() override {
+        // Modes must never call back into a destroyed window (tests create several windows).
+        if (Modes::host().window == this)
+            Modes::setHost({});
+    }
     void launch(const QJsonObject &command) {
         // The launcher's activation token lets the requested window take focus on Wayland.
         Activation::adopt(command);
