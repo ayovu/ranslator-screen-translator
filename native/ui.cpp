@@ -960,6 +960,7 @@ class SnapshotView : public QWidget {
     QPushButton *keepOpenAction = nullptr, *openAction = nullptr;
     QPushButton *moreAction = nullptr, *screenMode = nullptr, *searchMode = nullptr;
     QWidget *modeSwitch = nullptr;
+    SnapshotDivider *modesDivider = nullptr;
     SnapshotPopover *moreMenu = nullptr;
     // Target language for new selections: the shared searchable picker, in the toolbar itself.
     LanguagePicker *sessionTarget = nullptr;
@@ -1135,6 +1136,7 @@ class SnapshotView : public QWidget {
         screenMode->setVisible(screen);
         searchMode->setVisible(search);
         modeSwitch->setVisible(screen || search);
+        modesDivider->setVisible(screen || search);
         if (toolbar->isVisible())
             placeToolbar();
     }
@@ -1830,7 +1832,8 @@ class SnapshotView : public QWidget {
                 searchMode = segment, segment->setObjectName("snapshotVisualSearch");
         }
         controls->addWidget(modeSwitch);
-        controls->addWidget(new SnapshotDivider);
+        modesDivider = new SnapshotDivider;
+        controls->addWidget(modesDivider);
         // Toolbar buttons leave keyboard focus on the screenshot, so its shortcuts keep
         // working after a click; Tab still reaches them.
         const auto tool = [](const QString &glyph, const QString &name, const QString &tip) {
