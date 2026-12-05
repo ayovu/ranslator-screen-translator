@@ -290,10 +290,13 @@ class Overlay final : public QWidget {
         }
         animate();
         update();
+        // The automatic action applies to the first selection; adjusting or selecting again
+        // leaves the choice to the action bar.
         const auto after = options["action_after_select"].toString("ask");
-        if (std::exchange(firstSelection, false) && after == "search")
+        const bool first = std::exchange(firstSelection, false);
+        if (first && after == "search")
             searchImage();
-        else if (after == "translate" && !busy)
+        else if (first && after == "translate")
             readText("translate");
         else
             searchButton->setFocus();
