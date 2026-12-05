@@ -1605,13 +1605,14 @@ void OverlayBar::leaveEvent(QEvent *event) {
     refresh();
 }
 bool OverlayBar::drag(QWidget *handle, QEvent *event) {
-    auto *mouse = static_cast<QMouseEvent *>(event);
+    // Only mouse events are cast; this also sees every other event of the handle.
+    const auto mouse = [event] { return static_cast<QMouseEvent *>(event); };
     switch (event->type()) {
     case QEvent::MouseButtonPress:
-        if (mouse->button() != Qt::LeftButton)
+        if (mouse()->button() != Qt::LeftButton)
             return false;
         dragging = true;
-        dragOffset = mouse->globalPosition().toPoint() - pos();
+        dragOffset = mouse()->globalPosition().toPoint() - pos();
         handle->setCursor(Qt::ClosedHandCursor);
         if (dragStarted)
             dragStarted();
@@ -1621,7 +1622,7 @@ bool OverlayBar::drag(QWidget *handle, QEvent *event) {
     case QEvent::MouseButtonRelease:
         if (!dragging)
             return false;
-        moveWithin(mouse->globalPosition().toPoint() - dragOffset);
+        moveWithin(mouse()->globalPosition().toPoint() - dragOffset);
         if (event->type() == QEvent::MouseButtonRelease) {
             dragging = false;
             handle->setCursor(handle == grip ? Qt::OpenHandCursor : Qt::ArrowCursor);
