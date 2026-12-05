@@ -31,6 +31,13 @@ constexpr int maximumSeconds = 120;
 const QColor recordingColor("#ff453a");
 
 QStringList recorderOverride;
+// -1: ask the platform; 0/1: tests pretend toplevel windows cannot / can be placed.
+int toplevelPlacement = -1;
+bool canPlaceToplevels() {
+    if (toplevelPlacement >= 0)
+        return toplevelPlacement == 1;
+    return !QGuiApplication::platformName().startsWith("wayland");
+}
 
 QJsonObject options() {
     const auto &host = Modes::host();
@@ -657,7 +664,7 @@ struct Session : QObject {
         auto *translator = Modes::host().window;
         auto *owner = ownerWindow();
         if (!owner && mayOpenTranslator && translator &&
-            QGuiApplication::platformName().startsWith("wayland")) {
+            !canPlaceToplevels()) {
             translator->show();
             translator->raise();
             owner = translator;
@@ -928,6 +935,7 @@ QString engineSummary(const QJsonObject &message) {
 // ----- Public API ------------------------------------------------------------------------
 
 void setRecorderCommand(const QStringList &argv) { recorderOverride = argv; }
+void setToplevelPlacement(int supported) { toplevelPlacement = supported; }
 
 QString recorderFailure(const QString &detail, int exitCode) {
     const auto text = detail.toLower();

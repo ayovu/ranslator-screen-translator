@@ -326,6 +326,28 @@ class DictationTests : public QObject {
         QVERIFY(!Dictation::isBusy());
     }
 
+    void without_a_window_on_wayland_the_translator_opens_to_hold_the_pill() {
+        // A separate pill window would be centred over other apps by the compositor.
+        Dictation::setToplevelPlacement(0);
+        const auto restore = qScopeGuard([] { Dictation::setToplevelPlacement(-1); });
+        window.hide();
+        QTRY_VERIFY(!window.isVisible());
+        setOptions({{"stop_on_silence", false}});
+        const auto raw = writeRaw("wayland.raw", synthetic(100, 0));
+        Dictation::setRecorderCommand(
+            {"/bin/sh", "-c", "while :; do cat \"$1\"; sleep 0.1; done", "fake", raw});
+        Dictation::start();
+        QVERIFY(Dictation::isRecording());
+        QVERIFY(window.isVisible());
+        QVERIFY(!Dictation::pill()->isWindow());
+        QCOMPARE(Dictation::pill()->parentWidget(), &window);
+        for (auto *button : Dictation::pill()->findChildren<QPushButton *>())
+            if (button->accessibleName() == "Cancel dictation")
+                button->click();
+        QVERIFY(!Dictation::isBusy());
+        window.hide();
+    }
+
     void recorder_failures_are_explained_with_the_raw_message_as_detail() {
         // Common failures of pw-record, parecord and arecord.
         QVERIFY(Dictation::recorderFailure("error: pw_context_connect() failed: Host is down", 1)

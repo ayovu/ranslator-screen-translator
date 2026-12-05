@@ -9,8 +9,11 @@ namespace Dictation {
 // Replaces the microphone recorder with a command that writes raw 16 kHz mono s16le PCM to
 // stdout. An empty list restores automatic selection.
 void setRecorderCommand(const QStringList &argv);
+// Tests: 0 behaves as on Wayland (a separate pill window cannot be placed), 1 as on X11, -1
+// asks the platform.
+void setToplevelPlacement(int supported);
 // An actionable sentence for a recorder's last error line (no audio server, no microphone,
-// no permission), or the raw line when it is not recognized.
+// no permission), or a general one; the raw line is shown only as details.
 QString recorderFailure(const QString &detail, int exitCode);
 // A sentence for a speech-to-text error from the controller; the original text becomes details.
 QString engineFailure(const QString &detail);
