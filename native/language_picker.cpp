@@ -509,13 +509,21 @@ class LanguageList : public QFrame {
             if (!select)
                 select = automatic;
         } else {
-            if (autoIndex >= 0 && autoKeys.contains(folded))
-                select = addLanguage(autoIndex, {});
+            // The automatic entry matches words that start with the query ("aut", "detect"), and
+            // is highlighted only when no language matches: "de" must pick German, not
+            // "detect".
+            bool autoMatches = false;
+            if (autoIndex >= 0 && folded.size() >= 2)
+                for (const auto &word : autoKeys.split(' ', Qt::SkipEmptyParts))
+                    autoMatches = autoMatches || word.startsWith(folded);
+            QStandardItem *automatic = autoMatches ? addLanguage(autoIndex, {}) : nullptr;
             for (const auto &match : Languages::search(query)) {
                 auto *item = addCode(match.second->code);
                 if (!select)
                     select = item;
             }
+            if (!select)
+                select = automatic;
             if (!select) {
                 const auto tag = query.trimmed();
                 if (LanguagePicker::plausibleTag(tag)) {
