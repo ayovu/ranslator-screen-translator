@@ -2343,6 +2343,7 @@ class UiTests : public QObject {
         auto *row = window.findChild<QWidget *>("translationSurface")
                         ->findChild<QWidget *>("translationErrorRow");
         QTRY_VERIFY(source->hasFocus());
+        messages.clear();
         QTest::keyClicks(source, "Hello");
         QTRY_COMPARE_WITH_TIMEOUT(countTranslations(), 1, 2000);
         window.receive(
