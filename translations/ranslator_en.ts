@@ -1869,6 +1869,10 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>%1 (auto)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <location filename="../native/history.cpp" line="+20"/>
         <source>Selection</source>
         <translation type="unfinished"></translation>
