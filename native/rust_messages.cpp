@@ -194,6 +194,8 @@ const char *const BackendMessages::sources[] = {
     //: src/process.rs
     QT_TRANSLATE_NOOP("Messages", "Process exited with %1. Check the executable, model, and OCR language data."),
     //: src/process.rs
+    QT_TRANSLATE_NOOP("Messages", "Process exited with %1. Check the executable, model, and OCR language data. Details: %2"),
+    //: src/process.rs
     QT_TRANSLATE_NOOP("Messages", "Process output exceeded the 4 MiB limit."),
     //: src/process.rs
     QT_TRANSLATE_NOOP("Messages", "The CLI runtime needs login. Open it in a terminal, sign in again, then retry translation."),

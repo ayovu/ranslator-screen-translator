@@ -405,6 +405,29 @@ fn a_preferred_target_is_skipped_for_text_already_in_it() {
     assert_eq!(language::detect_reliable(german).as_deref(), Some("de"));
 }
 #[test]
+fn a_failing_command_reports_its_last_error_line() {
+    let config = Config {
+        provider: "cli".into(),
+        cli_program: "/bin/sh".into(),
+        cli_args: vec![
+            "-c".into(),
+            "cat >/dev/null; echo starting >&2; echo 'model xyz not found' >&2; exit 3".into(),
+        ],
+        ..Config::default()
+    };
+    let error = provider::translate(
+        &config,
+        "hello",
+        Some("en"),
+        Some("fr"),
+        &Arc::new(AtomicBool::new(false)),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(error.contains("Process exited with"), "{error}");
+    assert!(error.ends_with("Details: model xyz not found"), "{error}");
+}
+#[test]
 fn cli_timeout_kills_process_group_promptly() {
     let mut command = std::process::Command::new("/bin/sh");
     command.args(["-c", "sleep 30 & wait"]);

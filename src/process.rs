@@ -141,6 +141,20 @@ pub(crate) fn check_output(output: Output) -> Result<Vec<u8>> {
                 "Host commands are unavailable. Allow Ranslator to access org.freedesktop.Flatpak in your Flatpak permissions, then retry."
             );
         }
+        // The command's own last words usually say what went wrong; keep them short.
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let detail = stderr
+            .lines()
+            .map(str::trim)
+            .rfind(|line| !line.is_empty())
+            .map(|line| line.chars().take(200).collect::<String>());
+        if let Some(detail) = detail {
+            bail!(
+                "Process exited with {}. Check the executable, model, and OCR language data. Details: {}",
+                output.status,
+                detail
+            );
+        }
         bail!(
             "Process exited with {}. Check the executable, model, and OCR language data.",
             output.status
