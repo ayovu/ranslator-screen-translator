@@ -1,4 +1,5 @@
 #include "modes.hpp"
+#include "actions.hpp"
 #include "i18n.hpp"
 
 #include <QCheckBox>
@@ -18,9 +19,7 @@ QString title(const QString &id) {
         return UiText::tr("Dictate");
     return id;
 }
-bool enabled(const QJsonObject &config, const QString &id) {
-    return config["modes"].toObject()[id].toObject()["enabled"].toBool(true);
-}
+bool enabled(const QJsonObject &config, const QString &id) { return modeEnabled(config, id); }
 void action(const QString &id) {
     if (id == "screen_translate")
         ScreenTranslate::start();

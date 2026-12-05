@@ -52,6 +52,34 @@ class X11Test : public QObject {
         key("ctrl+alt+t");
         QTRY_COMPARE_WITH_TIMEOUT(triggered, QStringList{"once"}, 2000);
     }
+    void turnedOffModesDoNotGrabTheirChords() {
+        auto withMode = config();
+        withMode["visual_search"] = QJsonObject{{"sequence", "Ctrl+Alt+F"}};
+        withMode["modes"] = QJsonObject{{"visual_search", QJsonObject{{"enabled", false}}}};
+        X11Shortcuts mode, other;
+        QStringList triggered, errors;
+        mode.bind(
+            withMode, [&](QString id) { triggered.append("mode:" + id); },
+            [&](QString error) { errors.append(error); });
+        // Another client can grab the chord, so the turned-off mode left it free.
+        other.bind(
+            QJsonObject{{"once", QJsonObject{{"sequence", "Ctrl+Alt+F"}}}},
+            [&](QString id) { triggered.append("other:" + id); },
+            [&](QString error) { errors.append(error); });
+        QVERIFY2(errors.isEmpty(), qPrintable(errors.join('\n')));
+        key("ctrl+alt+f");
+        QTRY_COMPARE_WITH_TIMEOUT(triggered, QStringList{"other:once"}, 2000);
+        // Turned on again, the mode claims its chord.
+        other.bind(QJsonObject{}, [](QString) {}, [](QString) {});
+        withMode["modes"] = QJsonObject{{"visual_search", QJsonObject{{"enabled", true}}}};
+        mode.bind(
+            withMode, [&](QString id) { triggered.append("mode:" + id); },
+            [&](QString error) { errors.append(error); });
+        key("ctrl+alt+f");
+        QTRY_COMPARE_WITH_TIMEOUT(triggered, (QStringList{"other:once", "mode:visual_search"}),
+                                  2000);
+        QVERIFY2(errors.isEmpty(), qPrintable(errors.join('\n')));
+    }
     void repeatedRealShortcutPressesWorkButHoldingDoesNotRepeat() {
         X11Shortcuts shortcuts;
         QStringList triggered, errors;

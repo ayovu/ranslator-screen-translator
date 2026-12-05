@@ -86,10 +86,14 @@ void GnomeDesktop::bind(const QJsonObject &shortcuts,
     }
 #ifdef Q_OS_LINUX
     // The companion needs shortcut sequences only; never transmit provider configuration or keys.
+    // Inactive actions (unbound, or a turned-off mode) get an empty sequence, which releases them.
     QJsonObject sequences;
-    for (const auto &id : shortcutActions)
-        sequences.insert(
-            id, QJsonObject{{"sequence", shortcuts.value(id).toObject().value("sequence")}});
+    for (const auto &id : shortcutActions) {
+        const auto sequence = shortcutActive(shortcuts, id)
+                                  ? shortcuts.value(id).toObject().value("sequence").toString()
+                                  : QString();
+        sequences.insert(id, QJsonObject{{"sequence", sequence}});
+    }
     const auto raw = QString::fromUtf8(QJsonDocument(sequences).toJson(QJsonDocument::Compact));
     auto *watcher = new QDBusPendingCallWatcher(
         QDBusConnection::sessionBus().asyncCall(method("Configure", {raw}), 3000), this);

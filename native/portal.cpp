@@ -222,9 +222,9 @@ void Portal::bindShortcuts(const QJsonObject &config, std::function<void(QString
             }
             QList<PortalShortcut> shortcuts;
             for (const auto &id : shortcutActions) {
-                QString sequence = config[id].toObject()["sequence"].toString();
-                if (sequence.trimmed().isEmpty())
+                if (!shortcutActive(config, id))
                     continue;
+                QString sequence = config[id].toObject()["sequence"].toString();
                 auto parts = sequence.split('+');
                 bool modifiers = true;
                 for (auto &part : parts) {

@@ -2298,7 +2298,8 @@ class Window : public GlassWindow {
         QSet<QString> used;
         for (const auto &id : shortcutActions) {
             const auto sequence = candidate[id].toObject()["sequence"].toString().trimmed();
-            if (optionalShortcutAction(id) && sequence.isEmpty())
+            // A turned-off mode keeps its chord but does not claim it.
+            if (optionalShortcutAction(id) && !shortcutActive(candidate, id))
                 continue;
             if (modifierOnly(sequence))
                 continue;
@@ -2359,7 +2360,7 @@ class Window : public GlassWindow {
             shortcuts.clear();
             for (const auto &id : shortcutActions) {
                 QString sequence = config[id].toObject()["sequence"].toString();
-                if (sequence.trimmed().isEmpty() || modifierOnly(sequence))
+                if (!shortcutActive(config, id) || modifierOnly(sequence))
                     continue;
                 auto key = QKeySequence::fromString(sequence, QKeySequence::PortableText);
                 if (shortcutConflict(key)) {
