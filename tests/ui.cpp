@@ -2379,6 +2379,240 @@ class UiTests : public QObject {
         }
         Design::configure(defaults());
     }
+
+    void screen_translate_overlay_paints_translations_over_blocks() {
+        const auto config = defaults();
+        Window window(config, true);
+        // A synthetic screen: a light page in English, a dark card in German and a note in
+        // Russian. Line rectangles are the tight glyph bounds, like OCR word boxes.
+        QImage screen(1440, 900, QImage::Format_RGB32);
+        screen.fill(QColor("#f3f1ec"));
+        struct Drawn {
+            QString text;
+            QList<QRectF> lines;
+            double size = 0, baseline = 0, pitch = 0;
+        };
+        QList<Drawn> drawn;
+        QPainter painter(&screen);
+        painter.setRenderHint(QPainter::TextAntialiasing);
+        auto paragraph = [&](QStringList lines, QPointF origin, int pixels, QColor ink,
+                             bool bold = false) {
+            QFont font = Design::textFont(QFont(), "en");
+            font.setPixelSize(pixels);
+            font.setBold(bold);
+            painter.setFont(font);
+            painter.setPen(ink);
+            const QFontMetricsF metrics(font);
+            Drawn block{lines.join(' '),
+                        {},
+                        double(pixels),
+                        origin.y() + metrics.ascent(),
+                        lines.size() > 1 ? metrics.height() * 1.25 : 0};
+            double y = origin.y() + metrics.ascent();
+            for (const auto &line : lines) {
+                painter.drawText(QPointF(origin.x(), y), line);
+                block.lines.append(metrics.tightBoundingRect(line).translated(origin.x(), y));
+                y += metrics.height() * 1.25;
+            }
+            drawn.append(block);
+        };
+        painter.fillRect(QRect(0, 0, 1440, 64), QColor("#2f6fdb"));
+        paragraph({"Daily briefing"}, {40, 16}, 26, Qt::white, true);
+        paragraph({"Weather and markets"}, {80, 110}, 40, QColor("#1d1d1f"), true);
+        paragraph({"Markets opened higher on Monday as investors welcomed",
+                   "new figures showing that inflation slowed for the third", "month in a row."},
+                  {80, 180}, 20, QColor("#333333"));
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor("#1f2a3c"));
+        painter.drawRoundedRect(QRectF(800, 110, 560, 230), 18, 18);
+        paragraph(
+            {"Wettervorhersage:", "Morgen wird es sonnig und warm,", "am Abend ziehen Wolken auf."},
+            {840, 140}, 24, QColor("#e9eef7"));
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor("#fff1a8"));
+        painter.drawRect(QRectF(80, 420, 520, 180));
+        paragraph({"Не забудьте купить хлеб и молоко", "после работы."}, {110, 450}, 24,
+                  QColor("#5b3a12"));
+        paragraph({"Settings", "Privacy", "Help"}, {800, 420}, 18, QColor("#2f6fdb"));
+        painter.end();
+        messages.clear();
+        ScreenTranslate::captured(screen, QGuiApplication::primaryScreen());
+        QWidget *overlay = nullptr;
+        for (auto *widget : QApplication::topLevelWidgets())
+            if (widget->objectName() == "screenTranslateOverlay" && widget->isVisible())
+                overlay = widget;
+        QVERIFY(overlay);
+        auto guard = qScopeGuard([overlay] { overlay->close(); });
+        overlay->setWindowState(Qt::WindowNoState);
+        overlay->resize(screen.size());
+        const auto request = messages.last();
+        QCOMPARE(request["type"].toString(), "screen_translate_request");
+        QCOMPARE(request["target"].toString(), "auto");
+        const auto session = request["session"].toString();
+        const auto path = request["path"].toString();
+        QImage saved(path);
+        QVERIFY(!saved.isNull());
+        const double ocrScale = double(saved.width()) / screen.width();
+        QJsonArray blocks;
+        for (int id = 0; id < drawn.size(); ++id) {
+            QRectF bounds;
+            QJsonArray lines;
+            for (const auto &line : drawn[id].lines) {
+                bounds |= line;
+                lines.append(QJsonArray{line.x() * ocrScale, line.y() * ocrScale,
+                                        line.width() * ocrScale, line.height() * ocrScale});
+            }
+            blocks.append(QJsonObject{
+                {"id", id},
+                {"rect", QJsonArray{bounds.x() * ocrScale, bounds.y() * ocrScale,
+                                    bounds.width() * ocrScale, bounds.height() * ocrScale}},
+                {"lines", lines},
+                {"size", drawn[id].size * ocrScale},
+                {"baseline", drawn[id].baseline * ocrScale},
+                {"pitch", drawn[id].pitch * ocrScale},
+                {"text", drawn[id].text},
+                {"source", id == 3   ? "de"
+                           : id == 4 ? "ru"
+                                     : "en"},
+                {"align", "left"},
+                {"translate", true}});
+        }
+        auto deliver = [](QJsonObject message) { QVERIFY(Modes::receive(message)); };
+        deliver({{"type", "screen_translate_blocks"},
+                 {"session", session},
+                 {"target", "es"},
+                 {"blocks", blocks}});
+        // Results of an older request are ignored.
+        deliver({{"type", "screen_translate_block"},
+                 {"session", "stale"},
+                 {"id", 0},
+                 {"text", "STALE"}});
+        const QStringList translations{
+            "Resumen diario",
+            "Tiempo y mercados",
+            "Los mercados abrieron al alza el lunes porque los inversores celebraron nuevas "
+            "cifras que muestran que la inflación se desaceleró por tercer mes consecutivo.",
+            "Previsión del tiempo: mañana estará soleado y cálido; por la noche llegarán nubes.",
+            "No olvides comprar pan y leche después del trabajo.",
+            "Ajustes\nPrivacidad\nAyuda"};
+        const auto probe = qEnvironmentVariable("RANSLATOR_SCREEN_TRANSLATE_PROBE");
+        if (!probe.isEmpty()) {
+            screen.save(probe + "/screen-translate-input.png");
+            overlay->grab().save(probe + "/screen-translate-pending.png");
+        }
+        for (int id = 0; id < translations.size(); ++id)
+            deliver({{"type", "screen_translate_block"},
+                     {"session", session},
+                     {"id", id},
+                     {"text", translations[id]},
+                     {"source", id == 3   ? "de"
+                                : id == 4 ? "ru"
+                                          : "en"},
+                     {"target", "es"}});
+        deliver({{"type", "screen_translate_done"}, {"session", session}, {"translated", 6}});
+        const QImage painted = overlay->grab().toImage();
+        if (!probe.isEmpty())
+            painted.save(probe + "/screen-translate-translated.png");
+        QVERIFY(!painted.isNull());
+        // The patch over the German card keeps the card's dark background.
+        const QPoint cardEdge(int(drawn[3].lines[2].right()) - 2,
+                              int(drawn[3].lines[2].bottom()) + 1);
+        QVERIFY(QColor(painted.pixel(cardEdge)).lightness() < 90);
+        // Clicking a block copies its translation and shows the original.
+        QTest::mouseClick(overlay, Qt::LeftButton, {}, drawn[4].lines[0].center().toPoint());
+        QCOMPARE(QApplication::clipboard()->text(), translations[4]);
+        auto *bubble = overlay->findChild<QWidget *>("screenTranslateOriginalBubble");
+        QVERIFY(bubble && bubble->isVisible());
+        if (!probe.isEmpty())
+            overlay->grab().save(probe + "/screen-translate-bubble.png");
+        // Show original restores the screenshot's own pixels.
+        auto *original = overlay->findChild<QPushButton *>("screenTranslateOriginal");
+        original->click();
+        QVERIFY(overlay->grab().toImage() != painted);
+        original->click();
+        auto *copy = overlay->findChild<QPushButton *>("screenTranslateCopy");
+        copy->click();
+        QVERIFY(QApplication::clipboard()->text().startsWith("Resumen diario\n\nTiempo"));
+        // Another target asks again with a new session; closing cancels it.
+        auto *target = overlay->findChild<QComboBox *>("screenTranslateTarget");
+        target->setCurrentIndex(target->findData("de"));
+        emit target->activated(target->currentIndex());
+        QCOMPARE(messages.last()["type"].toString(), "screen_translate_request");
+        QCOMPARE(messages.last()["target"].toString(), "de");
+        const auto second = messages.last()["session"].toString();
+        QVERIFY(second != session);
+        guard.dismiss();
+        QPointer<QWidget> closing = overlay;
+        QTest::keyClick(overlay, Qt::Key_Escape);
+        if (closing)
+            QTest::keyClick(closing, Qt::Key_Escape);
+        QTRY_VERIFY(!closing);
+        QVERIFY(!QFile::exists(path));
+        QCOMPARE(messages.last()["type"].toString(), "screen_translate_cancel");
+        QCOMPARE(messages.last()["session"].toString(), second);
+    }
+    // Replays a session recorded by the Rust test `records_a_session_for_the_native_replay_probe`
+    // (real OCR and provider) over its synthetic screen and saves the result for review.
+    void screen_translate_replays_a_recorded_session() {
+        const auto image = qEnvironmentVariable("RANSLATOR_SCREEN_TRANSLATE_REPLAY_IMAGE");
+        const auto recorded = qEnvironmentVariable("RANSLATOR_SCREEN_TRANSLATE_REPLAY");
+        const auto probe = qEnvironmentVariable("RANSLATOR_SCREEN_TRANSLATE_PROBE");
+        if (image.isEmpty() || recorded.isEmpty() || probe.isEmpty())
+            QSKIP("Set RANSLATOR_SCREEN_TRANSLATE_REPLAY(_IMAGE) and _PROBE to replay a session.");
+        Window window(defaults(), true);
+        const QImage screen(image);
+        QFile file(recorded);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const auto session = QJsonDocument::fromJson(file.readAll()).array();
+        messages.clear();
+        ScreenTranslate::captured(screen, QGuiApplication::primaryScreen());
+        QWidget *overlay = nullptr;
+        for (auto *widget : QApplication::topLevelWidgets())
+            if (widget->objectName() == "screenTranslateOverlay" && widget->isVisible())
+                overlay = widget;
+        QVERIFY(overlay);
+        overlay->setWindowState(Qt::WindowNoState);
+        overlay->resize(screen.size());
+        const auto id = messages.last()["session"].toString();
+        for (int i = 0; i < session.size(); ++i) {
+            auto message = session[i].toObject();
+            message["session"] = id;
+            Modes::receive(message);
+            if (i == 0)
+                overlay->grab().save(probe + "/screen-translate-replay-pending.png");
+        }
+        overlay->grab().save(probe + "/screen-translate-replay.png");
+        overlay->close();
+    }
+    void screen_translate_settings_save_target_and_hover() {
+        QList<std::function<void(QJsonObject &)>> collectors;
+        QWidget page;
+        auto *layout = new QFormLayout(&page);
+        Modes::SettingsPage rows;
+        rows.addWidget = [layout](QWidget *widget) { layout->addRow(widget); };
+        rows.addField = [layout](const QString &title, QWidget *field) {
+            layout->addRow(title, field);
+        };
+        rows.setRowVisible = [](QWidget *, bool) {};
+        rows.heading = [](const QString &text) { return new QLabel(text); };
+        rows.help = [](const QString &text) { return new QLabel(text); };
+        rows.collectors = &collectors;
+        QJsonObject config{
+            {"modes", QJsonObject{{"screen_translate", QJsonObject{{"target", "ru"}}}}}};
+        Modes::addSettings(rows, config);
+        auto *target = page.findChild<QComboBox *>("screenTranslateTargetSetting");
+        QVERIFY(target);
+        QCOMPARE(target->currentData().toString(), "ru");
+        target->setCurrentIndex(0);
+        page.findChild<QCheckBox *>("screenTranslateHover")->setChecked(true);
+        QJsonObject candidate;
+        for (const auto &collect : collectors)
+            collect(candidate);
+        const auto mode = candidate["modes"].toObject()["screen_translate"].toObject();
+        QCOMPARE(mode["target"].toString(), "auto");
+        QVERIFY(mode["show_original_on_hover"].toBool());
+        QVERIFY(mode["enabled"].toBool());
+    }
 };
 QTEST_MAIN(UiTests)
 #include "ui.moc"
