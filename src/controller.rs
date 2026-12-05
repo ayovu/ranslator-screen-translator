@@ -302,6 +302,8 @@ impl App {
                 }
                 crate::emit(json!({"type":"mode", "mode":action}));
             }
+            // Window actions belong to the native UI, which owns the window and the clipboard.
+            "show_window" | "translate_clipboard" => crate::emit(json!({"type":action})),
             _ => (),
         }
     }

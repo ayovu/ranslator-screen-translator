@@ -232,6 +232,81 @@ fn translate_selection_shortcut_is_adopted_without_breaking_older_settings() {
     assert!(config.validate().is_err());
 }
 #[test]
+fn window_and_clipboard_shortcuts_are_unbound_until_chosen() {
+    // Existing positions index the controller's tap counters, so new actions are appended.
+    let config = Config::default();
+    let ids: Vec<&str> = config.bindings().iter().map(|(id, _)| *id).collect();
+    assert_eq!(
+        ids,
+        [
+            "once",
+            "continuous",
+            "snapshot",
+            "translate_selection",
+            "screen_translate",
+            "visual_search",
+            "dictate",
+            "show_window",
+            "translate_clipboard",
+        ]
+    );
+    assert_eq!(ids.len(), ranslator::config::BINDING_COUNT);
+    // New and existing users start without a chord, so no desktop shortcut is taken.
+    for id in ["show_window", "translate_clipboard"] {
+        assert!(Config::optional_binding(id));
+        assert!(!config.binding_active(id));
+    }
+    assert!(config.show_window.sequence.is_empty());
+    assert!(config.translate_clipboard.sequence.is_empty());
+    config.validate().unwrap();
+    let mut older: Config =
+        serde_json::from_str(r#"{"once":{"sequence":"Ctrl+Alt+R","taps":1}}"#).unwrap();
+    older.adopt_new_bindings();
+    assert!(older.show_window.sequence.is_empty());
+    assert!(older.translate_clipboard.sequence.is_empty());
+    older.validate().unwrap();
+    // A chosen chord round-trips and takes part in the duplicate check.
+    let mut chosen = Config::default();
+    chosen.show_window.sequence = "Meta+Alt+T".into();
+    chosen.translate_clipboard.sequence = "Meta+Alt+V".into();
+    chosen.translate_clipboard.taps = 2;
+    chosen.validate().unwrap();
+    let saved: Config = serde_json::from_str(&serde_json::to_string(&chosen).unwrap()).unwrap();
+    assert_eq!(saved.show_window.sequence, "Meta+Alt+T");
+    assert_eq!(saved.translate_clipboard.sequence, "Meta+Alt+V");
+    assert_eq!(saved.translate_clipboard.taps, 2);
+    assert!(saved.binding_active("show_window"));
+    chosen.show_window.sequence = chosen.snapshot.sequence.clone();
+    assert!(chosen.validate().is_err());
+    chosen.show_window.sequence.clear();
+    chosen.translate_clipboard.taps = 4;
+    assert!(chosen.validate().is_err());
+}
+#[test]
+fn every_shortcut_can_be_turned_off_and_native_defaults_match() {
+    let mut config = Config::default();
+    for (id, _) in Config::default().bindings() {
+        assert!(Config::optional_binding(id), "{id}");
+    }
+    config.once.sequence.clear();
+    config.continuous.sequence.clear();
+    config.snapshot.sequence.clear();
+    config.validate().unwrap();
+    assert!(!config.binding_active("once"));
+    // Settings' Reset to default uses the native copy of the default chords.
+    let header =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/native/actions.hpp"))
+            .unwrap();
+    for (id, binding) in Config::default().bindings() {
+        let entry = format!("{{\"{id}\", \"{}\"}}", binding.sequence);
+        assert_eq!(
+            header.contains(&entry),
+            !binding.sequence.is_empty(),
+            "native/actions.hpp default for {id}"
+        );
+    }
+}
+#[test]
 fn turned_off_modes_release_their_chords_for_other_actions() {
     let mut config = Config::default();
     assert!(config.binding_active("visual_search"));

@@ -279,10 +279,11 @@ class ShortcutRecorder final : public QPushButton {
     QSize sizeHint() const override { return {260, 42}; }
     QSize minimumSizeHint() const override { return {160, 42}; }
     QString sequence() const { return saved; }
-    // An empty sequence leaves an optional action without a shortcut.
-    void clear() {
+    // An empty sequence leaves an action without a shortcut.
+    void clear() { setSequence({}); }
+    void setSequence(const QString &sequence) {
         end(false);
-        saved.clear();
+        saved = sequence;
         setText(label());
     }
     QString label() const { return saved.isEmpty() ? UiText::tr("Not set") : shortcutLabel(saved); }

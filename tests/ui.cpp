@@ -1946,6 +1946,89 @@ class UiTests : public QObject {
             }
         }
     }
+    void window_and_clipboard_shortcuts_can_be_recorded_and_act_like_the_tray() {
+        Window window(defaults(), true);
+        named(&window, "Open settings")->click();
+        auto *dialog = window.findChild<QDialog *>();
+        named(dialog, "Shortcuts")->click();
+        for (const auto *id : {"show_window", "translate_clipboard"}) {
+            auto *recorder = dynamic_cast<ShortcutRecorder *>(
+                dialog->findChild<QPushButton *>(QString("shortcut_%1").arg(id)));
+            QVERIFY(recorder);
+            // Unbound until chosen, and can be turned off again once set.
+            QCOMPARE(recorder->sequence(), QString());
+            auto *turnOff = dialog->findChild<QPushButton *>(QString("shortcutClear_%1").arg(id));
+            QVERIFY(turnOff && !turnOff->isEnabled());
+        }
+        auto *show = dynamic_cast<ShortcutRecorder *>(
+            dialog->findChild<QPushButton *>("shortcut_show_window"));
+        show->setSequence("Meta+Alt+T");
+        // Every action can be turned off, including the original three.
+        for (const auto *id : {"once", "continuous", "snapshot"}) {
+            auto *turnOff = dialog->findChild<QPushButton *>(QString("shortcutClear_%1").arg(id));
+            QVERIFY(turnOff && turnOff->isVisibleTo(dialog) && turnOff->isEnabled());
+            turnOff->click();
+        }
+        named(dialog, "Save")->click();
+        QCOMPARE(sent["type"].toString(), QString("save_config"));
+        auto saved = sent["config"].toObject();
+        QCOMPARE(saved["show_window"].toObject()["sequence"].toString(), QString("Meta+Alt+T"));
+        QCOMPARE(saved["translate_clipboard"].toObject()["sequence"].toString(), QString());
+        for (const auto *id : {"once", "continuous", "snapshot"})
+            QCOMPARE(saved[id].toObject()["sequence"].toString(), QString());
+        // Reset to defaults restores every default chord and a single press.
+        auto *taps = dialog->findChild<QSpinBox *>("shortcutTaps_snapshot");
+        taps->setValue(3);
+        dialog->findChild<QPushButton *>("shortcutsReset")->click();
+        QCOMPARE(show->sequence(), QString());
+        QCOMPARE(taps->value(), 1);
+        QVERIFY(dialog->findChild<QPushButton *>("shortcutClear_once")->isEnabled());
+        QVERIFY(!dialog->findChild<QPushButton *>("shortcutClear_show_window")->isEnabled());
+        named(dialog, "Save")->click();
+        saved = sent["config"].toObject();
+        for (const auto &id : shortcutActions)
+            QCOMPARE(saved[id].toObject()["sequence"].toString(), defaultShortcut(id));
+        QCOMPARE(saved["once"].toObject()["sequence"].toString(), QString("Ctrl+Alt+R"));
+        dialog->close();
+        // With both selection shortcuts off, the status line names no missing key.
+        auto unbound = defaults();
+        unbound["translate_selection"] = QJsonObject{{"sequence", ""}, {"taps", 1}};
+        unbound["once"] = QJsonObject{{"sequence", ""}, {"taps", 1}};
+        QCOMPARE(Window(unbound, true).findChild<QLabel *>("status")->text(), QString("Ready"));
+        // The backend answers a pressed shortcut with the action; it toggles like a tray click.
+        window.hide();
+        window.receive({{"type", "show_window"}});
+        QVERIFY(window.isVisible());
+        if (QGuiApplication::platformName() == "offscreen")
+            QApplication::setActiveWindow(&window);
+        QTRY_VERIFY(window.isActiveWindow());
+        QTRY_VERIFY(QApplication::focusWidget() &&
+                    QApplication::focusWidget()->objectName() == "sourceText");
+        window.receive({{"type", "show_window"}});
+        QVERIFY(!window.isVisible());
+        // Translate clipboard sends the same request as the menu item.
+        QApplication::clipboard()->setText("Clipboard words");
+        auto *more = window.findChild<QPushButton *>("moreActions");
+        auto *menu = more->findChild<QMenu *>("moreActionsMenu");
+        emit menu->aboutToShow();
+        messages.clear();
+        menu->findChild<QAction *>("moreClipboard")->trigger();
+        QTRY_VERIFY(!messages.isEmpty());
+        const auto fromMenu = messages;
+        window.hide();
+        messages.clear();
+        window.receive({{"type", "translate_clipboard"}});
+        QVERIFY(window.isVisible());
+        QTRY_COMPARE(messages.size(), fromMenu.size());
+        for (int i = 0; i < messages.size(); ++i) {
+            auto expected = fromMenu[i], actual = messages[i];
+            // Each request carries its own ID.
+            expected.remove("request_id");
+            actual.remove("request_id");
+            QCOMPARE(actual, expected);
+        }
+        QCOMPARE(messages.last()["text"].toString(), QString("Clipboard words"));
+    }
     void welcome_card_lists_shortcuts_and_is_remembered_once_dismissed() {
         auto config = defaults();
         // A settings file without the flag belongs to an existing user.

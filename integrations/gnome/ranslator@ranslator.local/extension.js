@@ -110,13 +110,15 @@ export default class RanslatorIntegration extends Extension {
             const config = JSON.parse(raw);
             this._releaseBindings();
             const errors = [];
-            const optional = ['translate_selection', 'screen_translate', 'visual_search', 'dictate'];
+            const optional = ['translate_selection', 'screen_translate', 'visual_search', 'dictate',
+                'show_window', 'translate_clipboard'];
             for (const id of ['translate_selection', 'once', 'continuous', 'snapshot',
-                'screen_translate', 'visual_search', 'dictate']) {
+                'screen_translate', 'visual_search', 'dictate', 'show_window',
+                'translate_clipboard']) {
                 try {
                     const sequence = config[id]?.sequence;
-                    // Optional actions may be unbound, and older apps do not send them.
-                    if (optional.includes(id) && !sequence) continue;
+                    // An empty sequence turns an action off; older apps do not send newer actions.
+                    if (sequence === '' || (optional.includes(id) && !sequence)) continue;
                     if (typeof sequence !== 'string') throw new Error('Missing shortcut.');
                     const parsed = parseSequence(sequence);
                     if (parsed.mask) {

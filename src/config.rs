@@ -51,7 +51,7 @@ impl Default for Binding {
     }
 }
 /// Number of shortcut actions returned by [`Config::bindings`].
-pub const BINDING_COUNT: usize = 7;
+pub const BINDING_COUNT: usize = 9;
 /// How many recent target languages the translator offers as one-click chips.
 pub const RECENT_TARGETS: usize = 3;
 fn already_welcomed() -> bool {
@@ -89,6 +89,10 @@ pub struct Config {
     pub visual_search: Binding,
     /// Starts or stops dictation into the translator. Empty disables the shortcut.
     pub dictate: Binding,
+    /// Shows or hides the full translator, like a click on the tray icon. Unbound by default.
+    pub show_window: Binding,
+    /// Translates the clipboard in the full translator. Unbound by default.
+    pub translate_clipboard: Binding,
     /// Which optional modes are offered, and their mode-specific settings.
     pub modes: crate::modes::Modes,
     /// Translation history kept on this computer; see [`crate::history`].
@@ -173,6 +177,14 @@ impl Default for Config {
                 taps: 1,
             },
             dictate: Binding {
+                sequence: String::new(),
+                taps: 1,
+            },
+            show_window: Binding {
+                sequence: String::new(),
+                taps: 1,
+            },
+            translate_clipboard: Binding {
                 sequence: String::new(),
                 taps: 1,
             },
@@ -274,7 +286,7 @@ impl Config {
         // Older actions win; each optional action is checked against everything before it.
         let ids: Vec<&'static str> = self.bindings().iter().map(|(id, _)| *id).collect();
         for (index, id) in ids.iter().enumerate() {
-            if !Self::optional_binding(id) {
+            if !Self::added_later(id) {
                 continue;
             }
             let bindings = self.bindings();
@@ -285,7 +297,7 @@ impl Config {
                     .enumerate()
                     .any(|(other, (other_id, binding))| {
                         other != index
-                            && (!Self::optional_binding(other_id) || other < index)
+                            && (!Self::added_later(other_id) || other < index)
                             && !binding.sequence.trim().is_empty()
                             && chord(binding) == current
                     });
@@ -294,12 +306,24 @@ impl Config {
             }
         }
     }
-    /// Optional actions may have an empty sequence, which leaves them unbound.
+    /// Every action may have an empty sequence, which leaves it unbound.
     pub fn optional_binding(id: &str) -> bool {
         matches!(
             id,
-            "translate_selection" | "screen_translate" | "visual_search" | "dictate"
+            "once"
+                | "continuous"
+                | "snapshot"
+                | "translate_selection"
+                | "screen_translate"
+                | "visual_search"
+                | "dictate"
+                | "show_window"
+                | "translate_clipboard"
         )
+    }
+    /// Actions added after the first release; older settings files may lack them.
+    fn added_later(id: &str) -> bool {
+        !matches!(id, "once" | "continuous" | "snapshot")
     }
     /// Whether an action's shortcut is in use: it has a sequence, and it is not an optional mode
     /// that is turned off. Shortcut backends skip inactive actions, so a turned-off mode's chord
@@ -319,11 +343,14 @@ impl Config {
             "translate_selection" => &mut self.translate_selection,
             "screen_translate" => &mut self.screen_translate,
             "visual_search" => &mut self.visual_search,
+            "show_window" => &mut self.show_window,
+            "translate_clipboard" => &mut self.translate_clipboard,
             _ => &mut self.dictate,
         }
     }
     /// Shortcut actions with the IDs every shortcut backend uses. The position indexes the
-    /// controller's tap counters; the settings dialog orders its rows separately.
+    /// controller's tap counters; the settings dialog orders its rows separately. New actions are
+    /// appended so existing positions stay stable.
     pub fn bindings(&self) -> [(&'static str, &Binding); BINDING_COUNT] {
         [
             ("once", &self.once),
@@ -333,6 +360,8 @@ impl Config {
             ("screen_translate", &self.screen_translate),
             ("visual_search", &self.visual_search),
             ("dictate", &self.dictate),
+            ("show_window", &self.show_window),
+            ("translate_clipboard", &self.translate_clipboard),
         ]
     }
     pub fn validate(&self) -> Result<()> {

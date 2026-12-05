@@ -1,17 +1,22 @@
 #pragma once
+#include <QHash>
 #include <QJsonObject>
 #include <QStringList>
 
 // Shortcut action IDs in settings order. Every shortcut backend and the settings dialog use these
 // IDs, matching the Rust `Config::bindings`. An empty sequence leaves an action unbound.
-inline const QStringList shortcutActions{"translate_selection", "once",
-                                         "continuous",          "snapshot",
-                                         "screen_translate",    "visual_search",
-                                         "dictate"};
-// Optional actions may be left unbound with an empty sequence.
-inline bool optionalShortcutAction(const QString &id) {
-    return id == "translate_selection" || id == "screen_translate" || id == "visual_search" ||
-           id == "dictate";
+inline const QStringList shortcutActions{
+    "show_window", "translate_selection", "translate_clipboard", "once",   "continuous",
+    "snapshot",    "screen_translate",    "visual_search",       "dictate"};
+// Every action may be left unbound with an empty sequence; the others keep working.
+inline bool optionalShortcutAction(const QString &id) { return shortcutActions.contains(id); }
+// Default chords, matching the Rust `Config::default` (a Rust test compares the two).
+inline QString defaultShortcut(const QString &id) {
+    static const QHash<QString, QString> defaults{
+        {"translate_selection", "Alt+Shift+C"}, {"once", "Ctrl+Alt+R"},
+        {"continuous", "Ctrl+Alt+Y"},           {"snapshot", "Ctrl+Alt+O"},
+        {"screen_translate", "Ctrl+Alt+E"},     {"visual_search", "Ctrl+Alt+F"}};
+    return defaults.value(id);
 }
 // Optional modes can be turned off in Settings → Modes (`config.modes.<id>.enabled`).
 inline bool modeAction(const QString &id) {
