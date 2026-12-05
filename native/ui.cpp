@@ -2047,7 +2047,8 @@ class QuickPopup : public GlassWindow {
     TranslationResizeHandle *resizeHandle;
     QComboBox *source, *target;
     QString requestedSource = "auto", requestedTarget = "auto";
-    bool opening = false, reading = false, userSized = false, programmaticSize = false;
+    bool opening = false, reading = false, userSized = false, programmaticSize = false,
+         layerShellPrepared = false;
     QRect compactGeometry;
     // Where showPrepared() put the popup: layer-shell surfaces do not report their position.
     QPointer<QScreen> placedOn;
@@ -2213,7 +2214,14 @@ class QuickPopup : public GlassWindow {
         });
         readerKeys =
             new ReaderKeyFilter(this, [this] { return reading; }, [this] { setReading(false); });
-        // Plasma Wayland: a layer-shell overlay can be placed at the pointer; see placement.hpp.
+    }
+    // Plasma Wayland: a layer-shell overlay can be placed at the pointer; see placement.hpp.
+    // Set up just before the popup is first shown, not when the translator starts: creating the
+    // native surface at startup disturbed the translator window's own rendering under KWin.
+    void prepareLayerShell() {
+        if (layerShellPrepared || isVisible())
+            return;
+        layerShellPrepared = true;
         Placement::useLayerShell(this);
     }
     // Nothing may call back into the popup while its base classes are destroyed.
@@ -5553,7 +5561,8 @@ class Window : public GlassWindow {
                                 : QPoint(context["cursor_x"].toInt(), context["cursor_y"].toInt());
                         quick->showPrepared(GnomeDesktop::screenForContext(context), cursor);
                     });
-                } else if (Placement::isLayerShell(quick) && Placement::pointerQueryAvailable() &&
+                } else if ((quick->prepareLayerShell(), Placement::isLayerShell(quick)) &&
+                           Placement::pointerQueryAvailable() &&
                            !(overlay && overlay->isVisible())) {
                     // Plasma Wayland: KWin reports the pointer, so the popup opens beside the
                     // selection instead of wherever the compositor would place a new window.

@@ -1734,8 +1734,12 @@ class UiTests : public QObject {
         QVERIFY(!found);
         QuickPopup popup(nullptr, [] {}, [](QString, QString) {}, [] {});
         QVERIFY(!Placement::isLayerShell(&popup));
-        // The popup itself asks for a layer surface; a child widget is refused and stays
-        // non-native, because a native child would become a Wayland subsurface.
+        // The popup asks for a layer surface only when it is about to be shown, not when the
+        // translator builds it at startup; a child widget is refused and stays non-native,
+        // because a native child would become a Wayland subsurface.
+        QVERIFY(!popup.property("layerShellCandidate").toBool());
+        QVERIFY(!popup.testAttribute(Qt::WA_WState_Created));
+        popup.prepareLayerShell();
         QVERIFY(popup.property("layerShellCandidate").toBool());
         QWidget parent;
         auto *child = new QWidget(&parent);
