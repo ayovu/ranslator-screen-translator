@@ -88,6 +88,8 @@ pub struct Config {
     pub modes: crate::modes::Modes,
     /// Translation history kept on this computer; see [`crate::history`].
     pub history: crate::history::Options,
+    /// Dictionary card for single words; see [`crate::dictionary`].
+    pub dictionary: crate::dictionary::Options,
     pub tap_window_ms: u64,
     pub selection_delay_ms: u64,
     pub watch_clipboard: bool,
@@ -161,6 +163,7 @@ impl Default for Config {
             },
             modes: crate::modes::Modes::default(),
             history: crate::history::Options::default(),
+            dictionary: crate::dictionary::Options::default(),
             tap_window_ms: 450,
             selection_delay_ms: 500,
             watch_clipboard: false,

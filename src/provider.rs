@@ -14,7 +14,7 @@ use std::{
 pub mod chunk;
 pub mod deepl;
 pub mod google;
-mod http;
+pub(crate) mod http;
 pub mod lingva;
 pub mod mymemory;
 

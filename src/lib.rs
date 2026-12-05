@@ -1,4 +1,5 @@
 pub mod config;
+pub mod dictionary;
 pub mod discovery;
 pub mod history;
 pub mod host;
