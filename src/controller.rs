@@ -1594,4 +1594,104 @@ mod tests {
             }
         }
     }
+
+    /// Measurement for docs/ARCHITECTURE.ru.md (item 5): a provider takes 3 s to answer the
+    /// first request; how long the request that replaces it takes to be shown.
+    #[test]
+    #[ignore = "measurement: cargo test --release --bin ranslator measure_ -- --ignored --nocapture"]
+    fn measure_a_new_translation_behind_a_slow_one() {
+        use std::io::{Read as _, Write as _};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                std::thread::spawn(move || {
+                    let mut data = Vec::new();
+                    let mut buffer = [0; 4096];
+                    let body = loop {
+                        let read = stream.read(&mut buffer).unwrap_or(0);
+                        if read == 0 {
+                            return;
+                        }
+                        data.extend_from_slice(&buffer[..read]);
+                        let text = String::from_utf8_lossy(&data).into_owned();
+                        let Some(end) = text.find("\r\n\r\n") else {
+                            continue;
+                        };
+                        let length = text[..end]
+                            .lines()
+                            .find_map(|line| {
+                                let (name, value) = line.split_once(':')?;
+                                name.eq_ignore_ascii_case("content-length")
+                                    .then(|| value.trim().parse::<usize>().ok())?
+                            })
+                            .unwrap_or(0);
+                        if data.len() >= end + 4 + length {
+                            break text[end + 4..].to_owned();
+                        }
+                    };
+                    let text = serde_json::from_str::<Value>(&body).unwrap()["q"]
+                        .as_str()
+                        .unwrap()
+                        .to_owned();
+                    if text.contains("slow") {
+                        std::thread::sleep(Duration::from_secs(3));
+                    }
+                    let answer =
+                        json!({"translatedText": format!("Translated: {text}")}).to_string();
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                        answer.len()
+                    );
+                });
+            }
+        });
+        let mut config = Config {
+            provider: "libretranslate".into(),
+            endpoint: base,
+            timeout_seconds: 20,
+            ..Config::default()
+        };
+        config.dictionary.enabled = false;
+        config
+            .service_endpoints
+            .insert("google".into(), "http://127.0.0.1:9".into());
+        let work = |text: String, request_id: &str| Work::Translation {
+            text,
+            source: "en".into(),
+            target: "de".into(),
+            request_id: request_id.into(),
+        };
+        let mut times = Vec::new();
+        for round in 0..3 {
+            let (tx, rx) = mpsc::channel();
+            let mut app = new_app(config.clone(), tx);
+            app.resolved = config.clone();
+            app.jobs
+                .submit(&config, work(format!("slow first {round}"), "window-1"));
+            // Let the first request reach the server.
+            std::thread::sleep(Duration::from_millis(300));
+            let started = Instant::now();
+            app.jobs
+                .submit(&config, work(format!("second {round}"), "window-2"));
+            let second = app.jobs.generation;
+            loop {
+                let Event::Completed(id, _) = rx.recv_timeout(Duration::from_secs(30)).unwrap()
+                else {
+                    continue;
+                };
+                let shown = app.jobs.finish(id);
+                app.jobs.dispatch();
+                if shown && id == second {
+                    break;
+                }
+            }
+            times.push(started.elapsed());
+        }
+        eprintln!(
+            "first request answered in 3 s: the replacing translation was shown after {times:?}"
+        );
+    }
 }
