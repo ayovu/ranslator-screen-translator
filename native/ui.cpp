@@ -4996,8 +4996,10 @@ class Window : public GlassWindow {
             if (!selected.isEmpty() && (model->findText(selected) >= 0 || *modelEdited ||
                                         provider->currentData().toString() == "compatible"))
                 model->setEditText(selected);
+            // English has no plural catalog: one model has its own text.
             modelStatus->setText(
-                model->count() > 0
+                model->count() == 1 ? UiText::tr("Connected · 1 model available")
+                : model->count() > 0
                     ? UiText::tr("Connected · %n models available", nullptr, model->count())
                     : UiText::tr("Connected, but no models installed. Install a model in your "
                                  "runtime, then Refresh."));
@@ -5161,15 +5163,22 @@ class Window : public GlassWindow {
             if (runtime->findData(selected) < 0)
                 runtime->addItem(selected, selected);
             runtime->setCurrentIndex(runtime->findData(selected));
+            // English has no plural catalog, so one runtime has its own sentence; n still picks
+            // the plural form in other languages.
+            const bool host = value["sandboxed"].toBool();
             runtimeStatus->setText(
                 !value["host_error"].toString().isEmpty() ? value["host_error"].toString()
-                : value["sandboxed"].toBool()
-                    ? UiText::tr("%n runtimes found on the host. Uses each runtime's existing "
-                                 "login; no account setup is changed.",
-                                 nullptr, found)
-                    : UiText::tr("%n runtimes found. Uses each runtime's existing login; no "
-                                 "account setup is changed.",
-                                 nullptr, found));
+                : found == 1 && host
+                    ? UiText::tr("1 runtime found on the host. Uses its existing login; no "
+                                 "account setup is changed.")
+                : found == 1 ? UiText::tr("1 runtime found. Uses its existing login; no account "
+                                          "setup is changed.")
+                : host       ? UiText::tr("%n runtimes found on the host. Uses each runtime's "
+                                          "existing login; no account setup is changed.",
+                                          nullptr, found)
+                             : UiText::tr("%n runtimes found. Uses each runtime's existing login; "
+                                          "no account setup is changed.",
+                                          nullptr, found));
             updateProvider();
         };
         connect(detect, &QPushButton::clicked, dialog, [] { send({{"type", "list_runtimes"}}); });
