@@ -1048,8 +1048,12 @@ mod tests {
         assert!(source.exists());
     }
 
+    /// Tests that start a dictation job: a new job cancels the running one, so they take turns.
+    static JOBS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn handler_replies_with_the_transcript_for_the_request() {
+        let _turn = JOBS.lock().unwrap_or_else(|e| e.into_inner());
         let directory = tempfile::tempdir().unwrap();
         let recording = directory.path().join("dictation-7.wav");
         std::fs::write(&recording, encode_wav(&[0; 8000])).unwrap();
@@ -1138,6 +1142,7 @@ mod tests {
 
     #[test]
     fn translation_failures_are_reported_for_the_request() {
+        let _turn = JOBS.lock().unwrap_or_else(|e| e.into_inner());
         let config = crate::config::Config::default();
         let replies = Arc::new(Mutex::new(Vec::new()));
         let sink = replies.clone();
