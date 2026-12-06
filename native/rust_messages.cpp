@@ -26,6 +26,8 @@ const char *const BackendMessages::sources[] = {
     //: src/config.rs
     QT_TRANSLATE_NOOP("Messages", "Choose default, more formal, or less formal wording."),
     //: src/config.rs
+    QT_TRANSLATE_NOOP("Messages", "Choose how long Ollama keeps the model loaded."),
+    //: src/config.rs
     QT_TRANSLATE_NOOP("Messages", "Choose one or more distinct OCR languages, such as eng or eng+deu."),
     //: src/config.rs
     QT_TRANSLATE_NOOP("Messages", "Choose the CLI executable."),

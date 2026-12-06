@@ -907,6 +907,31 @@ class UiTests : public QObject {
         QCOMPARE(sent["config"].toObject()["cli_args"].toArray(), QJsonArray({"run", "--custom"}));
         dialog->close();
     }
+    void local_model_keep_alive_is_offered_for_ollama_and_automatic() {
+        Window window(defaults(), true);
+        named(&window, "Open settings")->click();
+        auto *dialog = window.findChild<QDialog *>();
+        named(dialog, "Translation")->click();
+        auto *provider = dialog->findChild<QComboBox *>("providerSelect");
+        auto *keepAlive = dialog->findChild<QComboBox *>("ollamaKeepAlive");
+        auto shown = [dialog](QWidget *field) { return field->isVisibleTo(dialog); };
+        QVERIFY(keepAlive);
+        QCOMPARE(provider->currentData().toString(), QString("auto"));
+        QVERIFY(shown(keepAlive));
+        QCOMPARE(keepAlive->currentData().toString(), QString("30m"));
+        QCOMPARE(keepAlive->count(), 4);
+        provider->setCurrentIndex(provider->findData("google"));
+        QVERIFY(!shown(keepAlive));
+        provider->setCurrentIndex(provider->findData("ollama"));
+        QVERIFY(shown(keepAlive));
+        keepAlive->setCurrentIndex(keepAlive->findData("quit"));
+        named(dialog, "Save")->click();
+        const auto saved = sent["config"].toObject();
+        QCOMPARE(saved["provider"].toString(), QString("ollama"));
+        QCOMPARE(saved["ollama_keep_alive"].toString(), QString("quit"));
+        window.receive({{"type", "config_saved"}, {"config", saved}});
+        dialog->close();
+    }
     void provider_profiles_keep_endpoints_credentials_models_and_timeouts_separate() {
         auto config = defaults();
         config["provider"] = "compatible";

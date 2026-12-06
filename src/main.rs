@@ -97,6 +97,11 @@ fn run() -> Result<()> {
         Some("--translate") => {
             let mut text = String::new();
             std::io::stdin().take(65_537).read_to_string(&mut text)?;
+            // A one-shot command cannot unload a model kept "until Ranslator quits".
+            let mut config = config.clone();
+            if config.ollama_keep_alive == "quit" {
+                config.ollama_keep_alive = "5m".into();
+            }
             let result = provider::translate(
                 &config,
                 &text,

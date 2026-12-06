@@ -4724,6 +4724,17 @@ class Window : public GlassWindow {
         timeout->setSuffix(UiText::tr(" seconds"));
         timeout->setValue(config["timeout_seconds"].toInt());
         providers->addRow(UiText::tr("Request timeout"), timeout);
+        // Loading a local model takes seconds; Ollama unloads it after this long without use.
+        auto *keepAlive = new GlassComboBox;
+        keepAlive->setObjectName("ollamaKeepAlive");
+        keepAlive->setAccessibleName(UiText::tr("Keep the model loaded"));
+        keepAlive->addItem(UiText::tr("5 minutes"), "5m");
+        keepAlive->addItem(UiText::tr("30 minutes"), "30m");
+        keepAlive->addItem(UiText::tr("2 hours"), "2h");
+        keepAlive->addItem(UiText::tr("Until Ranslator quits"), "quit");
+        keepAlive->setCurrentIndex(
+            std::max(0, keepAlive->findData(config["ollama_keep_alive"].toString("30m"))));
+        providers->addRow(UiText::tr("Keep the model loaded"), keepAlive);
         auto *privacy = label("", "muted");
         privacy->setWordWrap(true);
         providers->addRow(privacy);
@@ -4837,6 +4848,7 @@ class Window : public GlassWindow {
             providers->setRowVisible(cli, cli->isEnabled());
             providers->setRowVisible(args, args->isEnabled());
             providers->setRowVisible(timeout, id != "auto" && id != "mymemory");
+            providers->setRowVisible(keepAlive, id == "auto" || id == "ollama");
             privacy->setText(
                 id == "auto"
                     ? UiText::tr(
@@ -5329,6 +5341,7 @@ class Window : public GlassWindow {
             candidate["timeout_seconds"] = timeout->value();
             candidate["formality"] = formality->currentData().toString();
             candidate["email"] = email->text().trimmed();
+            candidate["ollama_keep_alive"] = keepAlive->currentData().toString();
             profiles->insert(*activeProfile, readProfile());
             for (auto it = profiles->begin(); it != profiles->end(); ++it) {
                 const auto arguments = it.value().toObject()["cli_args"];
@@ -5496,6 +5509,9 @@ class Window : public GlassWindow {
     }
     void showEvent(QShowEvent *e) override {
         GlassWindow::showEvent(e);
+        // A local model unloaded since the last translation is loaded while the user types.
+        if (!smokeMode)
+            send({{"type", "translator_shown"}});
         // Opened while a capture mode runs (from the tray, or with a result): it is back, and
         // hiding it again before the mode ends is the user's choice. The windows that return
         // after the mode leave it active.

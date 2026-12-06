@@ -946,6 +946,123 @@ fn automatic_mode_reports_every_failure_when_the_chain_is_exhausted() {
     );
 }
 
+// ---------- Ollama keep-alive and warm-up ----------
+
+fn ollama_config(base: &str, keep_alive: &str) -> Config {
+    Config {
+        provider: "ollama".into(),
+        endpoint: base.into(),
+        model: "fixture-model".into(),
+        ollama_keep_alive: keep_alive.into(),
+        preferred_language: "ru".into(),
+        fallback_language: "en".into(),
+        ..Config::default()
+    }
+}
+
+fn body_json(request: &Request) -> Value {
+    serde_json::from_slice(&request.body).unwrap()
+}
+
+#[test]
+fn ollama_keeps_the_model_loaded_and_warm_up_loads_it_only_when_unloaded() {
+    let (base, log) = serve(vec![
+        (
+            200,
+            json!({"message":{"content":"Привет"},"done":true,"done_reason":"stop"}).to_string(),
+        ),
+        (200, json!({"models":[]}).to_string()),
+        (
+            200,
+            json!({"model":"fixture-model","response":"","done":true,"done_reason":"load"})
+                .to_string(),
+        ),
+        (
+            200,
+            json!({"models":[{"name":"fixture-model:latest","model":"fixture-model:latest"}]})
+                .to_string(),
+        ),
+    ]);
+    let config = ollama_config(&base, "2h");
+    let result = provider::translate(&config, "Hello", None, None, &never()).unwrap();
+    assert_eq!(result.text, "Привет");
+    // Unloaded: the warm-up loads the model without a prompt.
+    assert!(provider::warm_up(&config).unwrap());
+    // Loaded: nothing to do.
+    assert!(!provider::warm_up(&config).unwrap());
+    let requests = log.lock().unwrap();
+    let lines: Vec<_> = requests
+        .iter()
+        .map(|request| {
+            request
+                .line
+                .split(' ')
+                .take(2)
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            "POST /api/chat",
+            "GET /api/ps",
+            "POST /api/generate",
+            "GET /api/ps"
+        ]
+    );
+    assert_eq!(body_json(&requests[0])["keep_alive"], "2h");
+    assert_eq!(
+        body_json(&requests[2]),
+        json!({"model":"fixture-model", "keep_alive":"2h"})
+    );
+    // Other providers never contact Ollama.
+    let mut google = config.clone();
+    google.provider = "google".into();
+    assert!(!provider::warm_up(&google).unwrap());
+}
+
+#[test]
+fn until_quit_keeps_the_model_loaded_and_quitting_unloads_it() {
+    let loaded = json!({"model":"fixture-model","response":"","done":true}).to_string();
+    let (base, log) = serve(vec![
+        (200, json!({"models":[]}).to_string()),
+        (200, loaded.clone()),
+        (200, loaded),
+    ]);
+    let config = ollama_config(&base, "quit");
+    assert_eq!(provider::keep_alive(&config), json!(-1));
+    assert_eq!(provider::keep_alive(&Config::default()), json!("30m"));
+    assert!(provider::warm_up(&config).unwrap());
+    provider::unload_models();
+    // Only once: the model is forgotten after unloading.
+    provider::unload_models();
+    let requests = log.lock().unwrap();
+    assert_eq!(requests.len(), 3);
+    assert_eq!(body_json(&requests[1])["keep_alive"], -1);
+    assert!(requests[2].line.starts_with("POST /api/generate "));
+    assert_eq!(
+        body_json(&requests[2]),
+        json!({"model":"fixture-model", "keep_alive":0})
+    );
+}
+
+#[test]
+fn keep_alive_setting_is_validated_and_defaults_for_old_settings() {
+    let mut config = Config::default();
+    assert_eq!(config.ollama_keep_alive, "30m");
+    for value in provider::KEEP_ALIVE {
+        config.ollama_keep_alive = value.into();
+        config.validate().unwrap();
+    }
+    config.ollama_keep_alive = "forever".into();
+    assert!(config.validate().is_err());
+    let old: Config = serde_json::from_str("{\"provider\":\"ollama\"}").unwrap();
+    assert_eq!(old.ollama_keep_alive, "30m");
+    assert!(provider::PROVIDERS.contains(&"yandex"));
+    assert_eq!(provider::display_name("yandex"), "Yandex Translate");
+}
+
 #[test]
 fn cancellation_prevents_requests() {
     let (google, google_log) = serve(vec![(200, google_reply("x", "en"))]);
