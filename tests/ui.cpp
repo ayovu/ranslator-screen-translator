@@ -1225,6 +1225,93 @@ class UiTests : public QObject {
         if (auto *box = settings->findChild<QMessageBox *>("unsavedSettings"))
             box->button(QMessageBox::Discard)->click();
     }
+    // Scrolling a settings page with the pointer over a combo box, spin box or slider scrolls
+    // the page; the value changes only after a click or Tab focused the control.
+    void wheel_over_an_unfocused_control_scrolls_the_page_instead() {
+        QScrollArea area;
+        auto *content = new QWidget;
+        auto *layout = new QVBoxLayout(content);
+        auto *combo = new GlassComboBox;
+        combo->addItems({"One", "Two", "Three"});
+        auto *spin = new QSpinBox;
+        spin->setRange(0, 10);
+        spin->setValue(5);
+        auto *slider = new QSlider(Qt::Horizontal);
+        slider->setRange(0, 10);
+        slider->setValue(5);
+        auto *language = new LanguagePicker(false);
+        layout->addWidget(combo);
+        layout->addWidget(spin);
+        layout->addWidget(slider);
+        layout->addWidget(language);
+        layout->addSpacing(2000);
+        area.setWidget(content);
+        area.setWidgetResizable(true);
+        area.resize(320, 240);
+        area.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&area));
+        area.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&area));
+        // Qt would focus a WheelFocus control on the wheel itself.
+        QCOMPARE(combo->focusPolicy(), Qt::StrongFocus);
+        QCOMPARE(spin->focusPolicy(), Qt::StrongFocus);
+        const auto wheel = [](QWidget *target) {
+            const QPoint local = target->rect().center();
+            QWheelEvent event(local, target->mapToGlobal(local), {}, {0, -120}, Qt::NoButton,
+                              Qt::NoModifier, Qt::NoScrollPhase, false);
+            QApplication::sendEvent(target, &event);
+        };
+        auto *bar = area.verticalScrollBar();
+        const auto languageBefore = language->currentIndex();
+        for (QWidget *control : std::initializer_list<QWidget *>{
+                 combo, spin, spin->findChild<QLineEdit *>(), slider, language}) {
+            bar->setValue(0);
+            wheel(control);
+            QVERIFY2(bar->value() > 0, control->metaObject()->className());
+        }
+        QCOMPARE(combo->currentIndex(), 0);
+        QCOMPARE(spin->value(), 5);
+        QCOMPARE(slider->value(), 5);
+        QCOMPARE(language->currentIndex(), languageBefore);
+        // Focus the window gave on its own does not count.
+        combo->setFocus(Qt::ActiveWindowFocusReason);
+        wheel(combo);
+        QCOMPARE(combo->currentIndex(), 0);
+        // After a click or Tab, the wheel changes the control as usual.
+        spin->setFocus(Qt::TabFocusReason);
+        bar->setValue(0);
+        wheel(spin);
+        QCOMPARE(spin->value(), 4);
+        QCOMPARE(bar->value(), 0);
+        QTest::mouseClick(combo, Qt::LeftButton);
+        if (combo->view()->isVisible())
+            combo->hidePopup();
+        QTRY_VERIFY(combo->hasFocus());
+        wheel(combo);
+        QCOMPARE(combo->currentIndex(), 1);
+        // Outside a scrolling page (a translator's own pickers), the wheel works as before.
+        GlassComboBox alone;
+        alone.addItems({"One", "Two"});
+        alone.show();
+        wheel(&alone);
+        QCOMPARE(alone.currentIndex(), 1);
+        // Settings pages: scrolling over a control leaves it unchanged.
+        Window window(defaults(), true);
+        named(&window, "Open settings")->click();
+        auto *settings = window.findChild<QDialog *>();
+        named(settings, "History")->click();
+        auto *age = settings->findChild<QComboBox *>("historyKeepDays");
+        auto *entries = settings->findChild<QSpinBox *>("historyMaxEntries");
+        QVERIFY(age && entries);
+        const auto ageBefore = age->currentIndex();
+        const auto entriesBefore = entries->value();
+        wheel(age);
+        wheel(entries);
+        QCOMPARE(age->currentIndex(), ageBefore);
+        QCOMPARE(entries->value(), entriesBefore);
+        settings->close();
+        QVERIFY(!settings->findChild<QMessageBox *>("unsavedSettings"));
+    }
     // Recognized words stay marked away from the pointer, quietly, so a page does not turn into
     // a grid of boxes; the pointer brings full outlines to the words near it.
     void snapshot_words_are_quiet_away_from_the_pointer_and_outlined_near_it() {

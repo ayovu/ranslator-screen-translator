@@ -137,6 +137,96 @@ class PaletteObserver final : public QObject {
     using QObject::QObject;
 };
 
+// Scrolling a long form must not change a combo box, spin box or slider that passes under the
+// pointer. Such a control takes the wheel only after a click or Tab gave it keyboard focus;
+// until then the wheel scrolls the page around it. Controls outside a scrolling page (the
+// translator's own pickers, overlay toolbars) keep the wheel as before.
+class WheelGuard final : public QObject {
+    // The control that a click or Tab focused, and so may take the wheel.
+    QPointer<QWidget> chosen;
+    static bool takesWheel(const QWidget *widget) {
+        if (qobject_cast<const QScrollBar *>(widget))
+            return false;
+        return qobject_cast<const QComboBox *>(widget) ||
+               qobject_cast<const QAbstractSpinBox *>(widget) ||
+               qobject_cast<const QAbstractSlider *>(widget) ||
+               qobject_cast<const QTabBar *>(widget);
+    }
+    // The value control `widget` belongs to (itself, or a part such as a spin box's text),
+    // within its own window: a combo box's popup list is not the combo box.
+    static QWidget *control(QWidget *widget) {
+        for (; widget; widget = widget->parentWidget()) {
+            if (takesWheel(widget))
+                return widget;
+            if (widget->isWindow())
+                break;
+        }
+        return nullptr;
+    }
+    bool eventFilter(QObject *object, QEvent *event) override {
+        auto *widget = qobject_cast<QWidget *>(object);
+        if (!widget)
+            return false;
+        switch (event->type()) {
+        case QEvent::Polish:
+            // Qt focuses a WheelFocus control on the wheel before any filter sees the event;
+            // StrongFocus leaves focusing to a click or Tab.
+            if (takesWheel(widget) && widget->focusPolicy() == Qt::WheelFocus)
+                widget->setFocusPolicy(Qt::StrongFocus);
+            return false;
+        case QEvent::FocusIn: {
+            const auto reason = static_cast<QFocusEvent *>(event)->reason();
+            // A combo box's popup returns focus with PopupFocusReason: it stays chosen.
+            if (reason == Qt::PopupFocusReason || widget->window()->windowType() == Qt::Popup)
+                return false;
+            const bool deliberate =
+                reason == Qt::MouseFocusReason || reason == Qt::TabFocusReason ||
+                reason == Qt::BacktabFocusReason || reason == Qt::ShortcutFocusReason;
+            chosen = deliberate ? control(widget) : nullptr;
+            return false;
+        }
+        case QEvent::Wheel:
+            break;
+        default:
+            return false;
+        }
+        auto *target = control(widget);
+        if (!target)
+            return false;
+        const auto *focus = QApplication::focusWidget();
+        if (chosen == target && focus && (focus == target || target->isAncestorOf(focus)))
+            return false;
+        // The page: the nearest scroll area around the control that can scroll.
+        QAbstractScrollArea *page = nullptr;
+        bool inPage = false;
+        for (auto *parent = target->parentWidget(); parent && !page;
+             parent = parent->isWindow() ? nullptr : parent->parentWidget()) {
+            if (auto *area = qobject_cast<QAbstractScrollArea *>(parent)) {
+                inPage = true;
+                const auto *bar = area->verticalScrollBar();
+                if (bar && bar->maximum() > bar->minimum())
+                    page = area;
+            }
+        }
+        if (!inPage)
+            return false;
+        // Inside a page that cannot scroll, the wheel does nothing rather than change a value.
+        if (page) {
+            const auto *wheel = static_cast<QWheelEvent *>(event);
+            auto *viewport = page->viewport();
+            QWheelEvent scroll(viewport->mapFromGlobal(wheel->globalPosition()),
+                               wheel->globalPosition(), wheel->pixelDelta(), wheel->angleDelta(),
+                               wheel->buttons(), wheel->modifiers(), wheel->phase(),
+                               wheel->inverted(), wheel->source(), wheel->pointingDevice());
+            QCoreApplication::sendEvent(viewport, &scroll);
+        }
+        return true;
+    }
+
+  public:
+    using QObject::QObject;
+};
+
 QFont textFont(QFont font, const QString &language) {
     const auto code = language.toLower().replace('_', '-');
     if (macStyle) {
@@ -180,6 +270,7 @@ void initialize() {
     font.setPixelSize(13);
     qApp->setFont(font);
     qApp->installEventFilter(new PaletteObserver(qApp));
+    qApp->installEventFilter(new WheelGuard(qApp));
 #ifdef Q_OS_LINUX
     if (QGuiApplication::platformName() != "offscreen" &&
         QGuiApplication::platformName() != "minimal") {
