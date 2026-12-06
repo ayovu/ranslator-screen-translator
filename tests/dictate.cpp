@@ -9,7 +9,8 @@
 #include <cmath>
 
 static QList<QJsonObject> sentMessages;
-static QStringList statuses, translated;
+static QStringList statuses, translated, popups;
+static QString sourceLanguage = "auto";
 static int settingsOpened = 0;
 static QJsonObject testConfig;
 
@@ -55,6 +56,28 @@ class DictationTests : public QObject {
                 return *it;
         return {};
     }
+    static QString title() {
+        return Dictation::pill()->findChild<QLabel *>("dictationTitle")->text();
+    }
+    static QString hintText() { return Dictation::pill()->findChild<QLabel *>("muted")->text(); }
+    static void cancelDictation() {
+        Dictation::pill()->findChild<QPushButton *>("dictationCancel")->click();
+        QVERIFY(!Dictation::isBusy());
+    }
+    // The translator in front: the shortcut docks the pill only in an active Ranslator window.
+    static void activate(QWidget &target) {
+        QVERIFY(QTest::qWaitForWindowExposed(&target));
+        // The offscreen platform keeps a hidden window focused, so showing it again would not
+        // make it active: focus another window first.
+        QWidget other;
+        other.show();
+        other.activateWindow();
+        QTRY_COMPARE(QApplication::activeWindow(), &other);
+        other.hide();
+        target.activateWindow();
+        // Not qWaitForWindowActive: a focused Tool window of `target` (the pill) satisfies it.
+        QTRY_COMPARE(QApplication::activeWindow(), &target);
+    }
     void setOptions(const QJsonObject &options) {
         QJsonObject modes;
         modes["dictate"] = options;
@@ -78,6 +101,11 @@ class DictationTests : public QObject {
             translated << text;
             source->setPlainText(text);
         };
+        host.translateInPopup = [](QString text, QString source) {
+            popups << text + "|" + source;
+            return true;
+        };
+        host.sourceLanguage = [] { return sourceLanguage; };
         host.temporaryDirectory = [this] { return temporary.path(); };
         host.openSettings = [] { ++settingsOpened; };
         Modes::setHost(host);
@@ -133,6 +161,7 @@ class DictationTests : public QObject {
         cursor.setPosition(6);
         source->setTextCursor(cursor);
         window.show();
+        activate(window);
         Dictation::start();
         QVERIFY(Dictation::isRecording());
         QVERIFY(Dictation::pill() && Dictation::pill()->isVisible());
@@ -171,7 +200,13 @@ class DictationTests : public QObject {
         QCOMPARE(translated, QStringList{"Before middle after"});
         QCOMPARE(source->textCursor().position(), 13);
         QVERIFY(!Dictation::isBusy());
-        QVERIFY(!Dictation::pill()->isVisible());
+        QCOMPARE(Dictation::destination(), QString("translator"));
+        // The pill says where the text went, briefly, then goes.
+        QVERIFY(Dictation::pill()->isVisible());
+        QCOMPARE(title(), QString("Inserted into the translator and translated."));
+        QCOMPARE(statuses.last(), QString("Inserted into the translator and translated."));
+        screenshot(&window, "dictation-done");
+        QTRY_VERIFY_WITH_TIMEOUT(!Dictation::pill()->isVisible(), 4000);
         QVERIFY(!QFile::exists(path));
         window.hide();
     }
@@ -210,6 +245,7 @@ class DictationTests : public QObject {
         const auto raw = writeRaw("short.raw", synthetic(600, 1800));
         Dictation::setRecorderCommand({"/bin/sh", "-c", "cat \"$1\"; exec sleep 30", "fake", raw});
         window.show();
+        activate(window);
         source->clear();
         Dictation::start();
         QTRY_VERIFY_WITH_TIMEOUT(!lastOfType("dictate_transcribe").isEmpty(), 5000);
@@ -393,9 +429,10 @@ class DictationTests : public QObject {
                 hint = label;
         QVERIFY(hint);
         QCOMPARE(hint->toolTip(), QString("error: pw_context_connect() failed: Host is down"));
-        for (auto *button : Dictation::pill()->findChildren<QPushButton *>())
-            if (button->accessibleName() == "Cancel dictation")
-                button->click();
+        // A failure is dismissed with Close.
+        auto *close = Dictation::pill()->findChild<QPushButton *>("dictationCancel");
+        QCOMPARE(close->text(), QString("Close"));
+        close->click();
         QVERIFY(!Dictation::isBusy());
     }
 
@@ -426,6 +463,7 @@ class DictationTests : public QObject {
 
     void failed_dictation_offers_try_again_and_settings_in_the_window() {
         window.show();
+        activate(window);
         Dictation::setRecorderCommand(
             {"/bin/sh", "-c",
              "echo 'error: pw_context_connect() failed: Host is down' >&2; exit 1"});
@@ -495,6 +533,7 @@ class DictationTests : public QObject {
         const auto size = window.size();
         window.resize(360, 420);
         window.show();
+        activate(window);
         window.installEventFilter(&counter);
         const auto restore = qScopeGuard([&] {
             window.removeEventFilter(&counter);
@@ -537,6 +576,52 @@ class DictationTests : public QObject {
         settled("failed");
     }
 
+    // A form in a scroll area kept the status at the height of "Looking…", cutting lines off.
+    void engine_status_shows_every_line_in_a_scrolling_form() {
+        auto *content = new QWidget;
+        auto *form = new QFormLayout(content);
+        form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        QScrollArea scroll;
+        scroll.setWidgetResizable(true);
+        scroll.setWidget(content);
+        QList<std::function<void(QJsonObject &)>> collectors;
+        Modes::SettingsPage rows;
+        rows.addWidget = [form](QWidget *widget) { form->addRow(widget); };
+        rows.addField = [form](const QString &title, QWidget *field) {
+            form->addRow(title, field);
+        };
+        rows.setRowVisible = [form](QWidget *field, bool visible) {
+            form->setRowVisible(field, visible);
+        };
+        rows.heading = [](const QString &text) { return new QLabel(text); };
+        rows.help = [](const QString &text) {
+            auto *l = new QLabel(text);
+            l->setWordWrap(true);
+            return l;
+        };
+        rows.collectors = &collectors;
+        Dictation::addSettings(rows, {{"engine", "whisper-cpp"}});
+        scroll.resize(520, 400);
+        scroll.show();
+        QTest::qWait(100);
+        Modes::receive(
+            {{"type", "dictate_engines"},
+             {"active", ""},
+             {"engines",
+              QJsonArray{
+                  QJsonObject{{"id", "voxtype"}, {"available", true}, {"path", "/bin/voxtype"}},
+                  QJsonObject{{"id", "whisper-cpp"}, {"available", false}},
+                  QJsonObject{{"id", "custom"}, {"available", false}}}}});
+        QTest::qWait(200);
+        auto *status = content->findChild<QLabel *>("dictateEngineStatus");
+        QVERIFY(status->text().count('\n') >= 4);
+        QTRY_VERIFY(status->height() >= status->heightForWidth(status->width()));
+        // The rows below start under its last line.
+        auto *check = content->findChild<QWidget *>("dictateCheck");
+        QTRY_VERIFY(check->mapTo(content, QPoint()).y() >=
+                    status->mapTo(content, QPoint(0, status->height())).y());
+    }
+
     void settings_collect_engine_options() {
         QWidget page;
         auto *form = new QFormLayout(&page);
@@ -563,9 +648,28 @@ class DictationTests : public QObject {
         auto *spoken = page.findChild<LanguagePicker *>("dictateLanguage");
         QVERIFY(spoken);
         QCOMPARE(spoken->value(), QString("auto"));
+        // Detected, the translator's source language, or a chosen one (only then the picker).
+        auto *mode = page.findChild<QComboBox *>("dictateLanguageMode");
+        QCOMPARE(mode->currentData().toString(), QString("auto"));
+        page.show();
+        QVERIFY(!spoken->isVisible());
+        mode->setCurrentIndex(mode->findData("chosen"));
+        QVERIFY(spoken->isVisible());
         spoken->setValue("ja");
         page.findChild<QLineEdit *>("dictateModel")->setText("/models/ggml-small.bin");
         page.findChild<QCheckBox *>("dictateStopOnSilence")->setChecked(false);
+        // The pause length only matters while stopping on a pause.
+        auto *pause = page.findChild<QComboBox *>("dictateSilence");
+        QVERIFY(!pause->isEnabled());
+        QCOMPARE(pause->currentData().toDouble(), 1.5);
+        pause->setCurrentIndex(pause->findData(3.0));
+        auto *longest = page.findChild<QComboBox *>("dictateMaxLength");
+        QCOMPARE(longest->currentData().toInt(), 120);
+        QCOMPARE(longest->currentText(), QString("2 min"));
+        longest->setCurrentIndex(longest->findData(300));
+        auto *after = page.findChild<QComboBox *>("dictateAfter");
+        QCOMPARE(after->currentData().toString(), QString("translator"));
+        after->setCurrentIndex(after->findData("copy_translation"));
         QJsonObject candidate{{"modes", QJsonObject{{"dictate", QJsonObject{{"enabled", true}}}}}};
         for (const auto &collect : collectors)
             collect(candidate);
@@ -577,6 +681,16 @@ class DictationTests : public QObject {
         QCOMPARE(saved["model_path"].toString(), QString("/models/ggml-small.bin"));
         QCOMPARE(saved["auto_translate"].toBool(), false);
         QCOMPARE(saved["stop_on_silence"].toBool(), false);
+        QCOMPARE(saved["silence_seconds"].toDouble(), 3.0);
+        QCOMPARE(saved["max_seconds"].toInt(), 300);
+        QCOMPARE(saved["after"].toString(), QString("copy_translation"));
+        mode->setCurrentIndex(mode->findData("source"));
+        for (const auto &collect : collectors)
+            collect(candidate);
+        QCOMPARE(candidate["modes"].toObject()["dictate"].toObject()["language"].toString(),
+                 QString("source"));
+        // Opening the page asks which engines are installed, without a click.
+        QTRY_VERIFY(!lastOfType("dictate_engines").isEmpty());
         // Engine discovery replies fill the status line.
         Modes::receive({{"type", "dictate_engines"},
                         {"active", "voxtype"},
@@ -588,8 +702,247 @@ class DictationTests : public QObject {
                                                            {"label", "whisper.cpp"},
                                                            {"available", false}}}}});
         const auto status = page.findChild<QLabel *>("dictateEngineStatus")->text();
-        QVERIFY2(status.contains("Voxtype: /usr/bin/voxtype (in use)"), qPrintable(status));
-        QVERIFY(status.contains("whisper.cpp: not found"));
+        QVERIFY2(status.startsWith("Ready: dictation uses Voxtype."), qPrintable(status));
+        QVERIFY(status.contains("✓ Voxtype found: /usr/bin/voxtype"));
+        QVERIFY(status.contains("✗ whisper-cli (whisper.cpp) not found"));
+        QVERIFY(status.contains("Microphone recorder:"));
+        // The engine check is always offered, Automatic included.
+        engine->setCurrentIndex(engine->findData("auto"));
+        QVERIFY(page.findChild<QPushButton *>("dictateCheck")->isVisible());
+        screenshot(&page, "dictation-settings");
+
+        // Test microphone listens through the same recorder and shows only the level.
+        const auto tone = writeRaw("test-tone.raw", synthetic(3000, 1000));
+        Dictation::setRecorderCommand({"/bin/sh", "-c", "cat \"$1\"; exec sleep 30", "fake", tone});
+        auto *test = page.findChild<QPushButton *>("dictateTestMicrophone");
+        auto *result = page.findChild<QLabel *>("dictateTestResult");
+        test->click();
+        QVERIFY(result->text().startsWith("Listening for 3 seconds"));
+        QVERIFY(!Dictation::isBusy());
+        QTRY_COMPARE_WITH_TIMEOUT(result->text(), QString("The microphone works."), 6000);
+        QCOMPARE(test->text(), QString("Test microphone"));
+        screenshot(&page, "dictation-microphone-test");
+        const auto quiet = writeRaw("test-quiet.raw", synthetic(0, 4000));
+        Dictation::setRecorderCommand(
+            {"/bin/sh", "-c", "cat \"$1\"; exec sleep 30", "fake", quiet});
+        test->click();
+        QTRY_VERIFY_WITH_TIMEOUT(result->text().startsWith("Only silence was heard"), 6000);
+        Dictation::setRecorderCommand({"/nonexistent/ranslator-recorder"});
+        test->click();
+        QTRY_VERIFY_WITH_TIMEOUT(result->text().startsWith("No microphone recorder was found"),
+                                 3000);
+        // Nothing was sent for transcription.
+        QVERIFY(lastOfType("dictate_transcribe").isEmpty());
+    }
+
+    // Without an engine nothing is recorded: the button and the pill say what to set up.
+    void missing_engine_is_explained_before_recording() {
+        window.show();
+        activate(window);
+        Modes::receive({{"type", "dictate_engines"},
+                        {"active", QJsonValue::Null},
+                        {"engines", QJsonArray{QJsonObject{{"id", "voxtype"}, {"available", false}},
+                                               QJsonObject{{"id", "whisper-cpp"},
+                                                           {"available", false},
+                                                           {"detail", "/usr/bin/whisper-cli"}}}}});
+        auto *host = new QWidget(&window, Qt::Window);
+        Dictation::attachButton(new QHBoxLayout(host));
+        auto *button = host->findChild<QPushButton *>("dictateButton");
+        QTRY_VERIFY(
+            button->toolTip().startsWith("Dictation needs setup: No speech-to-text engine"));
+        const auto raw = writeRaw("setup.raw", synthetic(100, 0));
+        Dictation::setRecorderCommand(
+            {"/bin/sh", "-c", "while :; do cat \"$1\"; sleep 0.1; done", "fake", raw});
+        Dictation::start();
+        QVERIFY(!Dictation::isRecording());
+        QVERIFY(Dictation::isBusy());
+        auto *pill = Dictation::pill();
+        QVERIFY(pill->isVisible());
+        QCOMPARE(title(), QString("Dictation needs setup"));
+        QVERIFY(hintText().startsWith("No speech-to-text engine was found"));
+        auto *setup = pill->findChild<QPushButton *>("dictationSettings");
+        auto *again = pill->findChild<QPushButton *>("dictationRetry");
+        QVERIFY(setup->isVisible() && again->isVisible());
+        QCOMPARE(setup->text(), QString("Set up dictation"));
+        QCOMPARE(again->text(), QString("Check again"));
+        screenshot(&window, "dictation-setup");
+        // Check again asks again; an engine installed since lets the next press listen.
+        sentMessages.clear();
+        again->click();
+        QCOMPARE(lastOfType("dictate_engines")["type"].toString(), QString("dictate_engines"));
+        Modes::receive({{"type", "dictate_engines"},
+                        {"active", "voxtype"},
+                        {"engines", QJsonArray{QJsonObject{{"id", "voxtype"},
+                                                           {"available", true},
+                                                           {"detail", "/usr/bin/voxtype"}}}}});
+        QVERIFY(!Dictation::isBusy());
+        QVERIFY(!pill->isVisible());
+        QVERIFY(statuses.last().startsWith("Speech to text is ready"));
+        QVERIFY(button->toolTip().startsWith("Dictate: speak, then pause"));
+        Dictation::start();
+        QVERIFY(Dictation::isRecording());
+        QCOMPARE(title(), QString("Listening… speak now"));
+        cancelDictation();
+        delete host;
+        window.hide();
+    }
+
+    void listening_says_how_it_ends_and_who_transcribes() {
+        setOptions({{"silence_seconds", 0.8}});
+        const auto raw = writeRaw("quick.raw", synthetic(700, 2000));
+        Dictation::setRecorderCommand({"/bin/sh", "-c", "cat \"$1\"; exec sleep 30", "fake", raw});
+        window.show();
+        activate(window);
+        Dictation::start();
+        QCOMPARE(title(), QString("Listening… speak now"));
+        QCOMPARE(hintText(),
+                 QString("Stops after 0.8 s of silence · Stop to finish now · Esc to cancel"));
+        QTRY_VERIFY_WITH_TIMEOUT(!lastOfType("dictate_transcribe").isEmpty(), 5000);
+        // A shorter pause ends the recording sooner: speech plus about 0.8 s.
+        const auto request = lastOfType("dictate_transcribe");
+        const auto size = QFileInfo(request["path"].toString()).size() - 44;
+        QVERIFY2(size < 32000 * 9 / 5, qPrintable(QString::number(size)));
+        QCOMPARE(title(), QString("Transcribing with Voxtype…"));
+        Modes::receive({{"type", "dictate_progress"}, {"id", request["id"]}, {"engine", "custom"}});
+        QCOMPARE(title(), QString("Transcribing with your custom command…"));
+        // Reasons work whatever language the message was translated into.
+        Modes::receive({{"type", "dictate_error"},
+                        {"id", request["id"]},
+                        {"reason", "no_speech"},
+                        {"text", "Речь не распознана."}});
+        QVERIFY(hintText().startsWith("No speech was recognized"));
+        QCOMPARE(Dictation::engineFailure("Не найдено", "no_engine"),
+                 Dictation::engineFailure("No speech-to-text engine was found."));
+        cancelDictation();
+        window.hide();
+    }
+
+    void spoken_language_can_follow_the_translator() {
+        setOptions({{"language", "source"}, {"stop_on_silence", false}});
+        const auto raw = writeRaw("source.raw", synthetic(100, 0));
+        Dictation::setRecorderCommand(
+            {"/bin/sh", "-c", "while :; do cat \"$1\"; sleep 0.1; done", "fake", raw});
+        sourceLanguage = "de";
+        Dictation::start();
+        QTest::qWait(400);
+        Dictation::start();
+        QTRY_VERIFY(!lastOfType("dictate_transcribe").isEmpty());
+        QCOMPARE(lastOfType("dictate_transcribe")["language"].toString(), QString("de"));
+        cancelDictation();
+        sentMessages.clear();
+        sourceLanguage = "auto";
+        Dictation::start();
+        QTest::qWait(400);
+        Dictation::start();
+        QTRY_VERIFY(!lastOfType("dictate_transcribe").isEmpty());
+        QCOMPARE(lastOfType("dictate_transcribe")["language"].toString(), QString("auto"));
+        cancelDictation();
+    }
+
+    // From the shortcut or tray while another app is focused, the text goes where "After
+    // dictation" says, without opening the translator.
+    void a_translator_left_behind_another_app_does_not_hide_the_pill() {
+        // The translator is open but covered: the user works in another app and presses the
+        // shortcut. A pill docked in the translator would be invisible.
+        source->clear();
+        window.show();
+        QWidget other;
+        other.show();
+        other.activateWindow();
+        QTRY_COMPARE(QApplication::activeWindow(), &other);
+        setOptions({{"stop_on_silence", false}});
+        const auto raw = writeRaw("behind.raw", synthetic(100, 0));
+        Dictation::setRecorderCommand(
+            {"/bin/sh", "-c", "while :; do cat \"$1\"; sleep 0.1; done", "fake", raw});
+        Dictation::start();
+        QVERIFY(Dictation::isRecording());
+        QVERIFY(Dictation::pill()->isVisible() && Dictation::pill()->isWindow());
+        QTest::qWait(400);
+        Dictation::start();
+        QTRY_VERIFY(!lastOfType("dictate_transcribe").isEmpty());
+        Modes::receive({{"type", "dictate_text"},
+                        {"id", lastOfType("dictate_transcribe")["id"]},
+                        {"text", "Servus"}});
+        // The text went to the translator, and the pill moved there to say so.
+        QCOMPARE(translated, QStringList{"Servus"});
+        QCOMPARE(Dictation::pill()->parentWidget(), &window);
+        QVERIFY(!Dictation::pill()->isWindow());
+        QCOMPARE(title(), QString("Inserted into the translator and translated."));
+        Dictation::pill()->hide();
+        window.hide();
+    }
+
+    void after_dictation_choices_from_another_app() {
+        window.hide();
+        QTRY_VERIFY(!QApplication::activeWindow());
+        const auto raw = writeRaw("after.raw", synthetic(100, 0));
+        Dictation::setRecorderCommand(
+            {"/bin/sh", "-c", "while :; do cat \"$1\"; sleep 0.1; done", "fake", raw});
+        const auto dictate = [this](const QJsonObject &options, const QString &text) {
+            setOptions(options);
+            sentMessages.clear();
+            Dictation::start();
+            QTest::qWait(400);
+            Dictation::start();
+            QTRY_VERIFY(!lastOfType("dictate_transcribe").isEmpty());
+            Modes::receive({{"type", "dictate_text"},
+                            {"id", lastOfType("dictate_transcribe")["id"]},
+                            {"text", text}});
+        };
+
+        dictate({{"stop_on_silence", false}, {"after", "copy_transcript"}}, "Guten Tag");
+        QCOMPARE(QGuiApplication::clipboard()->text(), QString("Guten Tag"));
+        QVERIFY(!window.isVisible());
+        QVERIFY(translated.isEmpty());
+        QVERIFY(Dictation::pill()->isVisible() && Dictation::pill()->isWindow());
+        QVERIFY(title().startsWith("Transcript copied. Paste it with"));
+        QCOMPARE(hintText(), QString("“Guten Tag”"));
+        screenshot(Dictation::pill(), "dictation-copied");
+        // On Wayland the core copies while another app is focused; its failure is shown.
+        Modes::receive({{"type", "dictate_error"},
+                        {"id", lastOfType("dictate_transcribe")["id"].toInt() + 1},
+                        {"reason", "clipboard"},
+                        {"text", "The text could not be copied to the clipboard."},
+                        {"detail", "A required Wayland protocol is not supported"}});
+        QCOMPARE(title(), QString("Dictation failed"));
+        QVERIFY(hintText().startsWith("The text could not be copied to the clipboard."));
+
+        dictate({{"stop_on_silence", false}, {"after", "copy_translation"}, {"language", "de"}},
+                "Guten Abend");
+        const auto request = lastOfType("dictate_translate");
+        QCOMPARE(request["text"].toString(), QString("Guten Abend"));
+        QCOMPARE(request["source"].toString(), QString("de"));
+        QVERIFY(Dictation::isBusy());
+        QCOMPARE(title(), QString("Translating…"));
+        Modes::receive(
+            {{"type", "dictate_translation"}, {"id", request["id"]}, {"text", "Good evening"}});
+        QCOMPARE(QGuiApplication::clipboard()->text(), QString("Good evening"));
+        QVERIFY(title().startsWith("Translation copied. Paste it with"));
+        QVERIFY(!Dictation::isBusy());
+        QVERIFY(!window.isVisible());
+        // A failed translation still leaves the transcript on the clipboard.
+        dictate({{"stop_on_silence", false}, {"after", "copy_translation"}}, "Bonsoir");
+        Modes::receive({{"type", "dictate_error"},
+                        {"id", lastOfType("dictate_translate")["id"]},
+                        {"reason", "translate"},
+                        {"text", "The provider is offline."}});
+        QCOMPARE(QGuiApplication::clipboard()->text(), QString("Bonsoir"));
+        QVERIFY(hintText().contains("transcript was copied instead"));
+        cancelDictation();
+
+        dictate({{"stop_on_silence", false}, {"after", "popup"}}, "Hola");
+        QCOMPARE(popups, QStringList{"Hola|auto"});
+        QVERIFY(translated.isEmpty());
+        QVERIFY(!Dictation::pill()->isVisible());
+
+        // The default opens the translator with the text, and says so.
+        dictate({{"stop_on_silence", false}}, "Ciao");
+        QCOMPARE(translated, QStringList{"Ciao"});
+        QCOMPARE(title(), QString("Inserted into the translator and translated."));
+        popups.clear();
+        translated.clear();
+        window.hide();
+        Dictation::pill()->hide();
     }
 };
 

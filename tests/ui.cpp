@@ -8743,12 +8743,14 @@ class UiTests : public QObject {
         for (auto *box : page.findChildren<QCheckBox *>())
             QVERIFY2(!box->text().startsWith("Enable"), qPrintable(box->text()));
         page.findChild<QCheckBox *>("modeEnabled_visual_search")->setChecked(false);
-        // Automatic dictation needs no setup: the engine-specific fields stay hidden.
+        // Automatic dictation needs no setup: the engine-specific fields stay hidden, while
+        // what was found is always shown.
         page.show();
         QVERIFY(page.findChild<QComboBox *>("dictateEngine")->isVisible());
         QVERIFY(!page.findChild<QLineEdit *>("dictateModel")->isVisible());
         QVERIFY(!page.findChild<QLineEdit *>("dictateCommand")->isVisible());
-        QVERIFY(!page.findChild<QPushButton *>("dictateCheck")->isVisible());
+        QVERIFY(page.findChild<QPushButton *>("dictateCheck")->isVisible());
+        QVERIFY(page.findChild<QLabel *>("dictateEngineStatus")->isVisible());
         auto *engine = page.findChild<QComboBox *>("dictateEngine");
         engine->setCurrentIndex(engine->findData("whisper-cpp"));
         QVERIFY(page.findChild<QLineEdit *>("dictateModel")->isVisible());
@@ -8798,10 +8800,9 @@ class UiTests : public QObject {
             Dictation::setRecorderCommand({});
             Design::configure(defaults());
         });
+        // Cancel while listening, Close on a failure: the same button.
         const auto cancel = [] {
-            for (auto *button : Dictation::pill()->findChildren<QPushButton *>())
-                if (button->property("glyph").toString() == "close" && button->isVisible())
-                    button->click();
+            Dictation::pill()->findChild<QPushButton *>("dictationCancel")->click();
             QVERIFY(!Dictation::isBusy());
         };
         // Silence: the recording never stops by itself.
@@ -8838,7 +8839,7 @@ class UiTests : public QObject {
                 {"/bin/sh", "-c",
                  "echo 'error: pw_context_connect() failed: Host is down' >&2; exit 1"});
             Dictation::start();
-            QTRY_VERIFY(pill->findChild<QWidget *>("dictationActions")->isVisible());
+            QTRY_VERIFY(pill->findChild<QPushButton *>("dictationRetry")->isVisible());
             QCOMPARE(pill->parentWidget(), &window);
             QVERIFY(card.contains(pill->geometry().adjusted(20, 20, -20, -20)));
             QVERIFY(pill->findChild<QPushButton *>("dictationRetry")->isVisible());
@@ -8865,7 +8866,7 @@ class UiTests : public QObject {
             cancel();
             Dictation::setRecorderCommand({"/bin/sh", "-c", "exit 1"});
             microphone->click();
-            QTRY_VERIFY(pill->findChild<QWidget *>("dictationActions")->isVisible());
+            QTRY_VERIFY(pill->findChild<QPushButton *>("dictationRetry")->isVisible());
             QCOMPARE(pill->parentWidget(), &popup);
             QVERIFY(popup.rect().contains(pill->geometry()));
             if (!directory.isEmpty())
@@ -8875,6 +8876,47 @@ class UiTests : public QObject {
             popup.hide();
             window.hide();
         }
+    }
+    // Dictated text in the translator is translated as a dictation (History names its origin);
+    // "show the compact popup" opens the popup as a selection would, without the translator.
+    void dictated_text_reaches_the_translator_or_the_compact_popup() {
+        auto config = defaults();
+        config["popup_mode"] = false;
+        Window window(config, true);
+        const auto &host = Modes::host();
+        QVERIFY(host.translateDictated && host.translateInPopup && host.sourceLanguage);
+        host.translateDictated("Guten Morgen");
+        QVERIFY(window.isVisible());
+        QCOMPARE(window.findChild<QPlainTextEdit *>("sourceText")->toPlainText(),
+                 QString("Guten Morgen"));
+        QCOMPARE(sent["type"].toString(), QString("translate"));
+        QVERIFY(sent["request_id"].toString().startsWith("dictate-"));
+        QCOMPARE(host.sourceLanguage(), QString("auto"));
+        window.hide();
+        QTRY_VERIFY(!window.isVisible());
+        // Chosen for dictation even when selections open the full translator.
+        QVERIFY(host.translateInPopup("Bonjour", "fr"));
+        QCOMPARE(sent["type"].toString(), QString("translate"));
+        QCOMPARE(sent["text"].toString(), QString("Bonjour"));
+        QCOMPARE(sent["source"].toString(), QString("fr"));
+        const auto request = sent["request_id"].toString();
+        QVERIFY(request.startsWith("dictate-"));
+        QVERIFY(!window.isVisible());
+        auto *popup = window.findChild<QPlainTextEdit *>("quickTranslation");
+        QTRY_VERIFY(popup->window()->isVisible());
+        window.receive({{"type", "translation"},
+                        {"request_id", request},
+                        {"text", "Hello"},
+                        {"source", "fr"},
+                        {"target", "en"}});
+        QCOMPARE(popup->toPlainText(), QString("Hello"));
+        popup->window()->hide();
+        // An open translator shows it itself.
+        window.show();
+        QVERIFY(!host.translateInPopup("Hola", "auto"));
+        QVERIFY(!popup->window()->isVisible());
+        QCOMPARE(window.findChild<QPlainTextEdit *>("sourceText")->toPlainText(), QString("Hola"));
+        window.hide();
     }
     // Settings → Modes: switch rows, aligned headings, the spoken-language picker and Open
     // settings from a failed dictation landing on this page. RANSLATOR_TEST_RENDER_DIR saves
@@ -8920,7 +8962,7 @@ class UiTests : public QObject {
             Dictation::setRecorderCommand({"/bin/sh", "-c", "exit 1"});
             window.show();
             Dictation::start();
-            QTRY_VERIFY(Dictation::pill()->findChild<QWidget *>("dictationActions")->isVisible());
+            QTRY_VERIFY(Dictation::pill()->findChild<QPushButton *>("dictationRetry")->isVisible());
             Dictation::pill()->findChild<QPushButton *>("dictationSettings")->click();
             Dictation::setRecorderCommand({});
             QVERIFY(!Dictation::isBusy());

@@ -3873,7 +3873,8 @@ class Window : public GlassWindow {
     }
     // `automatic` requests come from typing or a language change: they skip text that was
     // already sent with the same languages and keep the previous result visible meanwhile.
-    void translate(bool automatic = false) {
+    // `kind` prefixes the request id ("dictate"), which History records as the text's origin.
+    void translate(bool automatic = false, const QString &kind = {}) {
         if (sourceText->toPlainText().trimmed().isEmpty()) {
             if (automatic)
                 return;
@@ -3895,7 +3896,8 @@ class Window : public GlassWindow {
             translated->clear();
             copyButton->setEnabled(false);
         }
-        translationRequest = QUuid::createUuid().toString(QUuid::Id128);
+        translationRequest =
+            (kind.isEmpty() ? QString() : kind + "-") + QUuid::createUuid().toString(QUuid::Id128);
         lastRequest = {{"type", "translate"},
                        {"request_id", translationRequest},
                        {"text", sourceText->toPlainText()},
@@ -6613,6 +6615,20 @@ class Window : public GlassWindow {
             setSourceText(text);
             translate();
         };
+        modeHost.translateDictated = [this](QString text) {
+            showCard();
+            setSourceText(text);
+            translate(false, "dictate");
+        };
+        // A dictation from another app, shown as a selection would be: in the compact popup.
+        modeHost.translateInPopup = [this](QString text, QString source) {
+            const bool popup =
+                presentSelection(text, "dictate-" + QUuid::createUuid().toString(QUuid::Id128),
+                                 source, rememberedTarget(), true);
+            send(lastRequest);
+            return popup;
+        };
+        modeHost.sourceLanguage = [this] { return languageValue(sourceLanguage); };
         // Reopens a history entry as it was: same text and languages, no new request.
         modeHost.showTranslation = [this](QJsonObject entry) {
             showCard();
@@ -6814,6 +6830,76 @@ class Window : public GlassWindow {
             quitApplication();
         });
     }
+    // Shows a selected (or dictated) text and the translation that is on its way: in the open
+    // translator, or in the compact popup beside the pointer when the translator is closed and
+    // `popup` asks for it. Returns whether the popup shows it.
+    bool presentSelection(const QString &text, const QString &requestId, const QString &source,
+                          const QString &target, bool popup) {
+        translationRequest = requestId;
+        resultPending = true;
+        const auto placement = ++quickPlacementGeneration;
+        quickPending = false;
+        setSourceText(text);
+        translated->clear();
+        translationError->hide();
+        copyButton->setEnabled(false);
+        setLanguage(sourceLanguage, source);
+        setLanguage(targetLanguage, target);
+        lastRequest = {{"type", "translate"},
+                       {"request_id", translationRequest},
+                       {"text", text},
+                       {"source", source},
+                       {"target", target}};
+        // The controller already translates this selection; typing must not repeat it.
+        if (typingTimer)
+            typingTimer->stop();
+        lastRequestKey = requestKey();
+        // An open translator shows the selection itself; the compact popup is for when it
+        // is closed. One that a capture mode hid for its screenshot counts as open.
+        const bool shown = isVisible() && !isMinimized();
+        const bool windowOpen = shown || translatorReturns();
+        quickSession = popup && !windowOpen;
+        if (quickSession) {
+            hide();
+            if (gnomeDesktop.available() && !(overlay && overlay->isVisible())) {
+                quickPending = true;
+                quick->begin(config, nullptr, false);
+                gnomeDesktop.context([this, placement](QJsonObject context, const QString &) {
+                    if (!quickSession || !quickPending || placement != quickPlacementGeneration)
+                        return;
+                    quickPending = false;
+                    const QPoint cursor = context.isEmpty() ? QCursor::pos()
+                                                            : QPoint(context["cursor_x"].toInt(),
+                                                                     context["cursor_y"].toInt());
+                    quick->showPrepared(GnomeDesktop::screenForContext(context), cursor);
+                });
+            } else if ((quick->prepareLayerShell(), Placement::isLayerShell(quick)) &&
+                       Placement::pointerQueryAvailable() && !(overlay && overlay->isVisible())) {
+                // Plasma Wayland: KWin reports the pointer, so the popup opens beside the
+                // selection instead of wherever the compositor would place a new window.
+                // Only a layer surface can be placed; an ordinary window is not queried.
+                quickPending = true;
+                quick->begin(config, nullptr, false);
+                Placement::queryPointer(
+                    this, [this, placement](bool found, QPoint pointer, QString output) {
+                        if (!quickSession || !quickPending || placement != quickPlacementGeneration)
+                            return;
+                        quickPending = false;
+                        QScreen *screen = found ? QGuiApplication::screenAt(pointer) : nullptr;
+                        if (!screen)
+                            screen = Capture::screenNamed(output);
+                        quick->showPrepared(screen, pointer, found && screen);
+                    });
+            } else
+                quick->begin(config, overlay && overlay->isVisible() ? overlay->screen() : nullptr);
+            quick->setAccessibleDescription(text);
+        } else if (!(shown && listenMode == "continuous")) {
+            // Auto translate updates an open translator where it is, without taking the focus
+            // from the app being read.
+            showCard();
+        }
+        return quickSession;
+    }
     void receive(const QJsonObject &value) {
         const QString type = value["type"].toString();
         if (Modes::receive(value))
@@ -6865,72 +6951,8 @@ class Window : public GlassWindow {
             working(true);
             setStatus(value["text"].toString());
         } else if (type == "selected") {
-            translationRequest = value["request_id"].toString();
-            resultPending = true;
-            const auto placement = ++quickPlacementGeneration;
-            quickPending = false;
-            setSourceText(value["text"].toString());
-            translated->clear();
-            translationError->hide();
-            copyButton->setEnabled(false);
-            setLanguage(sourceLanguage, "auto");
-            setLanguage(targetLanguage, rememberedTarget());
-            lastRequest = {{"type", "translate"},
-                           {"request_id", translationRequest},
-                           {"text", value["text"].toString()},
-                           {"source", "auto"},
-                           {"target", rememberedTarget()}};
-            // The controller already translates this selection; typing must not repeat it.
-            if (typingTimer)
-                typingTimer->stop();
-            lastRequestKey = requestKey();
-            // An open translator shows the selection itself; the compact popup is for when it
-            // is closed. One that a capture mode hid for its screenshot counts as open.
-            const bool shown = isVisible() && !isMinimized();
-            const bool windowOpen = shown || translatorReturns();
-            quickSession = config["popup_mode"].toBool(true) && !windowOpen;
-            if (quickSession) {
-                hide();
-                if (gnomeDesktop.available() && !(overlay && overlay->isVisible())) {
-                    quickPending = true;
-                    quick->begin(config, nullptr, false);
-                    gnomeDesktop.context([this, placement](QJsonObject context, const QString &) {
-                        if (!quickSession || !quickPending || placement != quickPlacementGeneration)
-                            return;
-                        quickPending = false;
-                        const QPoint cursor =
-                            context.isEmpty()
-                                ? QCursor::pos()
-                                : QPoint(context["cursor_x"].toInt(), context["cursor_y"].toInt());
-                        quick->showPrepared(GnomeDesktop::screenForContext(context), cursor);
-                    });
-                } else if ((quick->prepareLayerShell(), Placement::isLayerShell(quick)) &&
-                           Placement::pointerQueryAvailable() &&
-                           !(overlay && overlay->isVisible())) {
-                    // Plasma Wayland: KWin reports the pointer, so the popup opens beside the
-                    // selection instead of wherever the compositor would place a new window.
-                    // Only a layer surface can be placed; an ordinary window is not queried.
-                    quickPending = true;
-                    quick->begin(config, nullptr, false);
-                    Placement::queryPointer(this, [this, placement](bool found, QPoint pointer,
-                                                                    QString output) {
-                        if (!quickSession || !quickPending || placement != quickPlacementGeneration)
-                            return;
-                        quickPending = false;
-                        QScreen *screen = found ? QGuiApplication::screenAt(pointer) : nullptr;
-                        if (!screen)
-                            screen = Capture::screenNamed(output);
-                        quick->showPrepared(screen, pointer, found && screen);
-                    });
-                } else
-                    quick->begin(config,
-                                 overlay && overlay->isVisible() ? overlay->screen() : nullptr);
-                quick->setAccessibleDescription(value["text"].toString());
-            } else if (!(shown && listenMode == "continuous")) {
-                showCard();
-            }
-            // Auto translate updates an open translator where it is, without taking the focus
-            // from the app being read.
+            presentSelection(value["text"].toString(), value["request_id"].toString(), "auto",
+                             rememberedTarget(), config["popup_mode"].toBool(true));
             closeSnapshots();
         } else if (type == "translation") {
             if (value["request_id"].toString() != translationRequest)
