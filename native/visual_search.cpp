@@ -3,13 +3,16 @@
 // The overlay freezes the monitor the shortcut was used on. Dragging selects a rectangle;
 // scribbling or circling selects the bounding box of the stroke. The selection can then be
 // moved and resized, and a floating action bar offers image search (uploaded by the Rust
-// controller, see src/modes/visual_search.rs), text search, translation, copy and save.
+// controller, see src/modes/visual_search.rs), text search, translation in place (Translate
+// screen's rendering, limited to the selection), copy and save. The mode switcher keeps the
+// selection: Snapshot and Translate screen open over the same frozen screen with it.
 // Nothing leaves the computer until the user selects an area and chooses a search.
 #include "visual_search.hpp"
 #include "capture.hpp"
 #include "design.hpp"
 #include "desktop.hpp"
 #include "i18n.hpp"
+#include "screen_translate.hpp"
 #include "search_panel.hpp"
 
 #include <QApplication>
@@ -132,6 +135,12 @@ class Overlay final : public QWidget {
     // The last request, which the primary button repeats as Retry after an error:
     // "upload", or the purpose of a text request ("search" or "translate").
     QString lastRequest, failedRequest;
+    // Translate: the selection translated in place, and its small result bar (status, Copy,
+    // Open in translator, hide).
+    std::unique_ptr<ScreenTranslate::AreaTranslation> translation;
+    OverlayBar *resultBar = nullptr;
+    QLabel *resultStatus = nullptr;
+    QPushButton *resultCopy = nullptr, *resultOpen = nullptr;
 
     QString hint() const {
         return UiText::tr("Circle or drag over what you want to search · Esc to cancel");
@@ -205,10 +214,11 @@ class Overlay final : public QWidget {
     QRect crop() const {
         const qreal sx = qreal(image.width()) / qMax(1, width());
         const qreal sy = qreal(image.height()) / qMax(1, height());
-        return QRectF(selection.x() * sx, selection.y() * sy, selection.width() * sx,
-                      selection.height() * sy)
-            .toAlignedRect()
-            .intersected(image.rect());
+        // Edges round to the nearest pixel, so an area handed over from another mode comes
+        // back exactly.
+        const QPoint from(qRound(selection.left() * sx), qRound(selection.top() * sy));
+        const QPoint to(qRound(selection.right() * sx), qRound(selection.bottom() * sy));
+        return QRect(from, QSize(to.x() - from.x(), to.y() - from.y())).intersected(image.rect());
     }
     // The selection as it is searched: no larger than the upload limit.
     QImage searchedImage() const {
@@ -282,6 +292,100 @@ class Overlay final : public QWidget {
         bar->show();
         bar->raise();
         placeStatus();
+        placeResult();
+    }
+    // The translation's result bar: on the side of the selection away from the toolbar, or
+    // inside its top edge when neither side has room.
+    void placeResult() {
+        if (!translation || !selected) {
+            resultBar->hide();
+            return;
+        }
+        resultBar->adjustSize();
+        const QRect area = freeArea().adjusted(8, 8, -8, -8);
+        const QRect anchor = selection.toAlignedRect();
+        const QSize size = resultBar->sizeHint();
+        const int x = qBound(area.left(), anchor.center().x() - size.width() / 2,
+                             qMax(area.left(), area.right() - size.width()));
+        const bool barBelow =
+            bar->isVisible() && bar->geometry().center().y() > anchor.center().y();
+        const QList<int> rows{barBelow ? anchor.top() - size.height() - 12 : anchor.bottom() + 12,
+                              barBelow ? anchor.bottom() + 12 : anchor.top() - size.height() - 12,
+                              anchor.top() + 8};
+        QPoint position(x, rows.last());
+        for (const int y : rows) {
+            const QRect place(QPoint(x, y), size);
+            if (area.contains(place) &&
+                !(bar->isVisible() && place.intersects(bar->geometry().adjusted(-6, -6, 6, 6)))) {
+                position.setY(y);
+                break;
+            }
+        }
+        position.setY(
+            qBound(area.top(), position.y(), qMax(area.top(), area.bottom() - size.height())));
+        resultBar->resize(size);
+        resultBar->move(position);
+        resultBar->show();
+        resultBar->raise();
+    }
+    // Translate: the selected area is read and translated in place on the frozen screen.
+    void translateArea() {
+        if (!selected || busy)
+            return;
+        clearTranslation();
+        translation = ScreenTranslate::AreaTranslation::start(this, image, captureRatio, crop(),
+                                                              [this] { return QRectF(rect()); });
+        if (!translation) {
+            setStatus(UiText::tr("Could not prepare the selected area. Select it again."), true);
+            return;
+        }
+        translation->changed = [this] { syncTranslation(); };
+        setStatus({});
+        syncTranslation();
+        wake();
+    }
+    void syncTranslation() {
+        if (!translation)
+            return;
+        const bool failed = translation->failed();
+        const bool done = translation->finished() && !failed;
+        resultStatus->setText(translation->status());
+        const auto &theme = Design::theme();
+        resultStatus->setStyleSheet(
+            QString("color: %1; font-size: 13px;")
+                .arg((failed && !theme.highContrast ? Design::errorColor() : theme.ink()).name()));
+        resultCopy->setEnabled(done);
+        resultOpen->setEnabled(done);
+        placeResult();
+        update();
+    }
+    // Back to the original pixels; the selection stays.
+    void clearTranslation() {
+        if (!translation)
+            return;
+        translation.reset();
+        resultBar->hide();
+        update();
+    }
+    void copyTranslation() {
+        if (!translation || !translation->finished())
+            return;
+        QApplication::clipboard()->setText(translation->translatedText());
+        status->showMessage(UiText::tr("Translation copied"), 2200);
+        placeStatus();
+    }
+    // The recognized text and its translation in the translator, as Translate did before it
+    // translated in place.
+    void openTranslation() {
+        if (!translation || !translation->finished())
+            return;
+        const auto entry = translation->entry();
+        const auto &host = Modes::host();
+        close();
+        if (host.showTranslation)
+            host.showTranslation(entry);
+        else if (host.translateText)
+            host.translateText(entry["source_text"].toString());
     }
     // Names Search text and Translate on the toolbar, or shows only their icons (their
     // accessible names and tooltips stay).
@@ -319,11 +423,13 @@ class Overlay final : public QWidget {
             glowTimer.stop();
     }
     void select(QRectF area) {
+        clearTranslation();
         selection = area.intersected(QRectF(rect()));
         selected = true;
         userMovedBar = false;
         fallbackUrl.clear();
         setFailed({});
+        Modes::describeSegments(modes, true);
         placeBar();
         setStatus({});
         if (!Design::theme().reducedMotion && !property("designPreview").toBool()) {
@@ -342,7 +448,7 @@ class Overlay final : public QWidget {
         else if (first && after == "search")
             searchImage();
         else if (first && after == "translate")
-            readText("translate");
+            translateArea();
         else
             searchButton->setFocus();
     }
@@ -528,9 +634,9 @@ class Overlay final : public QWidget {
                                                              "search for it")),
                             "text");
         auto *translate = tagged(Design::overlayAction("language", UiText::tr("Translate"),
-                                                       UiText::tr("Read the text in the area and "
-                                                                  "translate it")),
+                                                       UiText::tr("Translate this area in place")),
                                  "translate");
+        translate->setAccessibleName(UiText::tr("Translate this area"));
         auto *copy = tagged(Design::overlayTool("copy", UiText::tr("Copy image"),
                                                 UiText::tr("Copy image (Ctrl+C)")),
                             "copy");
@@ -577,6 +683,42 @@ class Overlay final : public QWidget {
         bar->installEventFilter(this);
         updateSearchTip();
 
+        // Translate's result: how far it got, and what to do with the translation.
+        resultBar = new OverlayBar(this);
+        resultBar->setObjectName("visualSearchTranslation");
+        resultBar->setAccessibleName(UiText::tr("Translation of this area"));
+        resultBar->restSolidity = .6;
+        resultBar->grip->hide();
+        resultStatus = new QLabel;
+        resultStatus->setObjectName("visualSearchTranslationStatus");
+        resultStatus->setTextFormat(Qt::PlainText);
+        resultBar->row->addSpacing(8);
+        resultBar->row->addWidget(resultStatus);
+        resultBar->row->addSpacing(6);
+        resultBar->row->addWidget(Design::overlayDivider());
+        resultCopy = tagged(
+            Design::overlayAction("copy", UiText::tr("Copy"), UiText::tr("Copy the translation")),
+            "copy-translation");
+        resultCopy->setAccessibleName(UiText::tr("Copy the translation"));
+        resultOpen = tagged(Design::overlayAction("window", UiText::tr("Open in translator"),
+                                                  UiText::tr("Open the recognized text and its "
+                                                             "translation in the translator")),
+                            "open-translation");
+        auto *hideTranslation =
+            tagged(Design::overlayTool("close", UiText::tr("Show the original"),
+                                       UiText::tr("Hide the translation (Esc)")),
+                   "hide-translation");
+        resultBar->row->addWidget(resultCopy);
+        resultBar->row->addWidget(resultOpen);
+        resultBar->row->addWidget(hideTranslation);
+        resultBar->hide();
+        connect(resultCopy, &QPushButton::clicked, this, [this] { copyTranslation(); });
+        connect(resultOpen, &QPushButton::clicked, this, [this] { openTranslation(); });
+        connect(hideTranslation, &QPushButton::clicked, this, [this] {
+            clearTranslation();
+            setFocus();
+        });
+
         connect(searchButton, &QPushButton::clicked, this, [this] { primary(); });
         connect(engineBox, &QComboBox::currentIndexChanged, this, [this] {
             engine = engineBox->currentData().toString();
@@ -590,7 +732,7 @@ class Overlay final : public QWidget {
             updateSearchTip();
         });
         connect(text, &QPushButton::clicked, this, [this] { readText("search"); });
-        connect(translate, &QPushButton::clicked, this, [this] { readText("translate"); });
+        connect(translate, &QPushButton::clicked, this, [this] { translateArea(); });
         connect(copy, &QPushButton::clicked, this, [this] { copyImage(); });
         connect(moreButton, &QPushButton::clicked, this, [this] {
             moreMenu->popup(moreButton->mapToGlobal(QPoint(0, moreButton->height() + 6)));
@@ -637,6 +779,8 @@ class Overlay final : public QWidget {
                 // The overlay highlights the area the current result searched.
                 if (area.isEmpty() || drag != Drag::None)
                     return;
+                if (area.intersected(QRectF(rect())) != selection)
+                    clearTranslation();
                 selection = area.intersected(QRectF(rect()));
                 selected = true;
                 placeBar();
@@ -689,8 +833,8 @@ class Overlay final : public QWidget {
         setFocus();
     }
     ~Overlay() override { cancelRequest(); }
-    // Snapshot takes a new screenshot (the window closes this overlay first, so it is not in
-    // it); Translate screen reuses this one.
+    // Snapshot and Translate screen open over this same frozen screen, and the selection goes
+    // with them: Snapshot translates it in a card, Translate screen translates it in place.
     void switchMode(const QString &id) {
         const auto &host = Modes::host();
         if (id != "snapshot" && host.config && !Modes::enabled(host.config(), id)) {
@@ -702,16 +846,23 @@ class Overlay final : public QWidget {
                     button->setChecked(true);
             return;
         }
-        if (id == "snapshot") {
-            if (host.capture)
-                host.capture("snapshot");
-            return;
-        }
         QImage shot = image;
         shot.setDevicePixelRatio(captureRatio);
+        const QRect area = selected ? crop() : QRect();
         const QPointer<QScreen> output = screen();
         close();
-        Modes::captured(id, shot, output);
+        Modes::captured(id, shot, output, area);
+    }
+    // An area selected in another capture mode (image pixels) is selected here too, without
+    // the automatic action after a first selection.
+    void carrySelection(const QRect &area) {
+        const QRect pixels = area.intersected(image.rect());
+        if (pixels.width() < 2 || pixels.height() < 2)
+            return;
+        const qreal sx = qreal(width()) / qMax(1, image.width());
+        const qreal sy = qreal(height()) / qMax(1, image.height());
+        firstSelection = false;
+        select(QRectF(pixels.x() * sx, pixels.y() * sy, pixels.width() * sx, pixels.height() * sy));
     }
     QImage selectedImage() const { return selected ? image.copy(crop()) : QImage(); }
     // Used by interaction tests and design previews.
@@ -796,12 +947,17 @@ class Overlay final : public QWidget {
         if (open(url))
             notify(UiText::tr("Image copied. Paste it on %1 with Ctrl+V.").arg(engineName(engine)));
     }
-    // Esc: the results panel goes first, then the overlay.
+    // Esc: the results panel goes first, then the translation, then the overlay.
     void escapePressed() {
         if (moreMenu->isVisible())
             return moreMenu->hide();
         if (panelShown())
             return panel->dismiss();
+        if (translation) {
+            clearTranslation();
+            setFocus();
+            return;
+        }
         close();
     }
     // A History search: its results open in the panel over this frozen screen.
@@ -867,11 +1023,22 @@ class Overlay final : public QWidget {
         glowTimer.stop();
     }
     void closeEvent(QCloseEvent *event) override {
+        // Stops a translation in flight before another mode starts its own.
+        translation.reset();
         QWidget::closeEvent(event);
         if (Modes::host().ended)
             Modes::host().ended();
     }
     void resizeEvent(QResizeEvent *event) override {
+        // The selection stays on the same part of the frozen screen.
+        if (selected && !event->oldSize().isEmpty() && event->oldSize() != size()) {
+            const qreal sx = qreal(width()) / event->oldSize().width();
+            const qreal sy = qreal(height()) / event->oldSize().height();
+            selection = QRectF(selection.x() * sx, selection.y() * sy, selection.width() * sx,
+                               selection.height() * sy);
+        }
+        if (translation)
+            translation->relayout();
         QWidget::resizeEvent(event);
         if (!status->text().isEmpty())
             status->showMessage(status->text(), 0, status->isError());
@@ -896,6 +1063,12 @@ class Overlay final : public QWidget {
             p.fillPath(shade.subtracted(cut), dim);
         } else {
             p.fillRect(rect(), dim);
+        }
+        // Translate: the selection's text, translated in place over the original.
+        if (translation && selected) {
+            p.save();
+            translation->paint(p);
+            p.restore();
         }
         if (drag == Drag::Stroke && stroke.size() > 1) {
             if (freeform()) {
@@ -951,6 +1124,8 @@ class Overlay final : public QWidget {
             drag = Drag::Stroke;
             selected = false;
             bar->hide();
+            resultBar->hide();
+            Modes::describeSegments(modes, false);
             stroke = {point};
             setStatus(hint());
             animate();
@@ -968,6 +1143,9 @@ class Overlay final : public QWidget {
             return;
         }
         const QRectF bounds(rect());
+        // A moved or resized selection is another area: its translation no longer fits it.
+        if (drag != Drag::Stroke && point != pressPoint)
+            clearTranslation();
         if (drag == Drag::Stroke) {
             if (stroke.isEmpty() || QLineF(stroke.last(), point).length() >= 1.5)
                 stroke << QPointF(qBound(0.0, point.x(), bounds.right()),
@@ -1037,7 +1215,7 @@ class Overlay final : public QWidget {
             else if (button == searchButton || !failedRequest.isEmpty())
                 primary();
             else if (options["action_after_select"].toString() == "translate")
-                readText("translate");
+                translateArea();
             else
                 searchImage();
         } else if (event->matches(QKeySequence::Copy)) {
@@ -1061,7 +1239,7 @@ void start() {
     }
     Modes::host().capture("visual_search");
 }
-void captured(const QImage &image, QScreen *screen) {
+void captured(const QImage &image, QScreen *screen, const QRect &selection) {
     const auto saved = std::exchange(pendingReopen, {});
     if (image.isNull()) {
         if (Modes::host().status)
@@ -1076,6 +1254,8 @@ void captured(const QImage &image, QScreen *screen) {
     current = new Overlay(image, screen, options);
     if (!saved.isEmpty())
         current->reopen(saved);
+    else if (!selection.isEmpty())
+        current->carrySelection(selection);
 }
 void reopen(const QJsonObject &saved) {
     const auto engine = saved["engine"].toString();

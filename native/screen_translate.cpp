@@ -4,6 +4,7 @@
 // (`screen_translate_request`), and paints each translated block over its original: the block is
 // filled with the background colour sampled around it and the translation is drawn in the colour
 // sampled from its glyphs, at the largest size that fits. See docs/design/screen-translate.md.
+#include "screen_translate.hpp"
 #include "capture.hpp"
 #include "design.hpp"
 #include "i18n.hpp"
@@ -407,36 +408,80 @@ QPointF barFraction{.5, -1};
 
 void releaseMemory();
 
-class ScreenTranslateView : public QWidget {
-    QImage image;
-    QString path, session, target;
-    QList<Block> blocks;
-    bool showOriginal = false, peeking = false, finished = false, hoverBubble = false;
-    // `selected` shows its original in the bubble; `focused` is the keyboard's block.
-    int hovered = -1, selected = -1, focused = -1;
-    int barAnchor = 0;
-    QVariantAnimation shimmer;
-    OverlayBar *toolbar = nullptr;
-    OverlayHint *hint = nullptr;
-    QWidget *modes = nullptr;
-    GlassSurface *bubble = nullptr;
-    QLabel *status = nullptr, *bubbleCaption = nullptr, *bubbleText = nullptr;
-    QComboBox *language = nullptr;
-    QPushButton *original = nullptr, *copyAll = nullptr, *retry = nullptr;
-    bool statusError = false, instructed = false;
-
-    QRectF imageRect() const {
-        if (image.isNull())
-            return rect();
-        const auto fitted = QSizeF(image.size()).scaled(QSizeF(size()), Qt::KeepAspectRatio);
-        return {QPointF((width() - fitted.width()) / 2, (height() - fitted.height()) / 2), fitted};
+// The PNGs Rust reads for one request: an area of the screen, enlarged by `scale` for
+// Tesseract, and the light-text pass (`darkPath`, empty when the area has no dark region).
+struct OcrImages {
+    QString path, darkPath;
+    double scale = 1;
+    // Where the area starts in the screen image.
+    QPoint offset;
+    bool valid() const { return !path.isEmpty(); }
+    void remove() const {
+        if (!path.isEmpty())
+            QFile::remove(path);
+        if (!darkPath.isEmpty())
+            QFile::remove(darkPath);
     }
+};
+// Writes the OCR images of `area` of `image` (image pixels; the whole image when empty) of a
+// screen with device pixel ratio `ratio`. Invalid when the image cannot be written.
+OcrImages writeOcrImages(const QImage &image, QRect area, double ratio) {
+    OcrImages files;
+    area = area.isEmpty() ? image.rect() : area.intersected(image.rect());
+    if (area.isEmpty())
+        return files;
+    const QImage source = area == image.rect() ? image : image.copy(area);
+    files.offset = area.topLeft();
+    // Tesseract reads small low-DPI screen text much better at twice the size.
+    files.scale = ratio < 1.5 && source.width() <= 2600 ? 2.0 : 1.0;
+    const auto &host = Modes::host();
+    const QString directory =
+        host.temporaryDirectory ? host.temporaryDirectory() : QDir::tempPath();
+    const QString path = QDir(directory).filePath(
+        "screen-translate-" + QUuid::createUuid().toString(QUuid::Id128) + ".png");
+    auto forOcr = [&files](const QImage &picture) {
+        return files.scale > 1 ? picture.scaled(picture.size() * files.scale, Qt::IgnoreAspectRatio,
+                                                Qt::SmoothTransformation)
+                               : picture;
+    };
+    // Quality 80 is zlib level 1: the files are read once, right away, and fast saving matters
+    // more than size (level 6 takes several times longer on a 4K image).
+    if (!forOcr(source).save(path, "PNG", 80))
+        return files;
+    files.path = path;
+    // Light text on dark backgrounds gets a second OCR pass on its own image.
+    if (const QImage light = lightTextImage(source); !light.isNull()) {
+        files.darkPath = path.chopped(4) + "-dark.png";
+        if (!forOcr(light).save(files.darkPath, "PNG", 80))
+            files.darkPath.clear();
+    }
+    return files;
+}
+
+// Translated blocks over a frozen screen: their colours, layout and painting. Translate screen
+// shows them over the monitor or one area of it; Search area's Translate shows them over its
+// selection (`AreaTranslation`).
+class BlockCanvas {
+  protected:
+    // The widget the blocks are painted on: its font and width.
+    QWidget *canvas;
+    QImage image;
+    QList<Block> blocks;
+    QString target;
+    // Rust reports geometry in pixels of the OCR image: the part of `image` that starts at
+    // `ocrOffset`, enlarged by `ocrScale`.
+    double ocrScale = 1;
+    QPoint ocrOffset;
+
+    BlockCanvas(QWidget *owner, QImage frozen) : canvas(owner), image(std::move(frozen)) {}
+    virtual ~BlockCanvas() = default;
+    // Where `image` is drawn, in widget coordinates.
+    virtual QRectF imageRect() const = 0;
     double scale() const { return image.isNull() ? 1 : imageRect().width() / image.width(); }
     QRectF map(const QRectF &raw) const {
         const auto area = imageRect();
         return {area.topLeft() + raw.topLeft() * scale(), raw.size() * scale()};
     }
-    bool originalVisible() const { return showOriginal || peeking; }
 
     void sampleColors(Block &block) const {
         const double pad = std::max(2.0, block.size * 0.15);
@@ -510,7 +555,7 @@ class ScreenTranslateView : public QWidget {
 
     // Sets the text on the original's baseline grid at `pixels`; returns the bottom of the text.
     double setText(Block &block, double pixels, double width) const {
-        QFont font = Design::textFont(this->font(), block.target);
+        QFont font = Design::textFont(canvas->font(), block.target);
         font.setWeight(block.bold ? QFont::DemiBold : QFont::Normal);
         font.setPixelSize(std::max(1, int(std::round(pixels))));
         const QFontMetricsF metrics(font);
@@ -620,7 +665,7 @@ class ScreenTranslateView : public QWidget {
         p.drawRoundedRect(box, radius, radius);
         if (!Design::theme().reducedMotion) {
             // One sweep crosses the whole screen, so every block shimmers in step.
-            const double x = -width() * 0.3 + phase * width() * 1.6;
+            const double x = -canvas->width() * 0.3 + phase * canvas->width() * 1.6;
             QLinearGradient sweep(x - 160, 0, x + 160, 0);
             sweep.setColorAt(0, QColor(255, 255, 255, 0));
             sweep.setColorAt(0.5, QColor(255, 255, 255, 120));
@@ -675,6 +720,147 @@ class ScreenTranslateView : public QWidget {
         }
         p.restore();
     }
+    int blockAt(QPointF point) const {
+        for (int i = blocks.size() - 1; i >= 0; --i) {
+            const auto &block = blocks[i];
+            const QRectF box = block.laidOut ? block.box : map(block.rect);
+            if (box.adjusted(-4, -4, 4, 4).contains(point))
+                return i;
+        }
+        return -1;
+    }
+    bool pending() const {
+        return std::any_of(blocks.begin(), blocks.end(),
+                           [](const Block &b) { return b.state == Block::Pending; });
+    }
+    QString allText(bool originals) const {
+        auto order = blocks;
+        std::sort(order.begin(), order.end(), [](const Block &a, const Block &b) {
+            return std::make_pair(a.rect.top(), a.rect.left()) <
+                   std::make_pair(b.rect.top(), b.rect.left());
+        });
+        QStringList parts;
+        for (const auto &block : order)
+            parts << (originals ? block.original : block.display());
+        return parts.join("\n\n");
+    }
+    // Every block in its state: pending ones shimmer, translations cover their original.
+    void paintBlocks(QPainter &p, double phase) {
+        for (auto &block : blocks) {
+            if (block.state == Block::Pending) {
+                paintPending(p, block, phase);
+                continue;
+            }
+            if (block.state == Block::Translated)
+                paintBlock(p, block);
+            // Untranslated text stays readable; its outline tells why on hover.
+            paintMark(p, block);
+        }
+    }
+    // `screen_translate_blocks`: the geometry and source text of every block.
+    void readBlocks(const QJsonObject &message) {
+        target = message["target"].toString();
+        blocks.clear();
+        for (const auto value : message["blocks"].toArray()) {
+            const auto object = value.toObject();
+            Block block;
+            block.id = object["id"].toInt();
+            auto rectOf = [this](const QJsonArray &a) {
+                return QRectF(a[0].toDouble() / ocrScale + ocrOffset.x(),
+                              a[1].toDouble() / ocrScale + ocrOffset.y(),
+                              a[2].toDouble() / ocrScale, a[3].toDouble() / ocrScale);
+            };
+            block.rect = rectOf(object["rect"].toArray());
+            for (const auto line : object["lines"].toArray())
+                block.lines.append(rectOf(line.toArray()));
+            if (block.lines.isEmpty())
+                block.lines.append(block.rect);
+            // Older or partial messages: estimate from the boxes alone.
+            block.size =
+                object["size"].toDouble(block.lines.first().height() * ocrScale / 0.8) / ocrScale;
+            block.baseline = object.contains("baseline")
+                                 ? object["baseline"].toDouble() / ocrScale + ocrOffset.y()
+                                 : block.lines.first().bottom();
+            block.pitch = object["pitch"].toDouble(0) / ocrScale;
+            block.original = object["text"].toString();
+            block.source = object["source"].toString();
+            block.align = object["align"].toString("left");
+            block.translate = object["translate"].toBool(true);
+            block.target = target;
+            block.state = block.translate ? Block::Pending : Block::Unchanged;
+            if (!block.translate)
+                block.note = block.source.isEmpty() || block.source == "auto"
+                                 ? UiText::tr("Skipped: too short to tell its language; it looks "
+                                              "like %1 already")
+                                       .arg(target.toUpper())
+                                 : UiText::tr("Skipped: already in %1").arg(target.toUpper());
+            sampleColors(block);
+            blocks.append(block);
+        }
+        // Stroke width relative to the font size separates bold from regular type.
+        for (auto &block : blocks)
+            block.bold = block.stroke >= 0.16;
+    }
+    // `screen_translate_block`: one block translated, unchanged or failed.
+    void readBlock(const QJsonObject &message) {
+        for (auto &block : blocks) {
+            if (block.id != message["id"].toInt())
+                continue;
+            block.laidOut = false;
+            if (message.value("error").isString()) {
+                block.state = Block::Failed;
+                block.error = message["error"].toString();
+            } else if (message["unchanged"].toBool()) {
+                block.state = Block::Unchanged;
+                block.note = UiText::tr("Not changed: the translation is the same as the "
+                                        "original");
+            } else {
+                block.state = Block::Translated;
+                block.translation = message["text"].toString();
+                if (const auto source = message["source"].toString();
+                    !source.isEmpty() && source != "auto")
+                    block.source = source;
+            }
+        }
+    }
+    // `screen_translate_error`: what was still waiting failed with this reason.
+    void failPending(const QString &text) {
+        for (auto &block : blocks)
+            if (block.state == Block::Pending) {
+                block.state = Block::Failed;
+                block.error = text;
+            }
+    }
+};
+
+class ScreenTranslateView : public QWidget, BlockCanvas {
+    QString session;
+    bool showOriginal = false, peeking = false, finished = false, hoverBubble = false;
+    // `selected` shows its original in the bubble; `focused` is the keyboard's block.
+    int hovered = -1, selected = -1, focused = -1;
+    int barAnchor = 0;
+    QVariantAnimation shimmer;
+    OverlayBar *toolbar = nullptr;
+    OverlayHint *hint = nullptr;
+    QWidget *modes = nullptr;
+    GlassSurface *bubble = nullptr;
+    QLabel *status = nullptr, *bubbleCaption = nullptr, *bubbleText = nullptr;
+    QComboBox *language = nullptr;
+    QPushButton *original = nullptr, *copyAll = nullptr, *retry = nullptr;
+    QPushButton *wholeScreen = nullptr;
+    bool statusError = false, instructed = false;
+    OcrImages files;
+    // The translated area in image pixels; empty while the whole screen is translated.
+    QRect area;
+    double deviceRatio = 1;
+
+    QRectF imageRect() const override {
+        if (image.isNull())
+            return rect();
+        const auto fitted = QSizeF(image.size()).scaled(QSizeF(size()), Qt::KeepAspectRatio);
+        return {QPointF((width() - fitted.width()) / 2, (height() - fitted.height()) / 2), fitted};
+    }
+    bool originalVisible() const { return showOriginal || peeking; }
     // What the pointer or a screen reader learns about a block.
     QString blockTip(const Block &block) const {
         const auto source = block.source.toUpper();
@@ -693,19 +879,6 @@ class ScreenTranslateView : public QWidget {
                 .arg(block.error.isEmpty() ? UiText::tr("unknown error") : block.error);
         }
         return {};
-    }
-    int blockAt(QPointF point) const {
-        for (int i = blocks.size() - 1; i >= 0; --i) {
-            const auto &block = blocks[i];
-            const QRectF box = block.laidOut ? block.box : map(block.rect);
-            if (box.adjusted(-4, -4, 4, 4).contains(point))
-                return i;
-        }
-        return -1;
-    }
-    bool pending() const {
-        return std::any_of(blocks.begin(), blocks.end(),
-                           [](const Block &b) { return b.state == Block::Pending; });
     }
     void updateAnimation() {
         const bool active = (blocks.isEmpty() && !finished) || pending();
@@ -810,17 +983,6 @@ class ScreenTranslateView : public QWidget {
         toolbar->raise();
         hint->raise();
     }
-    QString allText(bool originals) const {
-        auto order = blocks;
-        std::sort(order.begin(), order.end(), [](const Block &a, const Block &b) {
-            return std::make_pair(a.rect.top(), a.rect.left()) <
-                   std::make_pair(b.rect.top(), b.rect.left());
-        });
-        QStringList parts;
-        for (const auto &block : order)
-            parts << (originals ? block.original : block.display());
-        return parts.join("\n\n");
-    }
     void request() {
         finished = false;
         session = QUuid::createUuid().toString(QUuid::Id128);
@@ -831,14 +993,15 @@ class ScreenTranslateView : public QWidget {
         bubble->hide();
         retry->hide();
         hint->dismiss();
-        setStatus(blocks.isEmpty() ? UiText::tr("Reading the screen…")
-                                   : UiText::tr("Translating…"));
+        setStatus(!blocks.isEmpty() ? UiText::tr("Translating…")
+                  : area.isEmpty()  ? UiText::tr("Reading the screen…")
+                                    : UiText::tr("Reading the selected area…"));
         QJsonObject message{{"type", "screen_translate_request"},
                             {"session", session},
-                            {"path", path},
+                            {"path", files.path},
                             {"target", boxValue(language)}};
-        if (!darkPath.isEmpty())
-            message["dark_path"] = darkPath;
+        if (!files.darkPath.isEmpty())
+            message["dark_path"] = files.darkPath;
         Modes::host().send(message);
         updateAnimation();
         update();
@@ -862,11 +1025,11 @@ class ScreenTranslateView : public QWidget {
         hint->dismiss();
         QJsonObject message{{"type", "screen_translate_request"},
                             {"session", session},
-                            {"path", path},
+                            {"path", files.path},
                             {"target", target.isEmpty() ? boxValue(language) : target},
                             {"only", ids}};
-        if (!darkPath.isEmpty())
-            message["dark_path"] = darkPath;
+        if (!files.darkPath.isEmpty())
+            message["dark_path"] = files.darkPath;
         Modes::host().send(message);
         updateProgress();
         updateAnimation();
@@ -1019,28 +1182,37 @@ class ScreenTranslateView : public QWidget {
         p.fillRect(rect(), QColor(17, 20, 30));
         p.drawImage(imageRect(), image);
         const double phase = shimmer.currentValue().toDouble();
+        // Translating one area: the rest of the screen is dimmed, as around a selection.
+        const QRectF scope = area.isEmpty() ? QRectF(rect()) : map(QRectF(area));
+        if (!area.isEmpty()) {
+            QPainterPath outside;
+            outside.addRect(QRectF(rect()));
+            QPainterPath inside;
+            inside.addRoundedRect(scope, 10, 10);
+            p.fillPath(outside.subtracted(inside), QColor(6, 10, 22, 120));
+        }
         if (blocks.isEmpty() && !finished) {
             // Reading: a quiet scan line until the first geometry arrives.
-            p.fillRect(rect(), QColor(8, 15, 30, 40));
+            p.save();
+            p.setClipRect(scope);
+            p.fillRect(scope, QColor(8, 15, 30, 40));
             if (!Design::theme().reducedMotion) {
-                const double y = phase * height();
+                const double y = scope.top() + phase * scope.height();
                 QLinearGradient scan(0, y - 80, 0, y + 4);
                 scan.setColorAt(0, QColor(110, 160, 255, 0));
                 scan.setColorAt(1, QColor(110, 160, 255, 70));
-                p.fillRect(QRectF(0, y - 80, width(), 84), scan);
+                p.fillRect(QRectF(scope.left(), y - 80, scope.width(), 84), scan);
             }
+            p.restore();
         }
-        if (!originalVisible()) {
-            for (auto &block : blocks) {
-                if (block.state == Block::Pending) {
-                    paintPending(p, block, phase);
-                    continue;
-                }
-                if (block.state == Block::Translated)
-                    paintBlock(p, block);
-                // Untranslated text stays readable; its outline tells why on hover.
-                paintMark(p, block);
-            }
+        if (!originalVisible())
+            paintBlocks(p, phase);
+        if (!area.isEmpty()) {
+            p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(QColor(10, 25, 45, 110), 4));
+            p.drawRoundedRect(scope, 10, 10);
+            p.setPen(QPen(Design::theme().accent.lighter(130), 2));
+            p.drawRoundedRect(scope, 10, 10);
         }
         for (const int index : {hovered, bubble->isVisible() ? selected : -1, focused}) {
             if (index < 0 || index >= blocks.size())
@@ -1184,19 +1356,21 @@ class ScreenTranslateView : public QWidget {
     }
     void closeEvent(QCloseEvent *event) override {
         cancel();
-        QFile::remove(path);
-        if (!darkPath.isEmpty())
-            QFile::remove(darkPath);
+        files.remove();
         QWidget::closeEvent(event);
         if (Modes::host().ended)
             Modes::host().ended();
     }
 
   public:
-    double ocrScale = 1;
-    QString darkPath;
-    ScreenTranslateView(QImage frozen, QString imagePath, const QJsonObject &options)
-        : image(std::move(frozen)), path(std::move(imagePath)) {
+    // `area` (image pixels) limits the translation to one area, such as the selection Search
+    // area handed over; empty is the whole screen. `ratio` is the screen's device pixel ratio.
+    ScreenTranslateView(QImage frozen, OcrImages images, QRect translated, double ratio,
+                        const QJsonObject &options)
+        : BlockCanvas(this, std::move(frozen)), files(std::move(images)), area(translated),
+          deviceRatio(ratio) {
+        ocrScale = files.scale;
+        ocrOffset = files.offset;
         setObjectName("screenTranslateOverlay");
         setAttribute(Qt::WA_DeleteOnClose);
         setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
@@ -1229,7 +1403,7 @@ class ScreenTranslateView : public QWidget {
         hint->setObjectName("screenTranslateHint");
         auto *row = toolbar->row;
         // The capture modes, to switch without taking a new screenshot where possible.
-        modes = Design::overlaySegments(Modes::captureSegments(), "screen_translate",
+        modes = Design::overlaySegments(Modes::captureSegments(!area.isEmpty()), "screen_translate",
                                         [this](const QString &id) { switchMode(id); });
         modes->setObjectName("screenTranslateModes");
         modes->setAccessibleName(UiText::tr("Capture mode"));
@@ -1241,6 +1415,13 @@ class ScreenTranslateView : public QWidget {
         status->setMinimumWidth(140);
         row->addWidget(status, 1);
         row->addSpacing(6);
+        // An area handed over from another mode can grow to the whole screen.
+        wholeScreen = Design::overlayAction("screen", UiText::tr("Whole screen"),
+                                            UiText::tr("Translate the whole screen"));
+        wholeScreen->setObjectName("screenTranslateWholeScreen");
+        wholeScreen->setAccessibleName(UiText::tr("Translate the whole screen"));
+        wholeScreen->setVisible(!area.isEmpty());
+        row->addWidget(wholeScreen);
         retry = Design::overlayPrimary("loop", {UiText::tr("Retry failed")});
         retry->setObjectName("primary");
         retry->setProperty("screenTranslateAction", "retry");
@@ -1302,6 +1483,7 @@ class ScreenTranslateView : public QWidget {
             notify(UiText::tr("All text copied"));
         });
         connect(retry, &QPushButton::clicked, this, [this] { retryFailed(); });
+        connect(wholeScreen, &QPushButton::clicked, this, [this] { translateWholeScreen(); });
         connect(close, &QPushButton::clicked, this, &QWidget::close);
         auto retarget = [this] {
             if (boxValue(language) != requestedTarget) {
@@ -1316,8 +1498,8 @@ class ScreenTranslateView : public QWidget {
     }
     QString requestedTarget;
     void start() { request(); }
-    // Snapshot takes a new screenshot (the window closes this overlay first, so it is not in
-    // it); Search screen area reuses this one.
+    // The other capture modes open over this same frozen screen: the translated area, or the
+    // block chosen last, becomes their selection.
     void switchMode(const QString &id) {
         const auto &host = Modes::host();
         if (id != "snapshot" && host.config && !Modes::enabled(host.config(), id)) {
@@ -1329,15 +1511,41 @@ class ScreenTranslateView : public QWidget {
                     button->setChecked(true);
             return;
         }
-        if (id == "snapshot") {
-            if (host.capture)
-                host.capture("snapshot");
-            return;
-        }
+        QRect selection = area;
+        if (const int chosen = focused >= 0 ? focused : selected;
+            selection.isEmpty() && chosen >= 0 && chosen < blocks.size())
+            selection = blocks[chosen]
+                            .rect.adjusted(-6, -6, 6, 6)
+                            .toAlignedRect()
+                            .intersected(image.rect());
         const QImage shot = image;
         const QPointer<QScreen> output = screen();
         close();
-        Modes::captured(id, shot, output);
+        Modes::captured(id, shot, output, selection);
+    }
+    // Leaves the area and translates everything on this frozen screen.
+    void translateWholeScreen() {
+        if (area.isEmpty())
+            return;
+        const auto whole = writeOcrImages(image, {}, deviceRatio);
+        if (!whole.valid()) {
+            notify(UiText::tr("Could not prepare screenshot."), 0, true);
+            return;
+        }
+        cancel();
+        files.remove();
+        files = whole;
+        ocrScale = files.scale;
+        ocrOffset = files.offset;
+        area = {};
+        blocks.clear();
+        hovered = selected = focused = -1;
+        wholeScreen->hide();
+        bubble->hide();
+        Modes::describeSegments(modes, false);
+        instructed = false;
+        request();
+        placeToolbar();
     }
 
     bool receive(const QJsonObject &message) {
@@ -1345,70 +1553,12 @@ class ScreenTranslateView : public QWidget {
             return true; // Late results of an earlier target or a closed overlay.
         const auto type = message["type"].toString();
         if (type == "screen_translate_blocks") {
-            target = message["target"].toString();
-            blocks.clear();
-            for (const auto value : message["blocks"].toArray()) {
-                const auto object = value.toObject();
-                Block block;
-                block.id = object["id"].toInt();
-                auto rectOf = [this](const QJsonArray &a) {
-                    return QRectF(a[0].toDouble() / ocrScale, a[1].toDouble() / ocrScale,
-                                  a[2].toDouble() / ocrScale, a[3].toDouble() / ocrScale);
-                };
-                block.rect = rectOf(object["rect"].toArray());
-                for (const auto line : object["lines"].toArray())
-                    block.lines.append(rectOf(line.toArray()));
-                if (block.lines.isEmpty())
-                    block.lines.append(block.rect);
-                // Older or partial messages: estimate from the boxes alone.
-                block.size =
-                    object["size"].toDouble(block.lines.first().height() * ocrScale / 0.8) /
-                    ocrScale;
-                block.baseline =
-                    object["baseline"].toDouble(block.lines.first().bottom() * ocrScale) / ocrScale;
-                block.pitch = object["pitch"].toDouble(0) / ocrScale;
-                block.original = object["text"].toString();
-                block.source = object["source"].toString();
-                block.align = object["align"].toString("left");
-                block.translate = object["translate"].toBool(true);
-                block.target = target;
-                block.state = block.translate ? Block::Pending : Block::Unchanged;
-                if (!block.translate)
-                    block.note =
-                        block.source.isEmpty() || block.source == "auto"
-                            ? UiText::tr("Skipped: too short to tell its language; it looks like "
-                                         "%1 already")
-                                  .arg(target.toUpper())
-                            : UiText::tr("Skipped: already in %1").arg(target.toUpper());
-                sampleColors(block);
-                blocks.append(block);
-            }
-            // Stroke width relative to the font size separates bold from regular type.
-            for (auto &block : blocks)
-                block.bold = block.stroke >= 0.16;
+            readBlocks(message);
             chooseToolbarPlace();
             setAccessibleDescription(allText(true));
             updateProgress();
         } else if (type == "screen_translate_block") {
-            for (auto &block : blocks) {
-                if (block.id != message["id"].toInt())
-                    continue;
-                block.laidOut = false;
-                if (message.value("error").isString()) {
-                    block.state = Block::Failed;
-                    block.error = message["error"].toString();
-                } else if (message["unchanged"].toBool()) {
-                    block.state = Block::Unchanged;
-                    block.note = UiText::tr("Not changed: the translation is the same as the "
-                                            "original");
-                } else {
-                    block.state = Block::Translated;
-                    block.translation = message["text"].toString();
-                    if (const auto source = message["source"].toString();
-                        !source.isEmpty() && source != "auto")
-                        block.source = source;
-                }
-            }
+            readBlock(message);
             updateProgress();
         } else if (type == "screen_translate_done") {
             finished = true;
@@ -1418,13 +1568,11 @@ class ScreenTranslateView : public QWidget {
         } else if (type == "screen_translate_error") {
             finished = true;
             const auto text = message["text"].toString();
-            for (auto &block : blocks)
-                if (block.state == Block::Pending) {
-                    block.state = Block::Failed;
-                    block.error = text;
-                }
+            failPending(text);
             if (blocks.isEmpty())
-                setStatus(UiText::tr("Could not read the screen"), true);
+                setStatus(area.isEmpty() ? UiText::tr("Could not read the screen")
+                                         : UiText::tr("Could not read the selected area"),
+                          true);
             else
                 updateProgress();
             notify(text, 0, true);
@@ -1432,6 +1580,168 @@ class ScreenTranslateView : public QWidget {
         updateAnimation();
         update();
         return true;
+    }
+};
+
+// Search area's Translate: the blocks of the selected area, painted by the overlay that
+// selected it over the same frozen screen.
+class AreaView;
+QList<AreaView *> areas;
+
+class AreaView final : public ScreenTranslate::AreaTranslation, BlockCanvas {
+    std::function<QRectF()> frame;
+    OcrImages files;
+    QRect area;
+    QString session, requested, failure;
+    bool done = false, showOriginal = false;
+    QVariantAnimation shimmer;
+
+    QRectF imageRect() const override { return frame ? frame() : QRectF(canvas->rect()); }
+    void notifyChanged() {
+        if (changed)
+            changed();
+        canvas->update();
+    }
+    void animate() {
+        const bool active = !done && (blocks.isEmpty() || pending());
+        if (active && shimmer.state() != QAbstractAnimation::Running &&
+            !Design::theme().reducedMotion)
+            shimmer.start();
+        else if (!active)
+            shimmer.stop();
+    }
+
+  public:
+    AreaView(QWidget *owner, QImage frozen, OcrImages images, QRect translated,
+             std::function<QRectF()> where, QString target)
+        : BlockCanvas(owner, std::move(frozen)), frame(std::move(where)), files(std::move(images)),
+          area(translated), requested(std::move(target)) {
+        ocrScale = files.scale;
+        ocrOffset = files.offset;
+        shimmer.setStartValue(0.0);
+        shimmer.setEndValue(1.0);
+        shimmer.setDuration(1600);
+        shimmer.setLoopCount(-1);
+        QObject::connect(
+            &shimmer, &QVariantAnimation::valueChanged, canvas, [owner = canvas, this] {
+                owner->update(map(QRectF(area)).adjusted(-40, -40, 40, 40).toAlignedRect());
+            });
+        areas.append(this);
+        session = QUuid::createUuid().toString(QUuid::Id128);
+        QJsonObject message{{"type", "screen_translate_request"},
+                            {"session", session},
+                            {"path", files.path},
+                            {"target", requested}};
+        if (!files.darkPath.isEmpty())
+            message["dark_path"] = files.darkPath;
+        if (Modes::host().send)
+            Modes::host().send(message);
+        animate();
+    }
+    ~AreaView() override {
+        areas.removeOne(this);
+        shimmer.stop();
+        if (!done && Modes::host().send)
+            Modes::host().send({{"type", "screen_translate_cancel"}, {"session", session}});
+        files.remove();
+        releaseMemory();
+    }
+    const QString &id() const { return session; }
+    void paint(QPainter &p) override {
+        const double phase = shimmer.currentValue().toDouble();
+        if (blocks.isEmpty() && !done && !Design::theme().reducedMotion) {
+            // Reading: the scan line of Translate screen, inside the area.
+            const QRectF scope = map(QRectF(area));
+            p.save();
+            p.setClipRect(scope);
+            const double y = scope.top() + phase * scope.height();
+            QLinearGradient scan(0, y - 80, 0, y + 4);
+            scan.setColorAt(0, QColor(110, 160, 255, 0));
+            scan.setColorAt(1, QColor(110, 160, 255, 70));
+            p.fillRect(QRectF(scope.left(), y - 80, scope.width(), 84), scan);
+            p.restore();
+        }
+        if (!showOriginal)
+            paintBlocks(p, phase);
+    }
+    void relayout() override {
+        for (auto &block : blocks)
+            block.laidOut = false;
+    }
+    void setOriginal(bool shown) override {
+        showOriginal = shown;
+        canvas->update();
+    }
+    bool finished() const override { return done; }
+    bool failed() const override {
+        return done && std::none_of(blocks.begin(), blocks.end(), [](const Block &block) {
+                   return block.state == Block::Translated || block.state == Block::Unchanged;
+               });
+    }
+    QString status() const override {
+        if (!failure.isEmpty() && blocks.isEmpty())
+            return failure;
+        if (blocks.isEmpty())
+            return UiText::tr("Reading text…");
+        int finishedCount = 0, failedCount = 0, translated = 0, skipped = 0;
+        QStringList sources;
+        for (const auto &block : blocks) {
+            finishedCount += block.state != Block::Pending;
+            failedCount += block.state == Block::Failed;
+            translated += block.state == Block::Translated;
+            skipped += block.state == Block::Unchanged;
+            const auto source = block.source.toUpper();
+            if (block.state == Block::Translated && source != "AUTO" && !source.isEmpty() &&
+                !sources.contains(source))
+                sources << source;
+        }
+        const int total = int(blocks.size());
+        if (finishedCount < total && !done)
+            return UiText::tr("Translating %1 of %2…").arg(finishedCount).arg(total);
+        QStringList parts{UiText::tr("%1 of %2 translated").arg(translated).arg(total)};
+        if (skipped)
+            parts << UiText::tr("%1 skipped").arg(skipped);
+        if (failedCount)
+            parts << UiText::tr("%1 failed").arg(failedCount);
+        if (translated && !sources.isEmpty() && !target.isEmpty())
+            parts << QString("%1 → %2").arg(sources.join(", "), target.toUpper());
+        return parts.join(" · ");
+    }
+    QString originalText() const override { return allText(true); }
+    QString translatedText() const override { return allText(false); }
+    QJsonObject entry() const override {
+        QString source;
+        for (const auto &block : blocks) {
+            if (block.state != Block::Translated)
+                continue;
+            if (source.isEmpty())
+                source = block.source;
+            else if (source != block.source)
+                source = "auto";
+        }
+        return {{"source_text", originalText()},
+                {"text", translatedText()},
+                {"source", source.isEmpty() ? QString("auto") : source},
+                {"target", target},
+                {"requested_source", "auto"},
+                {"requested_target", requested.isEmpty() ? QString("auto") : requested}};
+    }
+    void receive(const QJsonObject &message) {
+        const auto type = message["type"].toString();
+        if (type == "screen_translate_blocks") {
+            readBlocks(message);
+        } else if (type == "screen_translate_block") {
+            readBlock(message);
+        } else if (type == "screen_translate_done") {
+            done = true;
+            releaseMemory();
+        } else if (type == "screen_translate_error") {
+            done = true;
+            failure = message["text"].toString();
+            failPending(failure);
+        }
+        animate();
+        notifyChanged();
     }
 };
 
@@ -1451,7 +1761,7 @@ void releaseMemory() {
 
 namespace ScreenTranslate {
 void start() { Modes::host().capture("screen_translate"); }
-void captured(const QImage &image, QScreen *screen) {
+void captured(const QImage &image, QScreen *screen, const QRect &area) {
     if (current)
         current->close();
     const auto &host = Modes::host();
@@ -1463,38 +1773,16 @@ void captured(const QImage &image, QScreen *screen) {
     const auto options = host.config
                              ? host.config()["modes"].toObject()["screen_translate"].toObject()
                              : QJsonObject();
-    // Tesseract reads small low-DPI screen text much better at twice the size.
-    const double ocrScale = image.devicePixelRatio() < 1.5 &&
-                                    (!screen || screen->devicePixelRatio() < 1.5) &&
-                                    image.width() <= 2600
-                                ? 2.0
-                                : 1.0;
-    const QString directory =
-        host.temporaryDirectory ? host.temporaryDirectory() : QDir::tempPath();
-    const QString path = QDir(directory).filePath(
-        "screen-translate-" + QUuid::createUuid().toString(QUuid::Id128) + ".png");
-    auto forOcr = [ocrScale](const QImage &source) {
-        return ocrScale > 1 ? source.scaled(source.size() * ocrScale, Qt::IgnoreAspectRatio,
-                                            Qt::SmoothTransformation)
-                            : source;
-    };
-    // Quality 80 is zlib level 1: the files are read once, right away, and fast saving matters
-    // more than size (level 6 takes several times longer on a 4K image).
-    if (!forOcr(image).save(path, "PNG", 80)) {
+    const double ratio =
+        std::max(image.devicePixelRatio(), screen ? screen->devicePixelRatio() : 1.0);
+    const QRect translated = area.intersected(image.rect());
+    const auto files = writeOcrImages(image, translated, ratio);
+    if (!files.valid()) {
         if (host.status)
             host.status(UiText::tr("Could not prepare screenshot."));
         return;
     }
-    // Light text on dark backgrounds gets a second OCR pass on its own image.
-    QString darkPath;
-    if (const QImage light = lightTextImage(image); !light.isNull()) {
-        darkPath = path.chopped(4) + "-dark.png";
-        if (!forOcr(light).save(darkPath, "PNG", 80))
-            darkPath.clear();
-    }
-    auto *view = new ScreenTranslateView(image, path, options);
-    view->darkPath = darkPath;
-    view->ocrScale = ocrScale;
+    auto *view = new ScreenTranslateView(image, files, translated, ratio, options);
     current = view;
     QObject::connect(view, &QObject::destroyed, qApp, [] { releaseMemory(); });
     Capture::showOnScreen(view, screen, true);
@@ -1505,6 +1793,24 @@ void captured(const QImage &image, QScreen *screen) {
     // The OCR copies above are freed by now.
     releaseMemory();
 }
+std::unique_ptr<AreaTranslation> AreaTranslation::start(QWidget *canvas, const QImage &image,
+                                                        double ratio, const QRect &area,
+                                                        std::function<QRectF()> frame) {
+    const QRect translated = area.intersected(image.rect());
+    if (!canvas || translated.isEmpty())
+        return {};
+    const auto files = writeOcrImages(image, translated, ratio);
+    if (!files.valid())
+        return {};
+    const auto &host = Modes::host();
+    const auto target =
+        host.config
+            ? host.config()["modes"].toObject()["screen_translate"].toObject()["target"].toString(
+                  "auto")
+            : QString("auto");
+    return std::make_unique<AreaView>(canvas, image, files, translated, std::move(frame),
+                                      target.isEmpty() ? QString("auto") : target);
+}
 bool close() {
     if (!current)
         return false;
@@ -1514,6 +1820,13 @@ bool close() {
 }
 bool open() { return current && current->isVisible(); }
 bool receive(const QJsonObject &message) {
+    // An area translated in Search area has a session of its own.
+    const auto session = message["session"].toString();
+    for (auto *area : areas)
+        if (area->id() == session) {
+            area->receive(message);
+            return true;
+        }
     if (current)
         return current->receive(message);
     return true;

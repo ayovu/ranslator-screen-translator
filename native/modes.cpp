@@ -9,6 +9,7 @@
 #include <QHBoxLayout>
 #include <QKeySequence>
 #include <QLabel>
+#include <QPushButton>
 
 namespace Modes {
 static Host currentHost;
@@ -35,7 +36,24 @@ QString shortcut(const QString &id) {
     return QKeySequence(sequence, QKeySequence::PortableText).toString(QKeySequence::NativeText) +
            (taps > 1 ? QString(" ×%1").arg(taps) : QString());
 }
-QList<Design::OverlaySegment> captureSegments() {
+QString captureTip(const QString &id, bool area) {
+    if (id == "snapshot")
+        return area ? UiText::tr("Translate this area in a Snapshot card")
+                    : UiText::tr("Select words on the screen and translate them");
+    if (id == "screen_translate")
+        return area ? UiText::tr("Translate this area in place; Whole screen extends it")
+                    : UiText::tr("Translate the whole screen in place");
+    if (id == "visual_search")
+        return area ? UiText::tr("Search this area as an image or as text")
+                    : UiText::tr("Select part of the screen to search for it");
+    return {};
+}
+// "What it does · Ctrl+Alt+E": the segment's tooltip follows its name.
+static QString segmentTip(const QString &id, bool area) {
+    const auto keys = shortcut(id);
+    return keys.isEmpty() ? captureTip(id, area) : captureTip(id, area) + " · " + keys;
+}
+QList<Design::OverlaySegment> captureSegments(bool area) {
     QList<Design::OverlaySegment> segments;
     for (const auto &[id, glyph, name, label] :
          QList<std::tuple<QString, QString, QString, QString>>{
@@ -43,8 +61,16 @@ QList<Design::OverlaySegment> captureSegments() {
              {"screen_translate", "screen", title("screen_translate"),
               UiText::tr("Translate screen")},
              {"visual_search", "search-area", title("visual_search"), UiText::tr("Search area")}})
-        segments.append({id, glyph, name, label, shortcut(id)});
+        segments.append({id, glyph, name, label, segmentTip(id, area)});
     return segments;
+}
+void describeSegments(QWidget *segments, bool area) {
+    if (!segments)
+        return;
+    for (auto *button : segments->findChildren<QPushButton *>()) {
+        const auto id = button->property("overlayMode").toString();
+        button->setToolTip(button->accessibleName() + " · " + segmentTip(id, area));
+    }
 }
 void action(const QString &id) {
     if (id == "screen_translate")
@@ -54,11 +80,19 @@ void action(const QString &id) {
     else if (id == "dictate")
         Dictation::start();
 }
-void captured(const QString &purpose, const QImage &image, QScreen *screen) {
-    if (purpose == "screen_translate")
-        ScreenTranslate::captured(image, screen);
-    else if (purpose == "visual_search")
-        VisualSearch::captured(image, screen);
+void captured(const QString &purpose, const QImage &image, QScreen *screen,
+              const QRect &selection) {
+    if (purpose == "snapshot") {
+        // The window opens Snapshot; without that hook it takes a new screenshot for it.
+        if (currentHost.snapshot)
+            currentHost.snapshot(image, screen, selection);
+        else if (currentHost.capture)
+            currentHost.capture("snapshot");
+    } else if (purpose == "screen_translate") {
+        ScreenTranslate::captured(image, screen, selection);
+    } else if (purpose == "visual_search") {
+        VisualSearch::captured(image, screen, selection);
+    }
 }
 bool closeOverlays() {
     const bool screen = ScreenTranslate::close();

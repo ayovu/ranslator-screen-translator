@@ -4646,34 +4646,32 @@ class UiTests : public QObject {
         // A failed text request retries as a text request.
         overlay = openVisualSearch();
         drag(overlay, {{100, 100}, {300, 250}});
-        visualAction(overlay, "translate")->click();
+        visualAction(overlay, "text")->click();
         Modes::receive({{"type", "visual_search_error"},
                         {"id", host.sent.last()["id"]},
                         {"text", "No text found in the selected area."}});
         QVERIFY(!overlay->findChild<QAction *>("visualSearchPaste")->isVisible());
         visualAction(overlay, "search")->click();
         QCOMPARE(host.sent.last()["type"].toString(), "visual_search_ocr");
-        QCOMPARE(host.sent.last()["purpose"].toString(), "translate");
+        QCOMPARE(host.sent.last()["purpose"].toString(), "search");
         closeVisualSearch();
 
-        // Text search and translation read the text first.
-        for (const QString purpose : {"search", "translate"}) {
-            overlay = openVisualSearch();
-            drag(overlay, {{100, 100}, {300, 250}});
-            visualAction(overlay, purpose == "search" ? "text" : "translate")->click();
-            const auto ocr = host.sent.last();
-            QCOMPARE(ocr["type"].toString(), "visual_search_ocr");
-            QCOMPARE(ocr["purpose"].toString(), purpose);
-            Modes::receive({{"type", "visual_search_text"},
-                            {"id", ocr["id"]},
-                            {"text", "Synthetic poster"},
-                            {"url", "https://duckduckgo.com/?q=Synthetic%20poster"},
-                            {"purpose", purpose}});
-            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-            QVERIFY(!VisualSearch::overlay());
-        }
+        // Text search reads the text first.
+        overlay = openVisualSearch();
+        drag(overlay, {{100, 100}, {300, 250}});
+        visualAction(overlay, "text")->click();
+        const auto ocr = host.sent.last();
+        QCOMPARE(ocr["type"].toString(), "visual_search_ocr");
+        QCOMPARE(ocr["purpose"].toString(), "search");
+        Modes::receive({{"type", "visual_search_text"},
+                        {"id", ocr["id"]},
+                        {"text", "Synthetic poster"},
+                        {"url", "https://duckduckgo.com/?q=Synthetic%20poster"},
+                        {"purpose", "search"}});
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(!VisualSearch::overlay());
         QCOMPARE(host.opened.last(), QUrl("https://duckduckgo.com/?q=Synthetic%20poster"));
-        QCOMPARE(host.translated, QStringList{"Synthetic poster"});
+        QVERIFY(host.translated.isEmpty());
     }
     void visual_search_after_select_option_and_save() {
         VisualSearchHost host({{"action_after_select", "search"}, {"engine", "yandex"}});
@@ -4702,13 +4700,19 @@ class UiTests : public QObject {
         if (QGuiApplication::platformName() == "offscreen")
             QApplication::setActiveWindow(overlay);
         drag(overlay, {{100, 100}, {300, 250}});
-        const auto ocr = host.sent.last();
-        QCOMPARE(ocr["type"].toString(), "visual_search_ocr");
-        Modes::receive({{"type", "visual_search_error"},
-                        {"id", ocr["id"]},
-                        {"text", "The text could not be read."}});
+        // "Translate the text" after selecting translates the area in place.
+        const auto request = host.sent.last();
+        QCOMPARE(request["type"].toString(), "screen_translate_request");
+        Modes::receive({{"type", "screen_translate_error"},
+                        {"session", request["session"]},
+                        {"text", "No readable text found."}});
+        auto *result = overlay->findChild<QWidget *>("visualSearchTranslation");
+        QVERIFY(result && result->isVisible());
+        QCOMPARE(overlay->findChild<QLabel *>("visualSearchTranslationStatus")->text(),
+                 QString("No readable text found."));
         // A new selection clears the failure and leaves focus on the primary button.
         drag(overlay, {{450, 350}, {700, 550}});
+        QVERIFY(!result->isVisible());
         auto *search = visualAction(overlay, "search");
         QCOMPARE(search->text(), UiText::tr("Search image"));
         search->setFocus();
@@ -4716,6 +4720,130 @@ class UiTests : public QObject {
         QTest::keyClick(overlay, Qt::Key_Return);
         QCOMPARE(host.sent.last()["type"].toString(), "visual_search_upload");
         QCOMPARE(host.sent.last()["engine"].toString(), "bing");
+    }
+    // Translate translates the selection in place on the frozen screen, as Translate screen does
+    // for the whole screen. The overlay and its selection stay; a small result bar offers Copy
+    // and Open in translator (the text and its translation, without a new request).
+    void visual_search_translate_paints_the_area_in_place() {
+        VisualSearchHost host;
+        QList<QJsonObject> shown;
+        Modes::Host withTranslator = Modes::host();
+        withTranslator.showTranslation = [&shown](QJsonObject entry) { shown << entry; };
+        Modes::setHost(withTranslator);
+        QImage screen(800, 600, QImage::Format_RGB32);
+        screen.fill(QColor("#f3f1ec"));
+        QFont font = Design::textFont(QFont(), "en");
+        font.setPixelSize(28);
+        QRectF line;
+        {
+            QPainter painter(&screen);
+            painter.setFont(font);
+            painter.setPen(QColor("#1d1d1f"));
+            painter.drawText(QPointF(130, 180), "Good morning");
+            line = QFontMetricsF(font).tightBoundingRect("Good morning").translated(130, 180);
+        }
+        VisualSearch::captured(screen, nullptr);
+        auto *overlay = VisualSearch::overlay();
+        overlay->resize(800, 600);
+        drag(overlay, {{100, 100}, {400, 250}});
+        auto *translate = visualAction(overlay, "translate");
+        QCOMPARE(translate->toolTip(), UiText::tr("Translate this area in place"));
+        auto *result = overlay->findChild<QWidget *>("visualSearchTranslation");
+        auto *status = overlay->findChild<QLabel *>("visualSearchTranslationStatus");
+        auto *copy = visualAction(overlay, "copy-translation");
+        auto *open = visualAction(overlay, "open-translation");
+        QVERIFY(result && status && copy && open && !result->isVisible());
+        const auto start = [&] {
+            translate->click();
+            const auto request = host.sent.last();
+            [&] { QCOMPARE(request["type"].toString(), "screen_translate_request"); }();
+            return request;
+        };
+        // Only the selected area is read, enlarged for OCR; the overlay stays.
+        const auto request = start();
+        QCOMPARE(VisualSearch::overlay(), overlay);
+        QVERIFY(overlay->isVisible());
+        const QImage read(request["path"].toString());
+        const double scale = read.width() / 300.0;
+        QCOMPARE(read.size(), QSize(qRound(300 * scale), qRound(150 * scale)));
+        QVERIFY(result->isVisible());
+        QCOMPARE(status->text(), UiText::tr("Reading text…"));
+        QVERIFY(!copy->isEnabled() && !open->isEnabled());
+        auto *bar = overlay->findChild<QWidget *>("visualSearchBar");
+        const QRect selection(100, 100, 300, 150);
+        QVERIFY(!result->geometry().intersects(selection));
+        QVERIFY(!result->geometry().intersects(bar->geometry()));
+        // Blocks are reported in pixels of the area's OCR image.
+        const QRectF local((line.topLeft() - QPointF(100, 100)) * scale, line.size() * scale);
+        const QJsonArray box{local.x(), local.y(), local.width(), local.height()};
+        const auto blocks = [&](const QJsonObject &sent) {
+            Modes::receive({{"type", "screen_translate_blocks"},
+                            {"session", sent["session"]},
+                            {"target", "ru"},
+                            {"blocks", QJsonArray{QJsonObject{{"id", 0},
+                                                              {"rect", box},
+                                                              {"lines", QJsonArray{box}},
+                                                              {"text", "Good morning"},
+                                                              {"source", "en"},
+                                                              {"translate", true}}}}});
+        };
+        const auto finish = [&](const QJsonObject &sent) {
+            Modes::receive({{"type", "screen_translate_block"},
+                            {"session", sent["session"]},
+                            {"id", 0},
+                            {"text", "Доброе утро"},
+                            {"source", "en"},
+                            {"target", "ru"}});
+            Modes::receive({{"type", "screen_translate_done"}, {"session", sent["session"]}});
+        };
+        blocks(request);
+        QCOMPARE(status->text(), UiText::tr("Translating %1 of %2…").arg(0).arg(1));
+        const auto before = overlay->grab().toImage();
+        finish(request);
+        QVERIFY2(status->text().startsWith(UiText::tr("%1 of %2 translated").arg(1).arg(1)) &&
+                     status->text().contains("EN → RU"),
+                 qPrintable(status->text()));
+        QVERIFY(copy->isEnabled() && open->isEnabled());
+        // The translation covers the original line.
+        const auto after = overlay->grab().toImage();
+        const qreal dpr = after.devicePixelRatio();
+        int changed = 0;
+        const QRect pixels = QRectF(line.topLeft() * dpr, line.size() * dpr).toAlignedRect();
+        for (int y = pixels.top(); y <= pixels.bottom(); ++y)
+            for (int x = pixels.left(); x <= pixels.right(); ++x)
+                changed += qAbs(qGray(before.pixel(x, y)) - qGray(after.pixel(x, y))) > 60;
+        QVERIFY2(changed > pixels.width() * pixels.height() / 20,
+                 qPrintable(QString::number(changed)));
+        copy->click();
+        QCOMPARE(QApplication::clipboard()->text(), QString("Доброе утро"));
+        // Esc shows the original again; the selection and the overlay stay.
+        QTest::keyClick(overlay, Qt::Key_Escape);
+        QVERIFY(!result->isVisible());
+        QVERIFY(overlay->isVisible() && bar->isVisible());
+
+        // Moving the selection drops a translation in flight, and cancels it.
+        const auto moved = start();
+        QVERIFY(moved["session"] != request["session"]);
+        drag(overlay, {{250, 175}, {255, 180}, {260, 185}});
+        QVERIFY(!result->isVisible());
+        QCOMPARE(host.sent.last()["type"].toString(), "screen_translate_cancel");
+        QCOMPARE(host.sent.last()["session"], moved["session"]);
+        drag(overlay, {{260, 185}, {255, 180}, {250, 175}});
+
+        // Open in translator hands over the recognized text and its translation and leaves.
+        const auto third = start();
+        blocks(third);
+        finish(third);
+        open->click();
+        QCOMPARE(shown.size(), 1);
+        QCOMPARE(shown.first()["source_text"].toString(), QString("Good morning"));
+        QCOMPARE(shown.first()["text"].toString(), QString("Доброе утро"));
+        QCOMPARE(shown.first()["source"].toString(), QString("en"));
+        QCOMPARE(shown.first()["target"].toString(), QString("ru"));
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(!VisualSearch::overlay());
+        QVERIFY(!QFile::exists(third["path"].toString()));
+        QVERIFY(host.translated.isEmpty());
     }
     void visual_search_settings_write_the_mode_options() {
         QWidget page;
@@ -6162,13 +6290,18 @@ class UiTests : public QObject {
         QCOMPARE(handed, QStringList{drawn[1].text});
         QTRY_VERIFY(!reopened);
     }
-    // The overlay bars switch between the capture modes: Translate screen and Search screen area
-    // reuse the frozen screenshot; Snapshot asks the window for a new one.
+    // The overlay bars switch between the capture modes over the same frozen screenshot, and
+    // the selected area goes along: Translate screen translates it in place (Whole screen
+    // extends it), Search area selects it again, Snapshot makes it a card.
     void overlay_mode_switcher_reuses_the_screenshot() {
         VisualSearchHost host;
         QStringList captures;
+        QList<QPair<QSize, QRect>> snapshots;
         Modes::Host withCapture = Modes::host();
         withCapture.capture = [&captures](QString purpose) { captures << purpose; };
+        withCapture.snapshot = [&snapshots](QImage image, QScreen *, QRect selection) {
+            snapshots.append({image.size(), selection});
+        };
         Modes::setHost(withCapture);
         const auto segment = [](QWidget *overlay, const QString &bar, const QString &id) {
             QPushButton *found = nullptr;
@@ -6180,28 +6313,180 @@ class UiTests : public QObject {
             QVERIFY(found);
             found->click();
         };
+        const auto translateView = [] {
+            QPointer<QWidget> found;
+            for (auto *widget : QApplication::topLevelWidgets())
+                if (widget->objectName() == "screenTranslateOverlay" && widget->isVisible())
+                    found = widget;
+            return found;
+        };
+        const auto tip = [](QWidget *overlay, const QString &bar, const QString &id) {
+            for (auto *button : overlay->findChild<QWidget *>(bar)->findChildren<QPushButton *>())
+                if (button->property("overlayMode") == id)
+                    return button->toolTip();
+            return QString();
+        };
+        // A 2x screenshot: the selection (100, 100)-(300, 250) is 400x300 device pixels.
         auto *search = openVisualSearch({1600, 1200});
+        QCOMPARE(tip(search, "visualSearchModes", "screen_translate"),
+                 Modes::title("screen_translate") + " · " +
+                     UiText::tr("Translate the whole screen in place"));
         drag(search, {{100, 100}, {300, 250}});
         QVERIFY(search->findChild<QWidget *>("visualSearchModes")->isVisible());
+        QCOMPARE(tip(search, "visualSearchModes", "screen_translate"),
+                 Modes::title("screen_translate") + " · " +
+                     UiText::tr("Translate this area in place; Whole screen extends it"));
         segment(search, "visualSearchModes", "screen_translate");
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         QVERIFY(!VisualSearch::overlay());
         QVERIFY(captures.isEmpty());
-        QPointer<QWidget> translated;
-        for (auto *widget : QApplication::topLevelWidgets())
-            if (widget->objectName() == "screenTranslateOverlay" && widget->isVisible())
-                translated = widget;
+        QPointer<QWidget> translated = translateView();
         QVERIFY(translated);
+        translated->setWindowState(Qt::WindowNoState);
+        translated->resize(800, 600);
+        // Only the selected area is read (enlarged twice for OCR).
         QCOMPARE(host.sent.last()["type"].toString(), "screen_translate_request");
-        QVERIFY(!QImage(host.sent.last()["path"].toString()).isNull());
+        QCOMPARE(QImage(host.sent.last()["path"].toString()).size(), QSize(800, 600));
+        auto *whole = translated->findChild<QPushButton *>("screenTranslateWholeScreen");
+        QVERIFY(whole && whole->isVisible());
+        QCOMPARE(whole->toolTip(), UiText::tr("Translate the whole screen"));
+        // Its blocks arrive in pixels of that area and land inside it on the screen.
+        const auto first = host.sent.last();
+        QJsonArray blocks{QJsonObject{{"id", 0},
+                                      {"rect", QJsonArray{40, 40, 200, 40}},
+                                      {"lines", QJsonArray{QJsonArray{40, 40, 200, 40}}},
+                                      {"text", "Poster"},
+                                      {"source", "en"},
+                                      {"translate", true}}};
+        Modes::receive({{"type", "screen_translate_blocks"},
+                        {"session", first["session"]},
+                        {"target", "ru"},
+                        {"blocks", blocks}});
+        // Back to Search area: the same area is selected there.
         segment(translated, "screenTranslateModes", "visual_search");
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         QVERIFY(!translated);
-        QVERIFY(VisualSearch::overlay());
+        QCOMPARE(host.sent.last()["type"].toString(), "screen_translate_cancel");
+        search = VisualSearch::overlay();
+        QVERIFY(search);
+        QVERIFY(search->findChild<QWidget *>("visualSearchBar")->isVisible());
         QVERIFY(captures.isEmpty());
-        segment(VisualSearch::overlay(), "visualSearchModes", "snapshot");
-        QCOMPARE(captures, QStringList{"snapshot"});
+        // Snapshot opens over the same screenshot with the area as its first card.
+        segment(search, "visualSearchModes", "snapshot");
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(!VisualSearch::overlay());
+        QVERIFY(captures.isEmpty());
+        QCOMPARE(snapshots.size(), 1);
+        QCOMPARE(snapshots.first().first, QSize(1600, 1200));
+        QCOMPARE(snapshots.first().second, QRect(200, 200, 400, 300));
+        // Without a selection Snapshot still reuses the screenshot.
+        search = openVisualSearch({800, 600});
+        segment(search, "visualSearchModes", "snapshot");
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCOMPARE(snapshots.size(), 2);
+        QCOMPARE(snapshots.last().second, QRect());
+
+        // Whole screen leaves the area and reads everything on the frozen screen.
+        Modes::captured("screen_translate", visualSearchScreen({800, 600}),
+                        QGuiApplication::primaryScreen(),
+                        QRect(100, 100, 200, 150));
+        translated = translateView();
+        QVERIFY(translated);
+        const auto areaRequest = host.sent.last();
+        QCOMPARE(QImage(areaRequest["path"].toString()).size(), QSize(400, 300));
+        translated->findChild<QPushButton *>("screenTranslateWholeScreen")->click();
+        const auto wholeRequest = host.sent.last();
+        QCOMPARE(wholeRequest["type"].toString(), "screen_translate_request");
+        QVERIFY(wholeRequest["session"] != areaRequest["session"]);
+        QCOMPARE(QImage(wholeRequest["path"].toString()).size(), QSize(1600, 1200));
+        QVERIFY(!QFile::exists(areaRequest["path"].toString()));
+        QVERIFY(!translated->findChild<QPushButton *>("screenTranslateWholeScreen")->isVisible());
+        // Without an area, Translate screen hands Search area no selection.
+        segment(translated, "screenTranslateModes", "visual_search");
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(VisualSearch::overlay());
+        QVERIFY(!VisualSearch::overlay()->findChild<QWidget *>("visualSearchBar")->isVisible());
         closeVisualSearch();
+    }
+    // A selection made in Snapshot (chosen words) carries over to Search area and Translate
+    // screen.
+    void snapshot_selection_carries_over_to_other_modes() {
+        VisualSearchHost host;
+        QJsonArray words;
+        const auto image = syntheticPage({1024, 640}, false, words);
+        QRectF bounds;
+        for (const auto &word : words) {
+            const auto box = word.toObject();
+            bounds |= QRectF(box["x"].toDouble(), box["y"].toDouble(), box["width"].toDouble(),
+                             box["height"].toDouble());
+        }
+        const QRect expected = bounds.adjusted(-8, -8, 8, 8).toAlignedRect().intersected(
+            QRect(QPoint(), image.size()));
+        for (const QString mode : {"visual_search", "screen_translate"}) {
+            auto *view = new SnapshotView(image, false, {});
+            view->setWindowState(Qt::WindowNoState);
+            view->setGeometry(QRect(QPoint(), image.size()));
+            view->setWords(words);
+            QTest::keySequence(view, QKeySequence::SelectAll);
+            auto *segment = view->findChild<QPushButton *>(mode == "visual_search"
+                                                               ? "snapshotVisualSearch"
+                                                               : "snapshotScreenTranslate");
+            QVERIFY(segment->toolTip().contains(Modes::captureTip(mode, true)));
+            segment->click();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            if (mode == "visual_search") {
+                auto *search = VisualSearch::overlay();
+                QVERIFY(search);
+                QVERIFY(search->findChild<QWidget *>("visualSearchBar")->isVisible());
+                visualAction(search, "copy")->click();
+                const auto copied = QApplication::clipboard()->image().size();
+                QVERIFY2(qAbs(copied.width() - expected.width()) <= 2 &&
+                             qAbs(copied.height() - expected.height()) <= 2,
+                         qPrintable(QString("%1x%2").arg(copied.width()).arg(copied.height())));
+            } else {
+                QCOMPARE(host.sent.last()["type"].toString(), "screen_translate_request");
+                const QImage read(host.sent.last()["path"].toString());
+                QCOMPARE(read.size(), expected.size() * 2);
+                QVERIFY(ScreenTranslate::close());
+            }
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        }
+    }
+    // Snapshot opened from another mode: no new screenshot, and the area selected there
+    // becomes the first card at once.
+    void snapshot_from_another_mode_makes_the_selection_a_card() {
+        const auto config = defaults();
+        Window window(config, true);
+        messages.clear();
+        VisualSearch::captured(visualSearchScreen({800, 600}), QGuiApplication::primaryScreen());
+        auto *search = VisualSearch::overlay();
+        QVERIFY(search);
+        search->resize(800, 600);
+        drag(search, {{100, 100}, {300, 250}});
+        for (auto *button :
+             search->findChild<QWidget *>("visualSearchModes")->findChildren<QPushButton *>())
+            if (button->property("overlayMode") == "snapshot")
+                button->click();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(!VisualSearch::overlay());
+        SnapshotView *view = nullptr;
+        for (auto *widget : QApplication::topLevelWidgets())
+            if (auto *found = dynamic_cast<SnapshotView *>(widget); found && found->isVisible())
+                view = found;
+        QVERIFY(view);
+        auto guard = qScopeGuard([view] { view->close(); });
+        QStringList types;
+        QJsonObject region;
+        for (const auto &message : messages) {
+            types << message["type"].toString();
+            if (message["type"] == "snapshot_request")
+                region = message;
+        }
+        QVERIFY2(!types.contains("capture"), qPrintable(types.join(',')));
+        QVERIFY(types.contains("snapshot_start") && types.contains("ocr"));
+        QCOMPARE(region["rect"].toArray(), (QJsonArray{100, 100, 200, 150}));
+        QVERIFY(QImage(region["path"].toString()).size() == QSize(224, 174));
+        QVERIFY(view->findChild<QWidget *>("snapshotCard1"));
     }
     // Each block shows whether it was translated, skipped or failed; the bar sums them up and
     // retries only the failed blocks.

@@ -12,6 +12,7 @@
 #include <QJsonObject>
 #include <QList>
 #include <QPointer>
+#include <QRect>
 #include <QString>
 #include <functional>
 
@@ -34,6 +35,9 @@ struct Host {
     // Starts the shared screen capture pipeline (Settings → Screen text decides how). When the
     // screenshot is ready, `Modes::captured(purpose, ...)` is called instead of opening Snapshot.
     std::function<void(QString purpose)> capture;
+    // Opens Snapshot over a screenshot another capture mode already froze (device pixels of
+    // `screen`). A non-empty `selection` (image pixels) becomes its first translation card.
+    std::function<void(QImage image, QScreen *screen, QRect selection)> snapshot;
     // Shows the translator with this source text and translates it.
     std::function<void(QString text)> translateText;
     // Shows a finished translation (a history entry: source_text, text, source, target,
@@ -67,7 +71,11 @@ struct SettingsPage {
 // Called by the window. `id` is "screen_translate", "visual_search" or "dictate".
 void action(const QString &id);
 // The screenshot requested with `Host::capture(purpose)`: the image of `screen` (device pixels).
-void captured(const QString &purpose, const QImage &image, QScreen *screen);
+// Also how one capture mode hands its frozen screen to another ("snapshot" included): the
+// area the user had selected there (image pixels) stays selected, so switching modes never
+// drops it.
+void captured(const QString &purpose, const QImage &image, QScreen *screen,
+              const QRect &selection = {});
 // Closes the full-screen mode overlays before a new screenshot, so they are never captured. The
 // dictation pill stays. Returns true when a visible overlay was closed.
 bool closeOverlays();
@@ -83,15 +91,20 @@ QString title(const QString &id);
 bool enabled(const QJsonObject &config, const QString &id);
 // The saved shortcut of a mode or tool ("Ctrl+Alt+E"), empty when none is set.
 QString shortcut(const QString &id);
-// Snapshot, Translate screen and Search screen area as labeled overlay segments, with their
-// shortcuts in the tooltips: every overlay offers the same visible switcher.
-QList<Design::OverlaySegment> captureSegments();
+// Snapshot, Translate screen and Search screen area as labeled overlay segments, with what
+// each does and its shortcut in the tooltips: every overlay offers the same visible switcher.
+QList<Design::OverlaySegment> captureSegments(bool area = false);
+// What choosing mode `id` in the switcher does, with or without a selected `area`.
+QString captureTip(const QString &id, bool area);
+// Updates the switcher's tooltips once an area is selected, or no longer is.
+void describeSegments(QWidget *segments, bool area);
 
 } // namespace Modes
 
 namespace ScreenTranslate {
 void start();
-void captured(const QImage &image, QScreen *screen);
+// Translates `area` (image pixels) of the screenshot in place, or all of it when empty.
+void captured(const QImage &image, QScreen *screen, const QRect &area = {});
 // Closes the translated-screen view. Returns true when it was visible.
 bool close();
 bool open();
@@ -101,7 +114,8 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &options);
 
 namespace VisualSearch {
 void start();
-void captured(const QImage &image, QScreen *screen);
+// Opens the overlay over the screenshot; a non-empty `selection` (image pixels) is selected.
+void captured(const QImage &image, QScreen *screen, const QRect &selection = {});
 // Closes the selection overlay and cancels its request. Returns true when it was visible.
 bool close();
 bool open();

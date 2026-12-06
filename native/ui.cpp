@@ -1139,6 +1139,8 @@ class SnapshotView : public QWidget {
                                                    : UiText::tr("Translate all"));
         primaryAction->setToolTip(selection ? UiText::tr("Translate the selected words (Enter)")
                                             : UiText::tr("Translate all recognized text"));
+        // The other modes take the selected words (or the active card) along.
+        Modes::describeSegments(modeSwitch, !selectedArea().isEmpty());
     }
     // The target always names a language: "Auto · English" or "German".
     void syncTargetChip() {
@@ -1210,6 +1212,19 @@ class SnapshotView : public QWidget {
         toast->dismiss();
         panel->open(anchor, toolbar->geometry());
     }
+    // What the user has selected, in image pixels: the chosen words, or the area of the active
+    // card. Another mode opened from here keeps it selected.
+    QRect selectedArea() const {
+        QRectF bounds;
+        for (const int i : chosen)
+            if (i >= 0 && i < words.size())
+                bounds |= rawWordRect(words[i].toObject());
+        if (bounds.isEmpty() && regions.contains(activeCard))
+            bounds = regions[activeCard].bounds;
+        if (bounds.isEmpty())
+            return {};
+        return bounds.adjusted(-8, -8, 8, 8).toAlignedRect().intersected(image.rect());
+    }
     // Reuses this screenshot for another mode instead of capturing the screen again.
     void handOver(const QString &mode) {
         const auto &host = Modes::host();
@@ -1223,9 +1238,10 @@ class SnapshotView : public QWidget {
             return;
         }
         const auto shot = image;
+        const QRect area = selectedArea();
         QPointer<QScreen> output = screen();
         close();
-        Modes::captured(mode, shot, output);
+        Modes::captured(mode, shot, output, area);
     }
     // Area of recognized text a toolbar at `bar` would cover, with a small clearance.
     double coveredText(const QRect &bar) const {
@@ -1789,6 +1805,25 @@ class SnapshotView : public QWidget {
     }
 
   public:
+    // An area another capture mode had selected (image pixels) becomes a card, read and
+    // translated as an area selected here with Shift held would be.
+    void translateArea(const QRect &area) {
+        const QRect raw = area.intersected(image.rect());
+        if (raw.width() < 2 || raw.height() < 2)
+            return;
+        retireHint();
+        const QRect crop = raw.adjusted(-12, -12, 12, 12).intersected(image.rect());
+        const auto path = regionShots.filePath(QUuid::createUuid().toString(QUuid::Id128) + ".png");
+        if (!image.copy(crop).save(path)) {
+            notify(UiText::tr("Could not prepare this region. Select again to retry."), 0, true);
+            return;
+        }
+        addRegion({}, {}, QRectF(raw),
+                  {{"path", path},
+                   {"offset", QJsonArray{crop.x(), crop.y()}},
+                   {"rect", QJsonArray{raw.x(), raw.y(), raw.width(), raw.height()}},
+                   {"click", false}});
+    }
     void receiveRegion(const QJsonObject &value) {
         if (value["session"].toString() != session)
             return;
@@ -3691,28 +3726,8 @@ class Window : public GlassWindow {
         snapshotSession = std::make_shared<SnapshotSession>();
         send({{"type", "snapshot_start"}, {"session", snapshotSession->id}});
         for (int index = 0; index < outputs.size(); ++index) {
-            auto holder = std::make_shared<QPointer<SnapshotView>>();
-            auto *view = new SnapshotView(
-                img.copy(crops[index]), config["snapshot_copy_text"].toBool(),
-                [this, holder](QImage crop, QPoint offset) {
-                    if (!*holder)
-                        return;
-                    const auto path =
-                        shots.filePath(QUuid::createUuid().toString(QUuid::Id128) + ".png");
-                    if (!ensureShots() || !crop.save(path)) {
-                        (*holder)->showError(UiText::tr("Could not prepare this region"));
-                        return;
-                    }
-                    ocrTargets.insert(path, {{*holder, {}, offset}});
-                    send({{"type", "ocr"}, {"path", path}});
-                },
-                outputs[index], snapshotSession);
-            *holder = view;
-            view->closed = [this, view] { closeSnapshots(view); };
-            view->activated = [this, view] { overlay = view; };
-            snapshotViews.append(view);
+            auto *view = addSnapshotView(img.copy(crops[index]), outputs[index]);
             ocrTargets[screenshotPath].append({view, crops[index], {}});
-            connect(outputs[index], &QObject::destroyed, view, [this] { closeSnapshots(); });
             if (outputs[index] == screen)
                 overlay = view;
         }
@@ -3723,6 +3738,60 @@ class Window : public GlassWindow {
             overlay->setFocus();
         }
         send({{"type", "ocr"}, {"path", screenshotPath}});
+    }
+    // One Snapshot view of the current session on `output`.
+    SnapshotView *addSnapshotView(const QImage &image, QScreen *output) {
+        auto holder = std::make_shared<QPointer<SnapshotView>>();
+        auto *view = new SnapshotView(
+            image, config["snapshot_copy_text"].toBool(),
+            [this, holder](QImage crop, QPoint offset) {
+                if (!*holder)
+                    return;
+                const auto path =
+                    shots.filePath(QUuid::createUuid().toString(QUuid::Id128) + ".png");
+                if (!ensureShots() || !crop.save(path)) {
+                    (*holder)->showError(UiText::tr("Could not prepare this region"));
+                    return;
+                }
+                ocrTargets.insert(path, {{*holder, {}, offset}});
+                send({{"type", "ocr"}, {"path", path}});
+            },
+            output, snapshotSession);
+        *holder = view;
+        view->closed = [this, view] { closeSnapshots(view); };
+        view->activated = [this, view] { overlay = view; };
+        snapshotViews.append(view);
+        if (output)
+            connect(output, &QObject::destroyed, view, [this] { closeSnapshots(); });
+        return view;
+    }
+    // Snapshot over the screen another capture mode froze (Modes::Host::snapshot): no new
+    // screenshot, and the area selected there becomes the first card.
+    void openSnapshot(QImage image, QScreen *output, const QRect &selection) {
+        if (image.isNull())
+            return;
+        image.setDevicePixelRatio(1);
+        noteModeStart();
+        closeSnapshots();
+        hideForMode();
+        const auto screenshotPath =
+            shots.filePath(QUuid::createUuid().toString(QUuid::Id128) + ".png");
+        if (!ensureShots() || !image.save(screenshotPath)) {
+            showCaptureError(UiText::tr("Could not prepare the screenshot in %1. Check free space "
+                                        "and permissions.")
+                                 .arg(shots.path()));
+            return;
+        }
+        snapshotSession = std::make_shared<SnapshotSession>();
+        send({{"type", "snapshot_start"}, {"session", snapshotSession->id}});
+        auto *view = addSnapshotView(image, output ? output : Capture::fallbackScreen());
+        ocrTargets[screenshotPath].append({view, image.rect(), {}});
+        overlay = view;
+        view->activateWindow();
+        view->setFocus();
+        send({{"type", "ocr"}, {"path", screenshotPath}});
+        if (!selection.isEmpty())
+            view->translateArea(selection);
     }
     void capturePortal(unsigned generation, const QString &previousFailure = {}) {
         const auto mode = config["capture_mode"].toString("auto");
@@ -6143,6 +6212,9 @@ class Window : public GlassWindow {
                                   5000);
         };
         modeHost.capture = [this](QString purpose) { capture(purpose); };
+        modeHost.snapshot = [this](QImage image, QScreen *output, QRect selection) {
+            openSnapshot(std::move(image), output, selection);
+        };
         modeReturnTimer = new QTimer(this);
         modeReturnTimer->setSingleShot(true);
         modeReturnTimer->setInterval(0);
