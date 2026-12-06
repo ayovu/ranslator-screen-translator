@@ -72,7 +72,8 @@ C++/Qt-библиотека `ranslator_ui` ([build.rs](../build.rs) собира
 | Общий материал, шрифты, тема, акцент, анимации | [design.cpp](../native/design.cpp), [appearance_linux.cpp](../native/appearance_linux.cpp) |
 | Захват: KWin ScreenShot2, Spectacle, X11, выбор монитора, выбор области | [capture.cpp](../native/capture.cpp), [kwin_screenshot.cpp](../native/kwin_screenshot.cpp) |
 | Фоновые задачи интерфейса (масштабирование и запись картинок для OCR) | [background.hpp](../native/background.hpp) |
-| Порталы: Screenshot, GlobalShortcuts, Background | [portal.cpp](../native/portal.cpp) |
+| Порталы: Screenshot, GlobalShortcuts, Background, FileChooser | [portal.cpp](../native/portal.cpp) |
+| Диалоги файлов (Open image, сохранение области Search area, модель whisper.cpp): на Linux — портал FileChooser поверх окна-родителя, иначе диалог Qt со своей непрозрачной таблицей стилей (стиль приложения прозрачен) | [file_chooser.cpp](../native/file_chooser.cpp) |
 | Сочетания X11 (xcb, XInput) | [x11.cpp](../native/x11.cpp) |
 | Компаньон GNOME Shell | [gnome.cpp](../native/gnome.cpp), [integrations/gnome](../integrations/gnome/README.md) |
 | AT-SPI / AX выделение | [accessibility.cpp](../native/accessibility.cpp), `accessibility_macos.mm` |
