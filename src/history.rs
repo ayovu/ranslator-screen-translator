@@ -216,8 +216,67 @@ fn path_from(
     base.join("ranslator/history.jsonl")
 }
 
+/// Exclusive use of one history file, by one thread of one process. Released when dropped.
+struct Guard<'a> {
+    _thread: std::sync::MutexGuard<'a, ()>,
+    _process: Option<fs::File>,
+}
+
+/// Locks `file` for this thread (`lock`) and, on Unix, for this process: another Ranslator of
+/// the same user, such as one started for a second desktop session or the `ranslator
+/// --snapshot` command that applies the limits at startup before it hands its request to the
+/// running one, would otherwise read the file, let this process append a translation and then
+/// replace the file with its own copy, losing that translation. The lock is an advisory
+/// `flock` on `<file>.lock` beside it, which is never deleted (deleting a lock file others may
+/// hold would let two processes lock different files). Without the directory, which only
+/// writing creates, where locking fails, or when another process holds the lock for longer
+/// than [`PROCESS_LOCK_WAIT`] (a stopped process must not hold up translations, which are
+/// recorded before they are shown), the thread lock still applies.
+fn guard<'a>(lock: &'a Mutex<()>, file: &Path) -> Guard<'a> {
+    let thread = lock.lock().unwrap_or_else(|e| e.into_inner());
+    Guard {
+        _thread: thread,
+        _process: lock_file(file),
+    }
+}
+const PROCESS_LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+#[cfg(unix)]
+fn lock_file(file: &Path) -> Option<fs::File> {
+    use std::os::unix::{fs::OpenOptionsExt, io::AsRawFd};
+    let mut name = file.file_name()?.to_os_string();
+    name.push(".lock");
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(file.with_file_name(name))
+        .ok()?;
+    let started = std::time::Instant::now();
+    loop {
+        // SAFETY: the descriptor belongs to `lock`, which outlives the call.
+        if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+            return Some(lock);
+        }
+        let error = std::io::Error::last_os_error();
+        let busy = matches!(
+            error.kind(),
+            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted
+        );
+        if !busy || started.elapsed() >= PROCESS_LOCK_WAIT {
+            return None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+#[cfg(not(unix))]
+fn lock_file(_file: &Path) -> Option<fs::File> {
+    None
+}
+
 /// One history file. Every operation holds the store's lock, so appends, rewrites and reads
-/// from different threads never interleave.
+/// from different threads and processes never interleave (see [`guard`]).
 pub struct Store {
     path: PathBuf,
     lock: Mutex<()>,
@@ -232,8 +291,8 @@ impl Store {
     pub fn path(&self) -> &Path {
         &self.path
     }
-    fn guard(&self) -> std::sync::MutexGuard<'_, ()> {
-        self.lock.lock().unwrap_or_else(|e| e.into_inner())
+    fn guard(&self) -> Guard<'_> {
+        guard(&self.lock, &self.path)
     }
     /// Oldest first. A missing file is an empty history; damaged lines are skipped.
     fn read(&self) -> Result<Vec<Entry>> {
@@ -470,8 +529,8 @@ impl Searches {
     pub fn image(&self, id: &str) -> PathBuf {
         self.images.join(format!("{id}.png"))
     }
-    fn guard(&self) -> std::sync::MutexGuard<'_, ()> {
-        self.lock.lock().unwrap_or_else(|e| e.into_inner())
+    fn guard(&self) -> Guard<'_> {
+        guard(&self.lock, &self.path)
     }
     fn read(&self) -> Result<Vec<Search>> {
         let data = match fs::read(&self.path) {
@@ -1324,5 +1383,69 @@ mod tests {
             assert!(search_picture(path).is_none(), "{path}");
         }
         assert!(valid_id("s18c-1f") && !valid_id("../x") && !valid_id(""));
+    }
+
+    /// Two stores on one file stand for two Ranslator processes: each opens the lock file
+    /// itself, so their `flock`s exclude each other just as separate processes' do.
+    #[test]
+    fn a_second_process_rewriting_the_history_never_loses_appended_translations() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("history.jsonl");
+        let options = Options::default();
+        let starred = Store::new(&path);
+        assert!(
+            starred
+                .record(&options, entry("selection", "Keep", "Хранить"))
+                .unwrap()
+        );
+        let id = starred.list("", false, 1).unwrap().0[0].id.clone();
+        const APPENDS: usize = 150;
+        let done = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let mut pinned = false;
+                while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                    pinned = !pinned;
+                    assert!(starred.pin(&id, pinned).unwrap());
+                }
+            });
+            let recorder = Store::new(&path);
+            for n in 0..APPENDS {
+                let text = format!("Line {n}");
+                assert!(
+                    recorder
+                        .record(&options, entry("selection", &text, &text))
+                        .unwrap()
+                );
+            }
+            done.store(true, std::sync::atomic::Ordering::Relaxed);
+        });
+        let (items, total) = Store::new(&path).list("", false, 1000).unwrap();
+        assert_eq!(total, APPENDS + 1, "translations were lost");
+        assert!(items.iter().any(|e| e.id == id));
+        assert!(dir.path().join("history.jsonl.lock").exists());
+    }
+
+    #[test]
+    fn a_process_holding_the_history_lock_too_long_does_not_hold_up_translations() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("history.jsonl");
+        let holder = Store::new(&path);
+        assert!(
+            holder
+                .record(&Options::default(), entry("selection", "One", "Один"))
+                .unwrap()
+        );
+        let _held = holder.guard();
+        let started = std::time::Instant::now();
+        let other = Store::new(&path);
+        assert!(
+            other
+                .record(&Options::default(), entry("selection", "Two", "Два"))
+                .unwrap()
+        );
+        let waited = started.elapsed();
+        assert!(waited >= PROCESS_LOCK_WAIT, "{waited:?}");
+        assert!(waited < PROCESS_LOCK_WAIT * 3, "{waited:?}");
     }
 }
