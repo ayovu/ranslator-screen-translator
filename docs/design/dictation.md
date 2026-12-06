@@ -11,20 +11,59 @@ uploaded; no model is downloaded by Ranslator.
 ## Interaction
 
 - A microphone button sits in the header of the translator's source field and in the quick
-  popup header. The `dictate` action (tray menu, global shortcut) does the same.
-- Pressing it starts recording and shows a small floating, draggable "listening" pill near the
-  bottom of the screen: pulsing dot, live level meter, elapsed time, **Stop** and **Cancel**.
-  The pill never takes focus, so Esc is caught application-wide while recording or
-  transcribing: it cancels whenever a Ranslator window is active (menus and dialogs keep their
-  own Esc). Started from a global shortcut in another app, Esc belongs to that app; the hint
-  then leaves Esc out and only Cancel stops.
-- Pressing the button / shortcut again, pressing Stop, or about 1.5 s of silence after speech
-  ("Stop on silence", on by default) ends the recording. Recording also stops after 2 minutes.
-- The pill switches to "Transcribing…". The text is inserted at the cursor of the source field
-  (with a separating space) and, with "Translate after dictation" (default), translated at
-  once. Without it, the translator just shows the inserted text.
-- Errors (no recorder, no engine, engine failure, empty result) appear in the pill and in the
-  translator status with an actionable sentence.
+  popup header. The `dictate` action (tray menu, global shortcut, `ranslator --dictate`) does
+  the same from any application.
+- Readiness is known before the first press. The interface asks the core for
+  `dictate_engines` when a window with a microphone is shown or activated (at most once a
+  minute), when the options change, and on **Check again**. The button tooltip explains how
+  dictation works and names the shortcut; when no engine or no recorder is available the button
+  carries an amber dot and its tooltip names what is missing. Pressing it then shows a
+  **Dictation needs setup** pill (**Check again**, **Set up dictation**, **Close**) instead of
+  recording something that cannot be transcribed.
+- The pill has one look per state:
+
+  | State | Title | Hint | Actions |
+  | --- | --- | --- | --- |
+  | Listening | Listening… speak now (red dot, level meter, elapsed time) | Stops after N s of silence · Stop to finish now · Esc to cancel | Stop, Cancel |
+  | Transcribing | Transcribing with Voxtype / whisper.cpp / your custom command… | Your speech stays on this computer | Cancel |
+  | Translating (copy translation) | Translating… | the transcript | Cancel |
+  | Done | Inserted into the translator and translated. / Transcript copied. Paste it with Ctrl+V. / Translation copied. … | the text | — (goes after 2.5 s docked, 4 s floating) |
+  | Failed | Dictation failed | the reason, the raw message as tooltip | Try again, Open settings, Close |
+  | Setup | Dictation needs setup | what is missing | Check again, Set up dictation, Close |
+
+  The microphone button mirrors the state (idle, recording in red, transcribing, setup).
+- Ending: a pause after speech (`stop_on_silence`, `silence_seconds`), **Stop**, the
+  microphone button or the shortcut again, or `max_seconds`. **Cancel** and Esc discard the
+  recording. The pill never takes focus, so Esc is caught application-wide: it cancels
+  whenever a Ranslator window is active (menus and dialogs keep their own Esc). Started from a
+  global shortcut in another app, Esc belongs to that app; the hint then leaves Esc out.
+- Placement: the pill docks as a child of the window that receives the text (over the bottom
+  of the source field in the translator, over the popup body in the quick popup). Started from
+  the shortcut or the tray while no Ranslator window is active, it floats at the bottom centre
+  of the screen; on Plasma Wayland it is a LayerShellQt overlay so KWin neither centres it over
+  other apps nor maps it behind them. A translator that is open but not active (covered by the
+  app the user works in) is not used to hold the pill. Where floating is not possible (Wayland
+  without layer shell) and the text goes to the translator, the translator is brought forward
+  at the start and holds the pill.
+- Errors carry a `reason` from the core (`no_speech`, `no_model`, `no_engine`,
+  `engine_failed`, `audio`, `translate`, `clipboard`, `other`) so the interface can explain
+  them in any language; the core's text is already localized and becomes the detail.
+
+## Destination
+
+| Started from | Text goes to |
+| --- | --- |
+| Microphone in the translator | translator: inserted at the cursor, translated unless `auto_translate` is off |
+| Microphone in the quick popup | the quick popup, translated there |
+| Shortcut / tray while the translator is the active window | translator |
+| Shortcut / tray otherwise | `after`: `translator` (default), `popup`, `copy_transcript`, `copy_translation` |
+
+`popup` follows the selection rule: an open translator (even one behind other apps) takes
+the text and is brought forward. `copy_translation` asks the core to translate
+(`dictate_translate`, recorded in History with the origin "dictation"); if translation fails,
+the transcript is copied instead and the pill says so. Copies made while no Ranslator window
+has focus go through the core (`dictate_copy`), which uses Wayland data control
+(`wl-clipboard-rs`): a Wayland client without keyboard focus cannot set the clipboard itself.
 
 ## Recording
 
@@ -64,6 +103,9 @@ The WAV lives in the session's temporary directory and is deleted after transcri
   Settings edits it as one line split with quote-aware rules and stores the array. `{language}`
   is the code exactly as configured.
 - **auto**: voxtype → whisper-cpp with a model → custom (if set).
+- Discovery runs the probes through `host::run`, which puts the directory of the program it
+  runs first on `PATH`; probing through `/bin/sh` therefore finds `/usr/bin` programs before
+  earlier `PATH` entries.
 
 Every command runs through `host::run` (desktop search path, Flatpak host spawning,
 process-group kill on cancel/timeout, 4 MiB output cap). Before running, the recording is
@@ -77,19 +119,45 @@ copied into a host-visible workspace and normalised to 16 kHz mono s16 WAV in Ru
 | native → Rust | `{"type":"dictate_engines"}` |
 | Rust → native | `{"type":"dictate_engines","engines":[{"id","label","available","detail"}],"active":id\|null}` |
 | native → Rust | `{"type":"dictate_transcribe","id":n,"path":wav,"language":"auto"\|code}` |
+| Rust → native | `{"type":"dictate_progress","id":n,"engine":id}` (the engine chosen, before it runs) |
+| Rust → native | `{"type":"dictate_text","id":n,"text":…,"engine":id}` |
+| native → Rust | `{"type":"dictate_translate","id":n,"text":…,"source":"auto"\|code}` |
+| Rust → native | `{"type":"dictate_translation","id":n,"text":…,"source","target","provider"}` |
+| native → Rust | `{"type":"dictate_copy","id":n,"text":…}` (Wayland, no Ranslator window focused) |
+| Rust → native | `{"type":"dictate_error","id":n,"reason":…,"text":…,"detail"?:…}` |
 | native → Rust | `{"type":"dictate_cancel"}` |
-| Rust → native | `{"type":"dictate_text","id":n,"text":…,"engine":id}` / `{"type":"dictate_error","id":n,"text":…}` |
 
 A newer `dictate_transcribe` cancels the previous job; stale ids are ignored by the interface.
+The language sent is resolved by the interface: `source` becomes the translator's source
+language (or `auto` when that is "Detect language").
 
 ## Options (`modes.dictate`)
 
-`enabled` (true), `engine` ("auto"), `model_path` (""), `custom_command` ([]), `language`
-("auto"), `auto_translate` (true), `stop_on_silence` (true). Validation: language is `auto` or a
-short code, the model path is absolute, a custom command has a program and a `{wav}`
-placeholder, and `engine: "custom"` requires a custom command.
+All keys have serde defaults, so settings files from earlier versions load unchanged.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `true` | button, shortcut and tray entry |
+| `engine` | `"auto"` | `auto`, `voxtype`, `whisper-cpp`, `custom` |
+| `model_path` | `""` | whisper.cpp model; empty finds one |
+| `custom_command` | `[]` | argv with `{wav}` and `{language}` |
+| `language` | `"auto"` | `auto`, `source` (the translator's source language) or a code |
+| `auto_translate` | `true` | translate text dictated into the translator |
+| `stop_on_silence` | `true` | end the recording after a pause |
+| `silence_seconds` | `1.5` | that pause, 0.8–5 s |
+| `max_seconds` | `120` | longest recording, 10–600 s (Settings offers 30 s–10 min) |
+| `after` | `"translator"` | shortcut/tray destination: `translator`, `popup`, `copy_transcript`, `copy_translation` |
+
+Validation: language is `auto`, `source` or a short code, the model path is absolute, a custom
+command has a program and a `{wav}` placeholder, `engine: "custom"` requires a custom command,
+and the two durations are within their ranges.
+
+**Settings → Modes → Dictate** also has **Test microphone**: it runs the same recorder for 3 s
+and shows the level only (nothing is saved or transcribed), then says whether the microphone
+works, heard only silence or sent no sound.
 
 ## Not done / later
 
-Streaming partial text, push-to-talk (hold) gestures, choosing the input device in Settings
-(the recorder uses the desktop default source), and a microphone test that records.
+Streaming partial text, push-to-talk (hold) gestures, typing the text into the focused
+application, and choosing the input device in Settings (the recorder uses the desktop default
+source).

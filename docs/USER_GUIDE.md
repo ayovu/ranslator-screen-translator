@@ -140,11 +140,67 @@ Wayland does not expose arbitrary applications' internal text or global mouse-re
 
 See [validation and platform limits](PORTABILITY.md). A successful container render is evidence of compatible bundled libraries, not proof that every compositor integration works.
 
-### Dictation
+## Dictation
 
-Press the microphone in the translator's text field or the quick popup, or bind the **Dictate** shortcut (`ranslator --dictate`), and speak. A small pill shows the input level; a pause of about 1.5 s, **Stop**, or pressing the microphone again ends the recording, and × cancels it; so does Esc while a Ranslator window is active. The text is inserted at the cursor and translated (turn off **Translate after dictation** to only insert it).
+Dictation lets you speak instead of typing: Ranslator records your voice, turns it into text with a speech-to-text engine on your computer, and translates it. Nothing you say leaves the computer; only the recognized text goes to your translation provider, as typed text would.
 
-Speech stays on your computer. Ranslator uses an engine you already have: Voxtype (`voxtype transcribe`, with the engine and model configured in Voxtype), whisper.cpp's `whisper-cli` with a ggml model (found in `~/.local/share/voxtype/models`, `~/.local/share/whisper.cpp` and similar folders, or chosen in Settings), or a custom command such as `my-stt --input {wav} --language {language}` that prints the text. The command is run as an argument list, never through a shell. Choose them in **Settings → Modes → Dictate**; **Check engines** lists what was found. The microphone is recorded with PipeWire's `pw-record` (or `parecord`/`arecord`); inside Flatpak the recorder and engine run on the host. Builds configured with `-DRANSLATOR_QT_MULTIMEDIA=ON` record through Qt Multimedia instead. See the [design notes](design/dictation.md).
+### What you need
+
+- A speech-to-text engine that is already installed: Voxtype (`voxtype transcribe`, using the engine and model configured in Voxtype), or whisper.cpp's `whisper-cli` (Arch: `whisper-cpp`) with a ggml model, or your own command. Ranslator never downloads a model.
+- A microphone recorder: PipeWire's `pw-record` (installed with PipeWire), or `parecord` (pulseaudio-utils) or `arecord` (alsa-utils). Inside Flatpak the recorder and engine run on the host.
+
+Before you press anything, the microphone button says whether dictation is ready: its tooltip explains how it works and shows the shortcut, and an amber dot on it means something is missing; the tooltip then names what. **Settings → Modes → Dictate** shows the same check in full.
+
+### Start and stop
+
+- **Microphone button** in the translator's text field or in the compact popup. The text goes where you pressed it.
+- **Dictate shortcut** (unbound until you record one in **Settings → Shortcuts**; `ranslator --dictate` does the same) or **Dictate** in the tray menu, from any application.
+
+While you speak, a pill shows **Listening… speak now**, a level meter that moves with your voice, the elapsed time and how it ends: **Stops after 1.5 s of silence**. The microphone button turns red. To finish:
+
+- just pause (the pause length is a setting), or press **Stop**, the microphone button or the shortcut again: what you said is transcribed;
+- **Cancel** (or `Esc` while a Ranslator window is active) throws the recording away.
+
+A recording also ends at the longest length you allow (2 minutes by default). The pill then says **Transcribing with whisper.cpp…** (or Voxtype, or your custom command).
+
+### Where the text goes
+
+The pill always ends by saying where the text went:
+
+- **Microphone in the translator:** the text is inserted at the cursor and translated (**Inserted into the translator and translated.**). Turn off **Translate text dictated into the translator** to only insert it.
+- **Microphone in the compact popup:** the popup translates the text and stays a popup.
+- **Shortcut or tray while you work in another application:** Ranslator does what **After dictation** says, and while you speak the pill floats at the bottom of the screen over that application (on Plasma Wayland as an overlay that never takes the focus):
+  - **Translate it in the translator window** (default): the translator opens with the text and its translation;
+  - **Show the translation in the compact popup**;
+  - **Copy the transcript**: nothing opens; paste the recognized text with `Ctrl+V` wherever you want;
+  - **Copy the translation**: nothing opens; the translation is copied.
+- **Shortcut while the translator is the active window:** as the microphone in the translator.
+
+If the translator is open but hidden behind your application, the pill still floats where you can see it, and the translator comes forward with the result.
+
+### Settings
+
+**Settings → Modes → Dictate**:
+
+- the switch turns dictation (button, shortcut and tray entry) on or off;
+- **Speech-to-text engine**: **Automatic** (Voxtype, else whisper.cpp with a model, else your custom command), Voxtype, whisper.cpp or **Custom command**. Below it, Ranslator lists what it found (✓/✗ for each engine and the recorder) and whether dictation is ready; **Check again** looks again after you install something;
+- **whisper.cpp model**: found automatically in `~/.local/share/voxtype/models`, `~/.local/share/whisper.cpp`, `~/.cache/whisper.cpp` and similar folders, or chosen with **Choose…**;
+- **Custom command**: for example `my-stt --input {wav} --language {language}`; it must print the text. It runs as an argument list, never through a shell;
+- **Spoken language**: **Detect automatically**, **Same as the translator's source language**, or **Choose a language**. Naming the language helps with short phrases;
+- **Stop listening after a pause** and **Pause length** (0.8–5 s); **Longest recording** (30 s–10 min);
+- **After dictation**: what the shortcut and the tray do, see above;
+- **Test microphone** listens for 3 seconds and shows the level only: nothing is recorded or transcribed. It says whether the microphone works, heard only silence, or sent no sound.
+
+### Troubleshooting
+
+- **Dictation needs setup** appears instead of listening, with what is missing: install the engine or recorder it names, or choose a model, then press **Check again**. **Set up dictation** opens the settings above.
+- **No speech was recognized** or **The recording is too short**: speak after **Listening… speak now** appears, closer to the microphone; run **Test microphone**; name the spoken language.
+- **Ranslator can't reach the audio server**: PipeWire or PulseAudio is not running; check your sound settings.
+- The engine failed: the pill shows the engine's own message; **Try again** records again, **Open settings** goes to the engine settings. Make sure the engine works on its own, for example `whisper-cli -m MODEL -f file.wav`.
+- The text stops too early or too late: change **Pause length**, or turn off **Stop listening after a pause** and press **Stop** yourself.
+- **The text could not be copied to the clipboard**: on Wayland a background application can copy only when the compositor offers the data-control protocol (KDE Plasma, wlroots compositors). Choose **Translate it in the translator window** instead.
+
+Recordings are kept in a private temporary folder only until they are transcribed. Builds configured with `-DRANSLATOR_QT_MULTIMEDIA=ON` record through Qt Multimedia instead of a recorder program. See the [design notes](design/dictation.md).
 
 ## Appearance
 
