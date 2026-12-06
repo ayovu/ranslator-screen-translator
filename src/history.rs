@@ -17,6 +17,12 @@
 //! answers `history_items {kind: "searches", items: [{id, time, engine, url, image}]}` with
 //! `image` the stored picture's path, and `history_delete {id, kind: "searches"}` deletes one with
 //! its picture. `history_clear` deletes both histories and every stored picture.
+//!
+//! Limits ([`Options`]): an age (`keep_days`), a count (`max_entries`) and the disk space of
+//! both lists and the pictures together (`max_megabytes`). [`enforce`] applies them at startup,
+//! after the settings change and after each new entry; starred translations are never deleted
+//! by a limit. `history_usage` answers `history_usage {entries, starred, searches, bytes,
+//! starred_bytes, max_bytes, directory}` for Settings.
 use crate::{config::Config, modes::Emitter, provider::Translation};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
@@ -36,24 +42,54 @@ pub const MAX_FILE_BYTES: usize = 2 * 1024 * 1024;
 /// Translate-as-you-type refines one entry while its text grows or shrinks within this time.
 const TYPING_MERGE_MS: u64 = 120_000;
 
+/// What history keeps and for how long (`history` in the settings). Every field has a default,
+/// so settings written before a field existed keep working.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Options {
     pub enabled: bool,
-    /// Starred entries are kept beyond this limit.
+    /// Translations kept (10–5000), and image searches up to [`MAX_SEARCHES`]. Starred entries
+    /// are kept beyond this limit.
     pub max_entries: usize,
+    /// Unstarred translations and searches older than this many days are deleted. 0 keeps them
+    /// until another limit removes them.
+    pub keep_days: u32,
+    /// Most disk space history uses, in megabytes (10–1024): both lists and the search pictures
+    /// together. Starred translations count toward it but are never deleted for it.
+    pub max_megabytes: u64,
+    /// Keep translations (their text).
+    pub save_translations: bool,
+    /// Keep Search area image searches: a picture of the area and, where possible, the results
+    /// link.
+    pub save_searches: bool,
 }
 impl Default for Options {
     fn default() -> Self {
         Self {
             enabled: true,
             max_entries: 500,
+            keep_days: 0,
+            max_megabytes: 100,
+            save_translations: true,
+            save_searches: true,
         }
     }
 }
 impl Options {
     fn cap(&self) -> usize {
         self.max_entries.clamp(10, 5000)
+    }
+    fn search_cap(&self) -> usize {
+        self.cap().min(MAX_SEARCHES)
+    }
+    /// The disk space limit in bytes (megabytes of 1,000,000 bytes, as Settings shows them).
+    pub fn max_bytes(&self) -> u64 {
+        self.max_megabytes.clamp(10, 1024) * 1_000_000
+    }
+    /// Unstarred entries older than this time (Unix milliseconds) have expired.
+    fn cutoff(&self, now: u64) -> Option<u64> {
+        (self.keep_days > 0)
+            .then(|| now.saturating_sub(u64::from(self.keep_days.min(36_500)) * 86_400_000))
     }
 }
 
@@ -253,7 +289,11 @@ impl Store {
     /// Adds a translation. Returns false when nothing changed: history is off, the text is
     /// empty, or the entry repeats the newest one.
     pub fn record(&self, options: &Options, mut entry: Entry) -> Result<bool> {
-        if !options.enabled || entry.source_text.trim().is_empty() || entry.text.trim().is_empty() {
+        if !options.enabled
+            || !options.save_translations
+            || entry.source_text.trim().is_empty()
+            || entry.text.trim().is_empty()
+        {
             return Ok(false);
         }
         entry.truncated |= truncate(&mut entry.source_text);
@@ -271,8 +311,14 @@ impl Store {
         };
         bytes += line_size(&entry);
         entries.push(entry);
-        if rewrite || entries.len() > options.cap() || bytes > MAX_FILE_BYTES {
-            compact(&mut entries, options.cap());
+        let cutoff = options.cutoff(now());
+        let expired = |e: &Entry| !e.pinned && cutoff.is_some_and(|cutoff| e.time < cutoff);
+        if rewrite
+            || entries.len() > options.cap()
+            || bytes > MAX_FILE_BYTES
+            || entries.iter().any(expired)
+        {
+            compact(&mut entries, options.cap(), cutoff);
             self.write_all(&entries)?;
         } else {
             self.append(entries.last().expect("just pushed"))?;
@@ -342,9 +388,18 @@ fn line_size(entry: &Entry) -> usize {
     serde_json::to_vec(entry).map_or(0, |line| line.len() + 1)
 }
 
-/// Drops the oldest unstarred entries until both limits hold. A full file shrinks to 7/8 of
-/// its limit, so the following translations append instead of rewriting it each time.
-fn compact(entries: &mut Vec<Entry>, cap: usize) {
+/// Drops unstarred entries older than `cutoff`, then the oldest unstarred entries until both
+/// limits hold. A full file shrinks to 7/8 of its limit, so the following translations append
+/// instead of rewriting it each time. The newest entry is always kept.
+fn compact(entries: &mut Vec<Entry>, cap: usize, cutoff: Option<u64>) {
+    if let Some(cutoff) = cutoff {
+        let newest = entries.len().saturating_sub(1);
+        let mut index = 0;
+        entries.retain(|entry| {
+            index += 1;
+            entry.pinned || entry.time >= cutoff || index - 1 == newest
+        });
+    }
     let mut bytes: usize = entries.iter().map(line_size).sum();
     let limit = if bytes > MAX_FILE_BYTES {
         MAX_FILE_BYTES / 8 * 7
@@ -451,7 +506,7 @@ impl Searches {
         url: &str,
         picture: &Path,
     ) -> Result<bool> {
-        if !options.enabled {
+        if !options.enabled || !options.save_searches {
             let _ = fs::remove_file(picture);
             return Ok(false);
         }
@@ -486,12 +541,28 @@ impl Searches {
         file.persist(self.image(&search.id)).map_err(|e| e.error)?;
         let mut searches = self.read()?;
         searches.push(search);
-        let dropped = searches.len().saturating_sub(MAX_SEARCHES);
-        for old in searches.drain(..dropped) {
+        let cutoff = options.cutoff(time);
+        let mut dropped: Vec<Search> = Vec::new();
+        let newest = searches.len() - 1;
+        let mut index = 0;
+        searches.retain(|search| {
+            index += 1;
+            let keep = cutoff.is_none_or(|cutoff| search.time >= cutoff) || index - 1 == newest;
+            if !keep {
+                dropped.push(search.clone());
+            }
+            keep
+        });
+        let extra = searches.len().saturating_sub(options.search_cap());
+        dropped.extend(searches.drain(..extra));
+        for old in dropped {
             let _ = fs::remove_file(self.image(&old.id));
         }
         self.write_all(&searches)?;
         Ok(true)
+    }
+    fn picture_bytes(&self, search: &Search) -> u64 {
+        fs::metadata(self.image(&search.id)).map_or(0, |m| m.len())
     }
     /// Newest first, filtered by a case-insensitive query over the engine. Returns the matches
     /// (at most `limit`) and the number of searches.
@@ -567,6 +638,110 @@ fn search_picture(path: &str) -> Option<PathBuf> {
         .then_some(path)
 }
 
+fn search_line_size(search: &Search) -> u64 {
+    serde_json::to_vec(search).map_or(0, |line| line.len() as u64 + 1)
+}
+
+/// Applies every limit to both lists: age, count, and the disk space of the translations, the
+/// searches and their pictures together. Over the space limit, the oldest unstarred translation
+/// or search goes first; starred translations and the newest entry of each list are kept.
+/// Returns whether anything was deleted.
+pub fn enforce(options: &Options, store: &Store, searches: &Searches) -> Result<bool> {
+    // The translations' lock first: nothing else holds both.
+    let _store = store.guard();
+    let _searches = searches.guard();
+    let mut entries = store.read()?;
+    let mut list = searches.read()?;
+    let (entries_before, list_before) = (entries.len(), list.len());
+    let cutoff = options.cutoff(now());
+    compact(&mut entries, options.cap(), cutoff);
+    let mut dropped: Vec<Search> = Vec::new();
+    let newest = list.len().saturating_sub(1);
+    let mut index = 0;
+    list.retain(|search| {
+        index += 1;
+        let keep = cutoff.is_none_or(|cutoff| search.time >= cutoff) || index - 1 == newest;
+        if !keep {
+            dropped.push(search.clone());
+        }
+        keep
+    });
+    let extra = list.len().saturating_sub(options.search_cap());
+    dropped.extend(list.drain(..extra));
+    let mut pictures: Vec<u64> = list
+        .iter()
+        .map(|search| searches.picture_bytes(search))
+        .collect();
+    let mut total = entries.iter().map(line_size).sum::<usize>() as u64
+        + list.iter().map(search_line_size).sum::<u64>()
+        + pictures.iter().sum::<u64>();
+    while total > options.max_bytes() {
+        // The oldest unstarred translation and the oldest search, never the newest of either.
+        let entry = entries
+            .iter()
+            .enumerate()
+            .take(entries.len().saturating_sub(1))
+            .find(|(_, entry)| !entry.pinned)
+            .map(|(index, entry)| (index, entry.time));
+        let search = (list.len() > 1).then(|| list[0].time);
+        match (entry, search) {
+            (Some((index, time)), search) if search.is_none_or(|search| time <= search) => {
+                total = total.saturating_sub(line_size(&entries[index]) as u64);
+                entries.remove(index);
+            }
+            (_, Some(_)) => {
+                total = total.saturating_sub(search_line_size(&list[0]) + pictures[0]);
+                pictures.remove(0);
+                dropped.push(list.remove(0));
+            }
+            _ => break,
+        }
+    }
+    let changed = (entries.len() != entries_before, list.len() != list_before);
+    if changed.0 {
+        store.write_all(&entries)?;
+    }
+    if changed.1 {
+        searches.write_all(&list)?;
+        for search in &dropped {
+            let _ = fs::remove_file(searches.image(&search.id));
+        }
+    }
+    Ok(changed.0 || changed.1)
+}
+
+/// What history holds on disk, for Settings.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Usage {
+    pub entries: usize,
+    pub starred: usize,
+    pub searches: usize,
+    /// Both lists and the search pictures, in bytes.
+    pub bytes: u64,
+    /// The part of `bytes` that starred translations use.
+    pub starred_bytes: u64,
+}
+pub fn usage(store: &Store, searches: &Searches) -> Result<Usage> {
+    let _store = store.guard();
+    let _searches = searches.guard();
+    let entries = store.read()?;
+    let list = searches.read()?;
+    let file = |path: &Path| fs::metadata(path).map_or(0, |m| m.len());
+    let starred: Vec<&Entry> = entries.iter().filter(|entry| entry.pinned).collect();
+    Ok(Usage {
+        entries: entries.len(),
+        starred: starred.len(),
+        searches: list.len(),
+        bytes: file(&store.path)
+            + file(&searches.path)
+            + list
+                .iter()
+                .map(|search| searches.picture_bytes(search))
+                .sum::<u64>(),
+        starred_bytes: starred.iter().map(|entry| line_size(entry) as u64).sum(),
+    })
+}
+
 struct Active {
     store: Store,
     searches: Searches,
@@ -583,6 +758,22 @@ pub fn activate(path: PathBuf, notify: Emitter) {
     });
 }
 
+/// Applies the history limits on a worker thread: at startup and after the settings change.
+/// Sends `history_changed` when something was deleted.
+pub fn enforce_limits(config: &Config) {
+    let Some(active) = ACTIVE.get() else {
+        return;
+    };
+    let options = config.history.clone();
+    std::thread::spawn(
+        move || match enforce(&options, &active.store, &active.searches) {
+            Ok(true) => (active.notify)(json!({"type":"history_changed"})),
+            Ok(false) => (),
+            Err(e) => eprintln!("Ranslator: could not apply the history limits: {e:#}"),
+        },
+    );
+}
+
 /// Records a successful translation when the store is active and history is on. Runs on the
 /// caller's thread: call it from worker threads, never from the controller loop.
 pub fn record(
@@ -595,13 +786,20 @@ pub fn record(
     let Some(active) = ACTIVE.get() else {
         return;
     };
-    if !config.history.enabled {
+    if !config.history.enabled || !config.history.save_translations {
         return;
     }
-    match active.store.record(
-        &config.history,
-        Entry::new(origin, source_text, requested, translation),
-    ) {
+    match active
+        .store
+        .record(
+            &config.history,
+            Entry::new(origin, source_text, requested, translation),
+        )
+        .and_then(|recorded| {
+            // The space limit covers the searches' pictures too.
+            enforce(&config.history, &active.store, &active.searches)?;
+            Ok(recorded)
+        }) {
         Ok(true) => (active.notify)(json!({"type":"history_changed"})),
         Ok(false) => (),
         Err(e) => eprintln!("Ranslator: could not save translation history: {e:#}"),
@@ -660,7 +858,12 @@ pub fn handle(config: &Config, message: &Value) {
                 match picture {
                     Some(picture) if crate::modes::visual_search::ENGINES.contains(&engine) => {
                         let url = message["url"].as_str().unwrap_or("");
-                        match searches.record(&options, engine, url, &picture) {
+                        match searches.record(&options, engine, url, &picture).and_then(
+                            |recorded| {
+                                enforce(&options, store, searches)?;
+                                Ok(recorded)
+                            },
+                        ) {
                             Ok(true) => Ok(json!({"type":"history_changed"})),
                             Ok(false) => return,
                             Err(e) => Err(e),
@@ -673,6 +876,13 @@ pub fn handle(config: &Config, message: &Value) {
                     None => return,
                 }
             }
+            "history_usage" => usage(store, searches).map(|usage| {
+                let mut reply = json!(usage);
+                reply["type"] = json!("history_usage");
+                reply["directory"] = json!(store.path().parent());
+                reply["max_bytes"] = json!(options.max_bytes());
+                reply
+            }),
             "history_clear" => store
                 .clear()
                 .and_then(|()| searches.clear())
@@ -865,6 +1075,199 @@ mod tests {
             .count();
         assert_eq!(pictures, MAX_SEARCHES);
         assert!(items.iter().all(|item| searches.image(&item.id).exists()));
+    }
+
+    const DAY: u64 = 86_400_000;
+
+    /// Writes translations and searches as earlier versions did, `days` old each.
+    fn seed(directory: &Path, entries: &[(u64, bool)], searches: &[(u64, usize)]) {
+        let now = now();
+        let mut lines = String::new();
+        for (index, (days, pinned)) in entries.iter().enumerate() {
+            let mut entry = entry("selection", &format!("Text {index}"), "Текст");
+            entry.id = format!("e{index}");
+            entry.time = now - days * DAY - index as u64;
+            entry.pinned = *pinned;
+            lines += &(serde_json::to_string(&entry).unwrap() + "\n");
+        }
+        std::fs::write(directory.join("history.jsonl"), lines).unwrap();
+        let mut lines = String::new();
+        std::fs::create_dir_all(directory.join("searches")).unwrap();
+        for (index, (days, bytes)) in searches.iter().enumerate() {
+            let search = Search {
+                id: format!("s{index}"),
+                time: now - days * DAY - index as u64,
+                engine: "yandex".into(),
+                url: String::new(),
+            };
+            let mut picture = PNG.to_vec();
+            picture.resize(*bytes, 0);
+            std::fs::write(directory.join(format!("searches/s{index}.png")), picture).unwrap();
+            lines += &(serde_json::to_string(&search).unwrap() + "\n");
+        }
+        std::fs::write(directory.join("searches.jsonl"), lines).unwrap();
+    }
+    fn ids(store: &Store) -> Vec<String> {
+        let (items, _) = store.list("", false, 1000).unwrap();
+        items.into_iter().map(|entry| entry.id).collect()
+    }
+    fn search_ids(searches: &Searches) -> Vec<String> {
+        let (items, _) = searches.list("", 1000).unwrap();
+        items.into_iter().map(|search| search.id).collect()
+    }
+
+    #[test]
+    fn settings_without_the_new_history_keys_keep_working() {
+        let options: Options =
+            serde_json::from_str(r#"{"enabled":false,"max_entries":42}"#).unwrap();
+        assert!(!options.enabled);
+        assert_eq!(options.max_entries, 42);
+        assert_eq!(options.keep_days, 0);
+        assert_eq!(options.max_megabytes, 100);
+        assert!(options.save_translations && options.save_searches);
+        // Out-of-range values are clamped rather than refused.
+        let odd = Options {
+            max_megabytes: 1,
+            max_entries: 1,
+            ..Options::default()
+        };
+        assert_eq!(odd.max_bytes(), 10_000_000);
+        assert_eq!(odd.cap(), 10);
+        assert_eq!(Options::default().search_cap(), MAX_SEARCHES);
+    }
+
+    #[test]
+    fn age_limit_drops_old_unstarred_entries_and_searches_with_their_pictures() {
+        let data = tempfile::tempdir().unwrap();
+        let path = data.path().join("history.jsonl");
+        // Oldest first: 40 days (starred), 10 days, 3 days, today.
+        seed(
+            data.path(),
+            &[(40, true), (10, false), (3, false), (0, false)],
+            &[(30, 100), (2, 100)],
+        );
+        let (store, searches) = (Store::new(&path), Searches::beside(&path));
+        // Forever: nothing expires.
+        assert!(!enforce(&Options::default(), &store, &searches).unwrap());
+        let week = Options {
+            keep_days: 7,
+            ..Options::default()
+        };
+        assert!(enforce(&week, &store, &searches).unwrap());
+        assert_eq!(ids(&store), ["e3", "e2", "e0"]);
+        assert_eq!(search_ids(&searches), ["s1"]);
+        assert!(!searches.image("s0").exists());
+        assert!(searches.image("s1").exists());
+        // Applying the same limits again changes nothing.
+        assert!(!enforce(&week, &store, &searches).unwrap());
+        let day = Options {
+            keep_days: 1,
+            ..Options::default()
+        };
+        assert!(enforce(&day, &store, &searches).unwrap());
+        // The newest search stays even when it is older than the limit.
+        assert_eq!(ids(&store), ["e3", "e0"]);
+        assert_eq!(search_ids(&searches), ["s1"]);
+        // A new translation drops expired ones while it is recorded.
+        seed(data.path(), &[(40, false), (0, false)], &[]);
+        assert!(
+            store
+                .record(&week, entry("window", "Fresh", "Свежий"))
+                .unwrap()
+        );
+        assert_eq!(store.list("", false, 10).unwrap().1, 2);
+    }
+
+    #[test]
+    fn space_limit_covers_both_lists_and_pictures_and_keeps_starred_entries() {
+        let data = tempfile::tempdir().unwrap();
+        let path = data.path().join("history.jsonl");
+        let mb: usize = 1_000_000;
+        // Pictures of 3 MB, 4 MB and 2 MB from 5, 3 and 1 days ago; translations between them.
+        seed(
+            data.path(),
+            &[(6, true), (4, false), (2, false), (0, false)],
+            &[(5, 3 * mb), (3, 4 * mb), (1, 2 * mb)],
+        );
+        let (store, searches) = (Store::new(&path), Searches::beside(&path));
+        let before = usage(&store, &searches).unwrap();
+        assert_eq!((before.entries, before.starred, before.searches), (4, 1, 3));
+        assert!(before.bytes > 9 * mb as u64 && before.starred_bytes > 0);
+        let small = Options {
+            max_megabytes: 10,
+            ..Options::default()
+        };
+        assert!(!enforce(&small, &store, &searches).unwrap());
+        // Add 3 MB: over 10 MB, so the oldest search goes, not the starred translation.
+        std::fs::write(searches.image("s2"), vec![0; 5 * mb]).unwrap();
+        assert!(enforce(&small, &store, &searches).unwrap());
+        assert_eq!(search_ids(&searches), ["s2", "s1"]);
+        assert!(!searches.image("s0").exists());
+        assert_eq!(ids(&store), ["e3", "e2", "e1", "e0"]);
+        let after = usage(&store, &searches).unwrap();
+        assert!(after.bytes <= 10 * mb as u64, "{after:?}");
+        // Over again: the 4-day-old translation goes first, then the 3-day-old search.
+        std::fs::write(searches.image("s2"), vec![0; 6 * mb + 500]).unwrap();
+        assert!(enforce(&small, &store, &searches).unwrap());
+        assert_eq!(ids(&store), ["e3", "e2", "e0"]);
+        assert_eq!(search_ids(&searches), ["s2"]);
+        assert!(usage(&store, &searches).unwrap().bytes <= 10 * mb as u64);
+    }
+
+    #[test]
+    fn count_limit_applies_to_searches_and_translations() {
+        let data = tempfile::tempdir().unwrap();
+        let path = data.path().join("history.jsonl");
+        let entries: Vec<(u64, bool)> = (0..30).map(|i| (30 - i, i == 0)).collect();
+        let list: Vec<(u64, usize)> = (0..15).map(|i| (15 - i, 64)).collect();
+        seed(data.path(), &entries, &list);
+        let (store, searches) = (Store::new(&path), Searches::beside(&path));
+        let ten = Options {
+            max_entries: 10,
+            ..Options::default()
+        };
+        assert!(enforce(&ten, &store, &searches).unwrap());
+        let kept = ids(&store);
+        // Ten entries plus nothing more: the starred one counts toward the ten here.
+        assert_eq!(kept.len(), 10);
+        assert!(kept.contains(&"e0".to_string()));
+        assert_eq!(kept[0], "e29");
+        assert_eq!(search_ids(&searches).len(), 10);
+        assert_eq!(
+            std::fs::read_dir(data.path().join("searches"))
+                .unwrap()
+                .count(),
+            10
+        );
+    }
+
+    #[test]
+    fn turning_off_one_kind_keeps_the_other() {
+        let data = tempfile::tempdir().unwrap();
+        let path = data.path().join("history.jsonl");
+        let (store, searches) = (Store::new(&path), Searches::beside(&path));
+        let text_only = Options {
+            save_searches: false,
+            ..Options::default()
+        };
+        let picture = picture(data.path(), "visual-search-x.png");
+        assert!(!searches.record(&text_only, "bing", "", &picture).unwrap());
+        assert!(!picture.exists());
+        assert!(
+            store
+                .record(&text_only, entry("window", "Hello", "Привет"))
+                .unwrap()
+        );
+        let searches_only = Options {
+            save_translations: false,
+            ..Options::default()
+        };
+        assert!(
+            !store
+                .record(&searches_only, entry("window", "Bye", "Пока"))
+                .unwrap()
+        );
+        assert_eq!(store.list("", false, 10).unwrap().1, 1);
     }
 
     #[test]

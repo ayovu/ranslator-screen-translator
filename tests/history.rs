@@ -97,6 +97,7 @@ fn history_appends_dedupes_caps_respects_privacy_and_clears() {
     let small = Options {
         enabled: true,
         max_entries: 10,
+        ..Options::default()
     };
     for index in 0..25 {
         let text = format!("Sentence number {index}");
