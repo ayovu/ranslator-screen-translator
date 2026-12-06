@@ -3,6 +3,7 @@
 #include "activation.hpp"
 #include "autostart.hpp"
 #include "backend_messages.hpp"
+#include "background.hpp"
 #include "capture.hpp"
 #include "design.hpp"
 #include "desktop.hpp"
@@ -20,6 +21,9 @@
 #include "x11.hpp"
 #ifdef Q_OS_MACOS
 #include "macos.hpp"
+#endif
+#ifdef Q_OS_LINUX
+#include "kwin_screenshot.hpp"
 #endif
 #include <QImageReader>
 #include <QLocalServer>
@@ -3972,6 +3976,15 @@ class Window : public GlassWindow {
             return;
         }
         Timing::mark("screenshot decoded");
+        showImage(std::move(img), targetScreen, imageMetadata, desktopImage, purpose, path);
+    }
+    // Opens a screenshot or an opened image in Snapshot or in the mode it was taken for. Text
+    // recognition reads `file` when it holds the same image; otherwise the image is written for
+    // it off the interface thread.
+    void showImage(QImage img, QScreen *targetScreen, bool imageMetadata, bool desktopImage,
+                   const QString &purpose, const QString &file = {}) {
+        // As read from a file: pixels at their own size, whatever scale the capture had.
+        img.setDevicePixelRatio(1);
         auto *screen = Capture::imageScreen(
             img, targetScreen ? targetScreen : Capture::fallbackScreen(), imageMetadata);
         if (purpose != "snapshot") {
@@ -4024,9 +4037,9 @@ class Window : public GlassWindow {
         noteModeStart();
         closeSnapshots();
         hideForMode();
-        const auto screenshotPath =
-            shots.filePath(QUuid::createUuid().toString(QUuid::Id128) + ".png");
-        if (!ensureShots() || !QFile::copy(path, screenshotPath)) {
+        const auto screenshotPath = shots.filePath(QUuid::createUuid().toString(QUuid::Id128) +
+                                                   (file.isEmpty() ? ".bmp" : ".png"));
+        if (!ensureShots() || (!file.isEmpty() && !QFile::copy(file, screenshotPath))) {
             showCaptureError(UiText::tr("Could not prepare the screenshot in %1. Check free space "
                                         "and permissions.")
                                  .arg(shots.path()));
@@ -4046,8 +4059,35 @@ class Window : public GlassWindow {
             overlay->activateWindow();
             overlay->setFocus();
         }
+        if (file.isEmpty()) {
+            Timing::mark("snapshot shown");
+            recognizeLater(std::move(img), screenshotPath);
+            return;
+        }
         send({{"type", "ocr"}, {"path", screenshotPath}});
         Timing::mark("snapshot shown, text recognition requested");
+    }
+    // Writes a screenshot for text recognition off the interface thread, then asks for its
+    // words. BMP: nothing to compress, and Tesseract reads it faster than PNG. The targets
+    // registered under `path` receive the words; a session closed meanwhile only deletes the file.
+    void recognizeLater(QImage image, const QString &path) {
+        const QPointer<Window> self(this);
+        Background::run<bool>([image = std::move(image), path] { return image.save(path, "BMP"); },
+                              [self, path](bool saved) {
+                                  if (!self || !self->ocrTargets.contains(path)) {
+                                      QFile::remove(path);
+                                      return;
+                                  }
+                                  if (!saved) {
+                                      QFile::remove(path);
+                                      self->ocrTargets.remove(path);
+                                      self->showCaptureError(
+                                          UiText::tr("Could not save the captured image."));
+                                      return;
+                                  }
+                                  send({{"type", "ocr"}, {"path", path}});
+                                  Timing::mark("text recognition requested");
+                              });
     }
     // One Snapshot view of the current session on `output`.
     SnapshotView *addSnapshotView(const QImage &image, QScreen *output) {
@@ -4058,8 +4098,8 @@ class Window : public GlassWindow {
                 if (!*holder)
                     return;
                 const auto path =
-                    shots.filePath(QUuid::createUuid().toString(QUuid::Id128) + ".png");
-                if (!ensureShots() || !crop.save(path)) {
+                    shots.filePath(QUuid::createUuid().toString(QUuid::Id128) + ".bmp");
+                if (!ensureShots() || !crop.save(path, "BMP")) {
                     (*holder)->showError(UiText::tr("Could not prepare this region"));
                     return;
                 }
@@ -4085,8 +4125,8 @@ class Window : public GlassWindow {
         closeSnapshots();
         hideForMode();
         const auto screenshotPath =
-            shots.filePath(QUuid::createUuid().toString(QUuid::Id128) + ".png");
-        if (!ensureShots() || !image.save(screenshotPath)) {
+            shots.filePath(QUuid::createUuid().toString(QUuid::Id128) + ".bmp");
+        if (!ensureShots()) {
             showCaptureError(UiText::tr("Could not prepare the screenshot in %1. Check free space "
                                         "and permissions.")
                                  .arg(shots.path()));
@@ -4099,7 +4139,7 @@ class Window : public GlassWindow {
         overlay = view;
         view->activateWindow();
         view->setFocus();
-        send({{"type", "ocr"}, {"path", screenshotPath}});
+        recognizeLater(image, screenshotPath);
         if (!selection.isEmpty())
             view->translateArea(selection);
     }
@@ -4175,18 +4215,17 @@ class Window : public GlassWindow {
         loadImage(path, captureScreen, imageMetadata, desktopImage,
                   std::exchange(capturePurpose, "snapshot"));
     }
-    void loadCapturedImage(const QImage &captured) {
+    // A screenshot taken in memory goes to its view as it is: no file to encode and read again.
+    void loadCapturedImage(QImage captured, bool imageMetadata = false) {
         if (captured.isNull()) {
             captureCancelled();
             return;
         }
         Timing::mark("screenshot in memory");
-        const auto path = shots.filePath(QUuid::createUuid().toString(QUuid::Id128) + ".png");
-        if (ensureShots() && captured.save(path))
-            loadCaptured(path, false, config["capture_mode"].toString() == "desktop");
-        else
-            captureFailed(UiText::tr("Could not save the captured image."));
-        QFile::remove(path);
+        captureInFlight = false;
+        showImage(std::move(captured), captureScreen, imageMetadata,
+                  config["capture_mode"].toString() == "desktop",
+                  std::exchange(capturePurpose, "snapshot"));
     }
     void captureCancelled() {
         captureInFlight = false;
@@ -4292,8 +4331,18 @@ class Window : public GlassWindow {
         if (quick)
             quick->hide();
         closeSnapshots();
-        // Let the compositor unmap our windows before the screen is read (several frames).
-        QTimer::singleShot(wasVisible ? 120 : 0, this, [this, generation, gnomeMonitor] {
+        // Let the compositor unmap our windows before the screen is read (several frames). KWin
+        // leaves the windows of the process that asks out of its screenshot by itself, also
+        // those still fading out.
+        int delay = wasVisible ? 120 : 0;
+#ifdef Q_OS_LINUX
+        if (capturesThroughKWin(config["capture_mode"].toString("auto"), gnomeMonitor))
+            delay = 0;
+#endif
+        QTimer::singleShot(delay, this, [this, generation, gnomeMonitor, wasVisible] {
+#ifndef Q_OS_LINUX
+            Q_UNUSED(wasVisible)
+#endif
             if (generation != captureGeneration)
                 return;
             const auto mode = config["capture_mode"].toString("auto");
@@ -4354,6 +4403,12 @@ class Window : public GlassWindow {
                     });
                 return;
             }
+#ifdef Q_OS_LINUX
+            if (capturesThroughKWin(mode, gnomeMonitor)) {
+                captureWithKWin(generation, mode, wasVisible);
+                return;
+            }
+#endif
             if (mode == "picker" || !Capture::directCaptureAvailable()) {
                 capturePortal(generation);
                 return;
@@ -4361,6 +4416,49 @@ class Window : public GlassWindow {
             captureWithSpectacle(generation, mode);
         });
     }
+#ifdef Q_OS_LINUX
+    // Plasma on Wayland, except for the area selection, which stays Spectacle's own.
+    bool capturesThroughKWin(const QString &mode, int gnomeMonitor) {
+        return !(gnomeMonitor >= 0 && gnomeDesktop.available()) && !Capture::x11Available() &&
+               mode != "picker" && mode != "region" && KWinScreenshot::available();
+    }
+    // KWin hands the pixels over directly: no Spectacle process, no PNG. When it cannot,
+    // Spectacle (or the portal) takes the screenshot as before, once windows that were shown
+    // have left the screen.
+    void captureWithKWin(unsigned generation, const QString &mode, bool windowsWereShown) {
+        KWinScreenshot::Request request;
+        request.workspace = mode == "desktop";
+        if (!request.workspace && captureScreen &&
+            QGuiApplication::screens().contains(captureScreen)) {
+            request.screen = captureScreen->name();
+            const QSizeF pixels = QSizeF(captureScreen->size()) * captureScreen->devicePixelRatio();
+            request.expectedBytes = qint64(qCeil(pixels.width())) * qCeil(pixels.height()) * 4;
+        }
+        Timing::mark("kwin screenshot requested");
+        auto done = [this, generation, mode, windowsWereShown](QImage image, QString error) {
+            if (generation != captureGeneration)
+                return;
+            if (image.isNull()) {
+                qWarning("Ranslator: KWin screenshot failed, using %s: %s",
+                         Capture::directCaptureAvailable() ? "Spectacle" : "the portal",
+                         qPrintable(error));
+                QTimer::singleShot(windowsWereShown ? 120 : 0, this, [this, generation, mode] {
+                    if (generation != captureGeneration)
+                        return;
+                    if (Capture::directCaptureAvailable())
+                        captureWithSpectacle(generation, mode);
+                    else
+                        capturePortal(generation);
+                });
+                return;
+            }
+            Timing::mark("kwin screenshot received");
+            // The output KWin captured, as Spectacle names it in its PNG.
+            loadCapturedImage(std::move(image), mode != "desktop");
+        };
+        KWinScreenshot::capture(this, request, done);
+    }
+#endif
     void captureWithSpectacle(unsigned generation, const QString &mode) {
         const auto path = shots.filePath(QUuid::createUuid().toString(QUuid::Id128) + ".png");
         auto *process = new QProcess(this);

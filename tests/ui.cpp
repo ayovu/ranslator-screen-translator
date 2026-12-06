@@ -7210,18 +7210,86 @@ class UiTests : public QObject {
                 view = found;
         QVERIFY(view);
         auto guard = qScopeGuard([view] { view->close(); });
+        // The screen is written for text recognition off the interface thread.
+        Background::settle();
         QStringList types;
-        QJsonObject region;
+        QJsonObject region, ocr;
         for (const auto &message : messages) {
             types << message["type"].toString();
             if (message["type"] == "snapshot_request")
                 region = message;
+            if (message["type"] == "ocr")
+                ocr = message;
         }
         QVERIFY2(!types.contains("capture"), qPrintable(types.join(',')));
         QVERIFY(types.contains("snapshot_start") && types.contains("ocr"));
         QCOMPARE(region["rect"].toArray(), (QJsonArray{100, 100, 200, 150}));
         QVERIFY(QImage(region["path"].toString()).size() == QSize(224, 174));
         QVERIFY(view->findChild<QWidget *>("snapshotCard1"));
+        // Tesseract reads the same pixels the view shows, from an uncompressed file.
+        const auto path = ocr["path"].toString();
+        QVERIFY(path.endsWith(".bmp"));
+        QCOMPARE(QImage(path).convertToFormat(QImage::Format_RGB32),
+                 visualSearchScreen({800, 600}).convertToFormat(QImage::Format_RGB32));
+    }
+    // A screenshot taken in memory (KWin, X11, GNOME, another mode) opens at once; the file for
+    // text recognition follows, and a Snapshot closed before it is written leaves no file.
+    void snapshot_writes_its_text_recognition_image_off_the_interface_thread() {
+        Window window(defaults(), true);
+        auto openFromSearch = [] {
+            VisualSearch::captured(visualSearchScreen({800, 600}),
+                                   QGuiApplication::primaryScreen());
+            auto *search = VisualSearch::overlay();
+            search->resize(800, 600);
+            for (auto *button :
+                 search->findChild<QWidget *>("visualSearchModes")->findChildren<QPushButton *>())
+                if (button->property("overlayMode") == "snapshot")
+                    button->click();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            SnapshotView *view = nullptr;
+            for (auto *widget : QApplication::topLevelWidgets())
+                if (auto *found = dynamic_cast<SnapshotView *>(widget); found && found->isVisible())
+                    view = found;
+            return view;
+        };
+        auto ocrRequests = [this] {
+            QStringList paths;
+            for (const auto &message : messages)
+                if (message["type"] == "ocr")
+                    paths << message["path"].toString();
+            return paths;
+        };
+        messages.clear();
+        auto *view = openFromSearch();
+        QVERIFY(view);
+        view->close();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        Background::settle();
+        QVERIFY(ocrRequests().isEmpty());
+        // Open, written, recognized: the words reach the view and the file goes away.
+        messages.clear();
+        view = openFromSearch();
+        QVERIFY(view);
+        auto guard = qScopeGuard([&view] {
+            if (view)
+                view->close();
+        });
+        Background::settle();
+        const auto paths = ocrRequests();
+        QCOMPARE(paths.size(), 1);
+        QVERIFY(QFile::exists(paths.first()));
+        // The image of the closed Snapshot was deleted once written.
+        QCOMPARE(QFileInfo(paths.first()).dir().entryList({"*.bmp"}, QDir::Files).size(), 1);
+        window.receive({{"type", "ocr"},
+                        {"path", paths.first()},
+                        {"words", QJsonArray{QJsonObject{{"x", 10},
+                                                         {"y", 10},
+                                                         {"width", 80},
+                                                         {"height", 20},
+                                                         {"line", "1"},
+                                                         {"text", "Alpha"}}}}});
+        QVERIFY(!QFile::exists(paths.first()));
+        QCOMPARE(view->accessibleDescription(), QString("Alpha"));
     }
     // Each block shows whether it was translated, skipped or failed; the bar sums them up and
     // retries only the failed blocks.
@@ -7595,6 +7663,29 @@ class UiTests : public QObject {
         result = -1;
         Capture::waitForImage(this, broken.fileName(), 300, [&](bool ready) { result = ready; });
         QTRY_COMPARE_WITH_TIMEOUT(result, 0, 2000);
+        // A PNG whose header is readable but whose end is not written yet keeps waiting, even
+        // when its size stays the same for a while.
+        QByteArray png;
+        QBuffer buffer(&png);
+        QVERIFY(buffer.open(QIODevice::WriteOnly));
+        QVERIFY(image.save(&buffer, "PNG"));
+        QFile partial(directory.filePath("partial.png"));
+        QVERIFY(partial.open(QIODevice::WriteOnly));
+        partial.write(png.left(png.size() - 12));
+        partial.flush();
+        result = -1;
+        Capture::waitForImage(this, partial.fileName(), 3000, [&](bool ready) { result = ready; });
+        QTest::qWait(200);
+        QCOMPARE(result, -1);
+        partial.write(png.right(12));
+        partial.close();
+        QTRY_COMPARE_WITH_TIMEOUT(result, 1, 1000);
+        // A complete file is taken at the first look instead of after a polling interval.
+        result = -1;
+        Capture::waitForImage(this, path, 3000, [&](bool ready) { result = ready; });
+        QCOMPARE(result, -1);
+        QCoreApplication::processEvents();
+        QCOMPARE(result, 1);
     }
     void spectacle_hand_off_failures_and_repeats_end_visibly_and_reset_the_purpose() {
 #ifdef Q_OS_LINUX

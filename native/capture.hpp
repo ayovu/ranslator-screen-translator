@@ -20,7 +20,9 @@ struct Command {
 };
 Command spectacleCommand(const QString &mode, const QString &path);
 // Polls until `path` holds a complete, readable image or `timeoutMs` passes. Screenshot tools may
-// exit before their output file is flushed; `done(false)` means no usable image appeared.
+// exit before their output file is flushed; `done(false)` means no usable image appeared. The
+// first look is at once and the next ones every 10 ms; a PNG is complete once it ends with its
+// IEND chunk, another image once its size stopped growing.
 void waitForImage(QObject *owner, const QString &path, int timeoutMs,
                   std::function<void(bool)> done);
 // Host processes cannot see a Flatpak's private /tmp. The app cache is shared with its host.
