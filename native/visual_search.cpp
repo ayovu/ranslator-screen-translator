@@ -155,6 +155,16 @@ class Overlay final : public QWidget {
         placeStatus();
     }
     bool panelShown() const { return panel && panel->isVisible(); }
+    // The instructions show exactly while the overlay waits for an area: nothing is selected
+    // and no results are open. Other messages (progress, errors) are left as they are.
+    void syncHint() {
+        const bool waiting = !selected && !panelShown();
+        const bool showing = status->isVisibleTo(this) && status->text() == hint();
+        if (showing && !waiting)
+            setStatus({});
+        else if (waiting && !showing && (status->isHidden() || status->text().isEmpty()))
+            setStatus(hint());
+    }
     // The overlay outside the results panel, where the toolbar and the hint go.
     QRect freeArea() const { return panelShown() ? panel->freeArea() : rect(); }
     void placeStatus() {
@@ -788,10 +798,12 @@ class Overlay final : public QWidget {
                 selection = area.intersected(QRectF(rect()));
                 selected = true;
                 placeBar();
+                syncHint();
                 update();
             };
             panel->visibilityChanged = [this] {
                 placeBar();
+                syncHint();
                 placeStatus();
                 if (!panel->isVisible()) {
                     activateWindow();
@@ -969,6 +981,7 @@ class Overlay final : public QWidget {
     void reopen(const QJsonObject &saved) {
         if (panel)
             panel->reopen(saved);
+        syncHint();
     }
     // A result went to the browser, which was started while this window still had focus (on
     // Wayland its activation token comes from the focused window). The overlay hides once the
@@ -1089,8 +1102,8 @@ class Overlay final : public QWidget {
         if (translation)
             translation->relayout();
         QWidget::resizeEvent(event);
-        if (!status->text().isEmpty())
-            status->showMessage(status->text(), 0, status->isError());
+        // The message on show is fitted to the new width; one that has faded stays away.
+        status->refit();
         if (panelShown())
             panel->place();
         placeBar();
@@ -1176,7 +1189,8 @@ class Overlay final : public QWidget {
             resultBar->hide();
             Modes::describeSegments(modes, false);
             stroke = {point};
-            setStatus(hint());
+            // A new area: the instructions, unless results are open beside it.
+            setStatus(panelShown() ? QString() : hint());
             animate();
         }
         update();
@@ -1241,12 +1255,14 @@ class Overlay final : public QWidget {
                 panel->restoreRoom();
                 selection = pressSelection;
                 selected = true;
+                Modes::describeSegments(modes, true);
                 placeBar();
             } else {
                 if (panelShown())
                     panel->restoreRoom();
                 animate();
             }
+            syncHint();
         }
         updateCursor(event->position());
         update();

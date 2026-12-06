@@ -843,6 +843,8 @@ class SnapshotCard : public GlassSurface {
     TranslationResizeHandle *resizeHandle;
     QColor accent;
     bool moving = false, active = false, reading = false;
+    // The region's text has been read; until then the excerpt tells what is happening.
+    bool hasSource = false;
     QRect compactGeometry;
     QPoint dragOrigin, originalPosition;
     QString requestedSource = "auto", requestedTarget = "auto";
@@ -1070,6 +1072,7 @@ class SnapshotCard : public GlassSurface {
         update();
     }
     void setSource(const QString &text) {
+        hasSource = !text.isEmpty();
         excerpt->setText(
             excerpt->fontMetrics().elidedText(text.simplified(), Qt::ElideRight, width() - 32));
         excerpt->setToolTip(text);
@@ -1081,6 +1084,8 @@ class SnapshotCard : public GlassSurface {
         shareRoute(route, source, target);
     }
     void busy() {
+        if (!hasSource)
+            excerpt->setText(UiText::tr("Reading selected area…"));
         result->clear();
         result->setPlaceholderText(UiText::tr("Waiting to translate…"));
         caption->setText(UiText::tr("TRANSLATION"));
@@ -1093,6 +1098,9 @@ class SnapshotCard : public GlassSurface {
         result->setPlainText(value["text"].toString());
         if (error) {
             caption->setText(UiText::tr("COULD NOT TRANSLATE"));
+            // Reading failed: the excerpt no longer says it is reading.
+            if (!hasSource)
+                excerpt->setText(UiText::tr("No text read in this area"));
         } else {
             // The source field becomes "Auto · EN" and the automatic target names its
             // language, so the header can state the route once, compactly: "EN → RU".
@@ -1469,6 +1477,10 @@ class SnapshotView : public QWidget {
     QPointF start, end;
     bool dragging = false;
     bool ready = false, pending = false, submitted = false;
+    // "Reading selected area…" is shown for a region being read.
+    bool reading = false;
+    // A selection thinner than this (logical pixels) is read with this much around it.
+    static constexpr double minimumRead = 48;
     QPointF hover;
     bool pointerInside = false;
     SnapshotToast *toast = nullptr;
@@ -1500,6 +1512,8 @@ class SnapshotView : public QWidget {
         int requestId = 0;
         // The target is the remembered one, not chosen in this session or on this card.
         bool rememberedTarget = false;
+        // The exact area another mode handed over (image pixels): it goes back unchanged.
+        QRect carried;
     };
     QMap<int, Region> regions;
     std::shared_ptr<SnapshotSession> sharedSession;
@@ -1700,6 +1714,11 @@ class SnapshotView : public QWidget {
         for (const int i : chosen)
             if (i >= 0 && i < words.size())
                 bounds |= rawWordRect(words[i].toObject());
+        // An area that came from another mode returns as it was, so switching back and forth
+        // never grows it.
+        if (bounds.isEmpty() && regions.contains(activeCard) &&
+            !regions[activeCard].carried.isEmpty())
+            return regions[activeCard].carried;
         if (bounds.isEmpty() && regions.contains(activeCard))
             bounds = regions[activeCard].bounds;
         if (bounds.isEmpty())
@@ -1939,11 +1958,16 @@ class SnapshotView : public QWidget {
         chosen.clear();
         QRectF region(start, end);
         region = region.normalized();
+        const bool click = region.width() < 5 && region.height() < 5;
+        // A flat drag along a line of text (or down a column) has no area of its own: it takes
+        // the words it crosses.
+        if (region.width() < 2)
+            region.adjust(-1, 0, 1, 0);
+        if (region.height() < 2)
+            region.adjust(0, -1, 0, 1);
         for (int i = 0; i < words.size(); ++i) {
             const auto box = wordRect(i);
-            if ((region.width() < 5 && region.height() < 5)
-                    ? box.adjusted(-3, -3, 3, 3).contains(end)
-                    : region.intersects(box))
+            if (click ? box.adjusted(-3, -3, 3, 3).contains(end) : region.intersects(box))
                 chosen.insert(i);
         }
         syncActions();
@@ -2194,6 +2218,13 @@ class SnapshotView : public QWidget {
             selection = selection.normalized();
             if (selection.width() < 6 && selection.height() < 6)
                 selection = QRectF(end - QPointF(180, 60), QSizeF(360, 120));
+            // A flat drag is read with enough around it for whole lines of text.
+            if (selection.height() < minimumRead)
+                selection.adjust(0, -(minimumRead - selection.height()) / 2, 0,
+                                 (minimumRead - selection.height()) / 2);
+            if (selection.width() < minimumRead)
+                selection.adjust(-(minimumRead - selection.width()) / 2, 0,
+                                 (minimumRead - selection.width()) / 2, 0);
             QRect crop =
                 QRectF((selection.topLeft() - area.topLeft()) * scale, selection.size() * scale)
                     .toAlignedRect()
@@ -2223,6 +2254,7 @@ class SnapshotView : public QWidget {
             pending = true;
             if (!crop.isEmpty() && recognizeRegion) {
                 ready = false;
+                reading = true;
                 notify(UiText::tr("Reading selected area…"));
                 recognizeRegion(image.copy(crop), crop.topLeft());
             }
@@ -2304,6 +2336,8 @@ class SnapshotView : public QWidget {
                    {"offset", QJsonArray{crop.x(), crop.y()}},
                    {"rect", QJsonArray{raw.x(), raw.y(), raw.width(), raw.height()}},
                    {"click", false}});
+        if (regions.contains(activeCard))
+            regions[activeCard].carried = raw;
     }
     void receiveRegion(const QJsonObject &value) {
         if (value["session"].toString() != session)
@@ -2361,12 +2395,22 @@ class SnapshotView : public QWidget {
             if (pending && !dragging)
                 finish();
         }
+        // The area was read but the selection crossed none of its words: "Reading…" ends with
+        // what to do instead.
+        if (std::exchange(reading, false) && pending && !dragging && chosen.isEmpty())
+            notify(UiText::tr("No text in the selected area. Drag across the words to "
+                              "translate."),
+                   0, true);
         pending = false;
         update();
     }
     void showError(const QString &text) {
         notify(UiText::tr("%1 · Select an area to retry").arg(text), 0, true);
-        ready = false;
+        // Words read before stay choosable when reading an area or translating fails; only
+        // without any is the next selection read as an area.
+        ready = !words.isEmpty();
+        reading = false;
+        pending = false;
         submitted = false;
     }
     std::function<void()> closed, activated;

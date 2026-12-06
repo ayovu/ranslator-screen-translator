@@ -201,6 +201,9 @@ class OverlayHint : public QLabel {
     explicit OverlayHint(QWidget *parent);
     void showMessage(const QString &message, int timeout = 0, bool failure = false);
     void dismiss();
+    // Fits the message on show to its parent's current width; a message that has faded or was
+    // dismissed stays away.
+    void refit();
     bool isError() const { return error; }
     // Beside `bar` (under it in the top half of the screen, over it in the bottom half), or at
     // the top centre without a bar.
