@@ -207,11 +207,21 @@ screen. Settings → Modes → **Clear search data** deletes cookies, cache and 
 (or the two folders when no panel has been used since Ranslator started).
 
 Nothing of WebEngine runs before the first search: the profile and views are created
-then, and the views go with the overlay (the profile stays until quit). Startup only
-sets `Qt::AA_ShareOpenGLContexts`, which WebEngine needs before the application object
-exists (`Placement::prepareApplication()`). On quit every panel's pages and then the
-profile are deleted while the engine still runs (`SearchPanel::releaseViews()`), so
-cookies reach the disk and its threads stop before the process exits.
+then, and the views go with the overlay (the profile stays until quit). On Linux the
+WebEngine libraries are not even loaded before: the web view (`search_view.cpp`) is a
+module of its own, embedded in the executable and loaded from memory with the first view
+(`search_view_loader.cpp`, `search_view.hpp`), so Ranslator itself does not link Qt WebEngine
+(about 23 ms faster to start and 41 MB less resident memory until the first search, measured
+in the nested KWin harness; the first search takes about 12 ms longer). A module that cannot
+load (WebEngine removed since the build) leaves the panel unavailable: that search says to
+open it in the browser, and later searches go there. Startup only sets
+`Qt::AA_ShareOpenGLContexts`, which WebEngine needs before the application object exists
+(`Placement::prepareApplication()`). A panel nobody has seen for a minute (closed, or its
+overlay stepped aside for the browser) keeps only the current result's page, each page being
+a renderer process; the others load again when chosen (`SearchPanel::idleRelease`). On quit
+every panel's pages and then the profile are deleted while the engine still runs
+(`SearchPanel::releaseViews()`), so cookies reach the disk and its threads stop before the
+process exits.
 
 Builds: CMake option `RANSLATOR_WEBENGINE` (default on for source builds, used when
 `Qt6::WebEngineWidgets` is found); `RANSLATOR_WEBENGINE=0` turns it off for `cargo build`.
