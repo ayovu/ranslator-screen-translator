@@ -244,6 +244,13 @@ static QImage flagImage() {
     p.drawEllipse(QPointF(150, 100), 60, 60);
     return image;
 }
+// The first child of `parent` of a widget class without Q_OBJECT (findChild needs one).
+template <class T> static T *childOf(QWidget *parent) {
+    for (auto *child : parent->findChildren<QWidget *>())
+        if (auto *found = dynamic_cast<T *>(child))
+            return found;
+    return nullptr;
+}
 class UiTests : public QObject {
     Q_OBJECT
   public:
@@ -2009,6 +2016,111 @@ class UiTests : public QObject {
         QCOMPARE(sent["text"].toString(), "Snapshot");
         QCOMPARE(QApplication::clipboard()->text(), "Snapshot");
         QVERIFY(view->isVisible()); // Controller switches directly to the quick card.
+        view->close();
+    }
+    // A drag with no height (along a line of text) or no width (down a column) takes the words
+    // it crosses; before the screen is read, enough around it is read for whole lines, and a
+    // line that crosses no words ends "Reading selected area…" with what to do instead. With
+    // Shift the card says so when nothing could be read.
+    void snapshot_flat_drags_select_the_words_they_cross() {
+        QImage image(800, 600, QImage::Format_RGB32);
+        image.fill(Qt::white);
+        const QJsonArray words{QJsonObject{{"x", 100},
+                                           {"y", 100},
+                                           {"width", 120},
+                                           {"height", 24},
+                                           {"line", "1"},
+                                           {"text", "Wide"}},
+                               QJsonObject{{"x", 400},
+                                           {"y", 300},
+                                           {"width", 30},
+                                           {"height", 120},
+                                           {"line", "2"},
+                                           {"text", "Tall"}}};
+        const auto at = [](QWidget *view, QPointF point) {
+            const double scale = qMin(view->width() / 800.0, view->height() / 600.0);
+            const QPointF origin((view->width() - 800 * scale) / 2,
+                                 (view->height() - 600 * scale) / 2);
+            return (origin + point * scale).toPoint();
+        };
+        const auto flat = [&](QWidget *view, QPointF from, QPointF to,
+                              Qt::KeyboardModifiers modifiers = {}) {
+            QTest::mousePress(view, Qt::LeftButton, modifiers, at(view, from));
+            QTest::mouseMove(view, at(view, (from + to) / 2));
+            QTest::mouseMove(view, at(view, to));
+            QTest::mouseRelease(view, Qt::LeftButton, modifiers, at(view, to));
+        };
+        for (const bool horizontal : {true, false}) {
+            int reads = 0;
+            auto *view = new SnapshotView(image, false, [&](QImage, QPoint) { ++reads; });
+            view->setWords(words);
+            sent = {};
+            if (horizontal)
+                flat(view, {60, 112}, {300, 112});
+            else
+                flat(view, {415, 260}, {415, 460});
+            QCOMPARE(reads, 0);
+            QCOMPARE(sent["type"].toString(), "ocr_selected");
+            QCOMPARE(sent["text"].toString(), horizontal ? "Wide" : "Tall");
+            view->close();
+        }
+        for (const bool horizontal : {true, false}) {
+            QList<QImage> crops;
+            QList<QPoint> offsets;
+            auto *view = new SnapshotView(image, false, [&](QImage crop, QPoint origin) {
+                crops << crop;
+                offsets << origin;
+            });
+            auto *toast = childOf<SnapshotToast>(view);
+            QVERIFY(toast);
+            // Not read yet: the flat line is read with room around it.
+            if (horizontal)
+                flat(view, {60, 500}, {300, 500});
+            else
+                flat(view, {650, 100}, {650, 400});
+            QCOMPARE(crops.size(), 1);
+            QVERIFY2(qMin(crops[0].width(), crops[0].height()) >= 48,
+                     qPrintable(QString("%1x%2").arg(crops[0].width()).arg(crops[0].height())));
+            QCOMPARE(toast->text(), UiText::tr("Reading selected area…"));
+            // What was read lies beside the line, not under it.
+            view->setWords({QJsonObject{{"x", 0},
+                                        {"y", 0},
+                                        {"width", 10},
+                                        {"height", 10},
+                                        {"line", "1"},
+                                        {"text", "Beside"}}},
+                           offsets[0]);
+            QVERIFY(toast->text() != UiText::tr("Reading selected area…"));
+            QCOMPARE(toast->text(), UiText::tr("No text in the selected area. Drag across the "
+                                               "words to translate."));
+            QVERIFY(toast->isVisible());
+            view->close();
+        }
+        // Cards: the flat line is read with room around it; a failed read leaves no "Reading…".
+        auto *view = new SnapshotView(image, false, {});
+        sent = {};
+        flat(view, {60, 500}, {300, 500}, Qt::ShiftModifier);
+        QCOMPARE(sent["type"].toString(), "snapshot_request");
+        const QImage read(sent["path"].toString());
+        QVERIFY(read.height() >= 48);
+        const auto rect = sent["rect"].toArray();
+        QCOMPARE(rect.size(), 4);
+        QVERIFY(qAbs(rect[1].toDouble() - 500) <= 1);
+        auto *card = view->findChild<QWidget *>("snapshotCard1");
+        QVERIFY(card);
+        const auto excerpt = [card] {
+            QStringList texts;
+            for (auto *label : card->findChildren<QLabel *>())
+                texts << label->text();
+            return texts;
+        };
+        QVERIFY(excerpt().contains(UiText::tr("Reading selected area…")));
+        view->receiveRegion({{"session", sent["session"]},
+                             {"id", sent["id"]},
+                             {"phase", "error"},
+                             {"text", "No text found in this region."}});
+        QVERIFY(!excerpt().contains(UiText::tr("Reading selected area…")));
+        QVERIFY(excerpt().contains(UiText::tr("No text read in this area")));
         view->close();
     }
     void multiple_snapshot_cards_data() {
