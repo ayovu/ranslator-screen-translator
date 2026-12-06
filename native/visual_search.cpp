@@ -1384,7 +1384,7 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &options) {
     // Only builds with Qt WebEngine can show results in the overlay's panel.
     QCheckBox *inApp = nullptr;
     if (SearchPanel::available()) {
-        inApp = new QCheckBox(UiText::tr("Show results in Ranslator"));
+        inApp = new WrappingCheckBox(UiText::tr("Show results in Ranslator"));
         inApp->setObjectName("visualSearchInApp");
         inApp->setChecked(options["results_in_app"].toBool(true));
         inApp->setToolTip(UiText::tr("Search image shows the engine's results in a panel beside "
@@ -1428,7 +1428,8 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &options) {
         clear->setToolTip(UiText::tr("Delete the cookies, cache and history of the results "
                                      "panel. Your browser is not affected."));
         clear->setFixedHeight(32);
-        rowLayout->addWidget(clear);
+        // Beside the check box's first line when its label wraps in a narrow window.
+        rowLayout->addWidget(clear, 0, Qt::AlignTop);
         page.addWidget(row);
         QObject::connect(clear, &QPushButton::clicked, clear, [clear] {
             if (SearchPanel::clearData)

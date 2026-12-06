@@ -250,7 +250,7 @@ if(RANSLATOR_CATALOGS)
         RANSLATOR_TEST_QM=:/i18n/ranslator_ru.qm $<TARGET_FILE:ui_tests>
         dictation_pill_docks_in_the_window_that_owns_it modes_settings_page_for_review
         quick_popup_states_the_route_once_with_clear_buttons snapshot_card_route_shows_whole_names
-        languages_settings_page_for_review)
+        languages_settings_page_for_review settings_pages_fit_the_smallest_window)
     endif()
   endif()
 endif()

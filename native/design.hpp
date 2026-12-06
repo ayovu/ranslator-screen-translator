@@ -44,9 +44,16 @@ QImage preview(QWidget *widget);
 } // namespace Design
 
 class GlassComboBox : public QComboBox {
+  protected:
+    // A choice longer than a narrow field ends in "…" instead of being cut off at the arrow.
+    void paintEvent(QPaintEvent *) override;
+
   public:
     explicit GlassComboBox(QWidget *parent = nullptr);
     void showPopup() override;
+    // Lets the field be narrower than its longest choice (which then ends in "…"), so a long
+    // translated choice never forces a settings page wider than its window.
+    void fitNarrowSpace();
 };
 
 class GlassButton : public QPushButton {
@@ -203,6 +210,9 @@ class OverlayHint : public QLabel {
 namespace Design {
 // The colour for errors: failed-state dots, destructive actions and error text accents.
 QColor errorColor();
+// A calm amber for things that need attention but have not failed, such as a missing optional
+// download: notice glyphs and short status words, never whole paragraphs.
+QColor warningColor();
 } // namespace Design
 
 // A button whose action deletes or discards something, such as "Clear all". While destructive
@@ -216,6 +226,30 @@ class DestructiveButton : public GlassButton {
     explicit DestructiveButton(const QString &text = {}, QWidget *parent = nullptr);
     void setDestructive(bool destructive);
     bool isDestructive() const;
+};
+
+// A check box whose label wraps onto more lines when the page is narrow (a small window, a
+// longer translation), with the box beside its first line, instead of widening the page. It
+// stays a QCheckBox, and the whole label toggles it. Settings pages use it for every option.
+class WrappingCheckBox : public QCheckBox {
+    // One line of the label as the style lays it out (padding, box and spacing included).
+    QStyleOptionButton line(int width) const;
+    QRect labelArea(int width) const;
+    static constexpr int flags =
+        Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap | Qt::TextShowMnemonic;
+
+  protected:
+    void paintEvent(QPaintEvent *) override;
+    // The box and the lines of the label, not the empty space after them.
+    bool hitButton(const QPoint &point) const override;
+
+  public:
+    explicit WrappingCheckBox(const QString &text = {}, QWidget *parent = nullptr);
+    bool hasHeightForWidth() const override { return true; }
+    int heightForWidth(int width) const override;
+    QSize sizeHint() const override;
+    // As narrow as its longest word, so a long label never forces a page wider than its window.
+    QSize minimumSizeHint() const override;
 };
 
 // An on/off switch: a capsule track with a sliding knob, in the accent colour when on. It stays a

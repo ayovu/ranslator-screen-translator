@@ -7,6 +7,7 @@
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTranslator>
+#include <cmath>
 
 #ifdef RANSLATOR_BUNDLED_TRANSLATIONS
 static void initializeTranslations() { Q_INIT_RESOURCE(ranslator_translations); }
@@ -116,3 +117,19 @@ I18n::Result I18n::install(QCoreApplication &application) {
 }
 
 QString I18n::interfaceLanguage() { return installedLanguage; }
+
+QString I18n::dataSize(qint64 bytes) {
+    if (bytes > -1000 && bytes < 1000) {
+        const int count = int(bytes);
+        // English has no plural catalog: one byte has its own text.
+        return count == 1 ? UiText::tr("1 byte") : UiText::tr("%n bytes", nullptr, count);
+    }
+    // One decimal while it matters ("1.4 MB", "9.9 MB"), none after ("15 MB", "820 kB") or when
+    // it would read ".0" ("1 kB").
+    double scaled = std::abs(double(bytes));
+    while (scaled >= 1000)
+        scaled /= 1000;
+    const double tenths = std::round(scaled * 10) / 10;
+    const int precision = tenths < 10 && tenths != std::floor(tenths) ? 1 : 0;
+    return QLocale().formattedDataSize(bytes, precision, QLocale::DataSizeSIFormat);
+}

@@ -660,7 +660,8 @@ static QString symbolName(const QString &glyph) {
                                                {"starred", "star.fill"},
                                                {"trash", "trash"},
                                                {"back", "chevron.backward"},
-                                               {"browser", "arrow.up.forward.square"}};
+                                               {"browser", "arrow.up.forward.square"},
+                                               {"notice", "exclamationmark.circle"}};
     return names.value(glyph);
 }
 static bool drawSymbol(QPainter &p, const QString &glyph, QRectF rect, QColor color) {
@@ -1083,6 +1084,13 @@ void drawGlyph(QPainter &p, const QString &name, QRectF rect, QColor color, bool
         for (const QPointF origin : {QPointF(4, 4), QPointF(13.5, 4), QPointF(4, 13.5)})
             p.drawRoundedRect(QRectF(origin, QSizeF(6.5, 6.5)), 1.8, 1.8);
         p.drawEllipse(QRectF(13.5, 13.5, 6.5, 6.5));
+    } else if (name == "notice") {
+        // Something to look at: an exclamation mark in a ring.
+        p.drawEllipse(QPointF(12, 12), 8.5, 8.5);
+        p.drawLine(QPointF(12, 7.5), QPointF(12, 12.8));
+        p.setPen(Qt::NoPen);
+        p.setBrush(color);
+        p.drawEllipse(QPointF(12, 16.2), 1.1, 1.1);
     }
     p.restore();
 }
@@ -1093,7 +1101,7 @@ QImage glyphSheet() {
         "restore",    "collapse", "settings", "spark",    "translate",   "language", "keyboard",
         "appearance", "power",    "pin",      "speak",    "stop",        "check",    "select-all",
         "window",     "search",   "zoom-in",  "zoom-out", "more",        "grip",     "history",
-        "star",       "starred",  "trash",    "back",     "browser"};
+        "star",       "starred",  "trash",    "back",     "browser",     "notice"};
     const QList<int> sizes{16, 20, 24, 48};
     const int cell = 60, label = 96, scale = 2;
     const int columns = sizes.size() * 2;
@@ -1180,6 +1188,32 @@ GlassComboBox::GlassComboBox(QWidget *parent) : QComboBox(parent) {
     setView(list);
 }
 
+void GlassComboBox::fitNarrowSpace() {
+    // About a dozen characters always show; the list still shows every choice.
+    if (minimumContentsLength() == 0 || minimumContentsLength() > 12)
+        setMinimumContentsLength(12);
+    setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+}
+void GlassComboBox::paintEvent(QPaintEvent *) {
+    QStylePainter painter(this);
+    painter.setPen(palette().color(QPalette::Text));
+    QStyleOptionComboBox option;
+    initStyleOption(&option);
+    painter.drawComplexControl(QStyle::CC_ComboBox, option);
+    if (currentIndex() < 0 && !placeholderText().isEmpty()) {
+        option.palette.setBrush(QPalette::ButtonText, option.palette.placeholderText());
+        option.currentText = placeholderText();
+    }
+    if (!option.editable) {
+        auto field =
+            style()->subControlRect(QStyle::CC_ComboBox, &option, QStyle::SC_ComboBoxEditField, this);
+        if (!option.currentIcon.isNull())
+            field.setLeft(field.left() + option.iconSize.width() + 4);
+        option.currentText =
+            fontMetrics().elidedText(option.currentText, Qt::ElideRight, field.width() - 2);
+    }
+    painter.drawControl(QStyle::CE_ComboBoxLabel, option);
+}
 void GlassComboBox::showPopup() {
     // The popup container is a separate native window. Styling only the item view
     // leaves its rectangular palette background visible around the rounded list.
@@ -1963,6 +1997,11 @@ QColor Design::errorColor() {
         return current.dark ? QColor("#ff8a80") : QColor("#b00020");
     return current.dark ? QColor("#ff6b6b") : QColor("#d70015");
 }
+QColor Design::warningColor() {
+    if (current.highContrast)
+        return current.dark ? QColor("#ffd180") : QColor("#7a4100");
+    return current.dark ? QColor("#f5b041") : QColor("#a35a00");
+}
 
 DestructiveButton::DestructiveButton(const QString &text, QWidget *parent)
     : GlassButton(text, parent) {
@@ -2013,6 +2052,66 @@ void DestructiveButton::paintEvent(QPaintEvent *event) {
     p.setFont(font);
     p.setPen(Qt::white);
     p.drawText(rect(), Qt::AlignCenter, text());
+}
+
+WrappingCheckBox::WrappingCheckBox(const QString &text, QWidget *parent)
+    : QCheckBox(text, parent) {
+    auto policy = sizePolicy();
+    // Buttons keep their one-line size by default; this one wraps instead, as a word-wrapped
+    // label does.
+    policy.setHorizontalPolicy(QSizePolicy::Preferred);
+    policy.setVerticalPolicy(QSizePolicy::Preferred);
+    policy.setHeightForWidth(true);
+    setSizePolicy(policy);
+}
+QStyleOptionButton WrappingCheckBox::line(int width) const {
+    QStyleOptionButton option;
+    initStyleOption(&option);
+    option.rect = QRect(0, 0, width, QCheckBox::sizeHint().height());
+    return option;
+}
+// Where the label goes at `width`: from the style's one-line text area down, as wide as the
+// style leaves it.
+QRect WrappingCheckBox::labelArea(int width) const {
+    const auto option = line(width);
+    const auto text = style()->subElementRect(QStyle::SE_CheckBoxContents, &option, this);
+    const int top = text.top() + std::max(0, (text.height() - fontMetrics().height()) / 2);
+    return QRect(text.left(), top, std::max(1, text.width()), QWIDGETSIZE_MAX / 2);
+}
+int WrappingCheckBox::heightForWidth(int width) const {
+    const int single = QCheckBox::sizeHint().height();
+    if (text().isEmpty())
+        return single;
+    const int lines = fontMetrics().boundingRect(labelArea(width), flags, text()).height();
+    return std::max(single, single + lines - fontMetrics().height());
+}
+QSize WrappingCheckBox::sizeHint() const { return QCheckBox::sizeHint(); }
+bool WrappingCheckBox::hitButton(const QPoint &point) const {
+    const auto option = line(width());
+    const auto box = style()->subElementRect(QStyle::SE_CheckBoxIndicator, &option, this);
+    const auto text = fontMetrics().boundingRect(labelArea(width()), flags, this->text());
+    // The whole height beside the label counts, as on a one-line check box.
+    return QRect(0, 0, std::max(box.right(), text.right()) + 1, height()).contains(point);
+}
+QSize WrappingCheckBox::minimumSizeHint() const {
+    const auto natural = QCheckBox::sizeHint();
+    int word = 0;
+    for (const auto &part : text().split(' ', Qt::SkipEmptyParts))
+        word = std::max(word, fontMetrics().horizontalAdvance(part));
+    const int beside = natural.width() - fontMetrics().horizontalAdvance(text());
+    return {std::min(natural.width(), beside + word + 2), natural.height()};
+}
+void WrappingCheckBox::paintEvent(QPaintEvent *) {
+    QStylePainter painter(this);
+    // The box (and focus ring) centred on the first line, then the label wrapped from there.
+    auto option = line(width());
+    const auto label = option.text;
+    option.text.clear();
+    painter.drawControl(QStyle::CE_CheckBox, option);
+    auto area = labelArea(width());
+    area.setBottom(height());
+    style()->drawItemText(&painter, area, flags, option.palette, isEnabled(), label,
+                          QPalette::WindowText);
 }
 
 GlassSwitch::GlassSwitch(QWidget *parent) : QCheckBox(parent) {

@@ -654,7 +654,7 @@ QString partOfSpeech(const QString &pos) {
 void addSettings(const Modes::SettingsPage &page, const QJsonObject &config) {
     const auto options = config["dictionary"].toObject();
     page.addWidget(page.heading(UiText::tr("Dictionary")));
-    auto *show = new QCheckBox(UiText::tr("Show dictionary for single words"));
+    auto *show = new WrappingCheckBox(UiText::tr("Show dictionary for single words"));
     show->setObjectName("dictionaryEnabled");
     show->setChecked(options["enabled"].toBool(true));
     page.addWidget(show);
@@ -662,7 +662,7 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &config) {
         UiText::tr("When you translate a word or a short phrase, shows other meanings by part of "
                    "speech, definitions and examples. Click an alternative to copy it; "
                    "double-click to use it as the translation.")));
-    auto *online = new QCheckBox(UiText::tr("Look up words online even when using a local engine"));
+    auto *online = new WrappingCheckBox(UiText::tr("Look up words online even when using a local engine"));
     online->setObjectName("dictionaryOnline");
     online->setChecked(options["online_lookup"].toBool(false));
     online->setEnabled(show->isChecked());

@@ -1841,7 +1841,7 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &options) {
         page.help(UiText::tr("With Auto, text already in your preferred language stays as it is; a "
                              "screen entirely in your preferred language is translated into the "
                              "fallback.")));
-    auto *hover = new QCheckBox(UiText::tr("Show the original text when hovering a block"));
+    auto *hover = new WrappingCheckBox(UiText::tr("Show the original text when hovering a block"));
     hover->setObjectName("screenTranslateHover");
     hover->setChecked(options["show_original_on_hover"].toBool(false));
     page.addWidget(hover);

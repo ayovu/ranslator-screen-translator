@@ -360,11 +360,6 @@ QList<QPointer<QLabel>> &usageLabels() {
     static QList<QPointer<QLabel>> list;
     return list;
 }
-// "1.4 MB", "820 KB": decimal units, as the disk space limit is set.
-QString bytesText(qint64 bytes) {
-    return QLocale().formattedDataSize(bytes, bytes < 10'000'000 ? 1 : 0,
-                                       QLocale::DataSizeSIFormat);
-}
 
 // The history sheet lives inside the translator window, like the language list: it never needs
 // a separate Wayland surface, and keyboard focus stays in the window.
@@ -945,8 +940,8 @@ bool receive(const QJsonObject &message) {
                         .arg(message["entries"].toInteger())
                         .arg(message["starred"].toInteger())
                         .arg(message["searches"].toInteger())
-                        .arg(bytesText(message["bytes"].toInteger()),
-                             bytesText(message["max_bytes"].toInteger())));
+                        .arg(I18n::dataSize(message["bytes"].toInteger()),
+                             I18n::dataSize(message["max_bytes"].toInteger())));
                 label->setProperty("directory", message["directory"].toString());
             }
         return true;
@@ -986,7 +981,7 @@ class CountField : public QSpinBox {
 
 void addSettings(const Modes::SettingsPage &page, const QJsonObject &config) {
     const auto options = config["history"].toObject();
-    auto *keep = new QCheckBox(UiText::tr("Keep history"));
+    auto *keep = new WrappingCheckBox(UiText::tr("Keep history"));
     keep->setObjectName("historyEnabled");
     keep->setChecked(options["enabled"].toBool(true));
     page.addWidget(keep);
@@ -999,11 +994,11 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &config) {
     auto *kinds = page.heading(UiText::tr("What to keep"));
     kinds->setIndent(0);
     page.addWidget(kinds);
-    auto *translations = new QCheckBox(UiText::tr("Translations · the text and its translation"));
+    auto *translations = new WrappingCheckBox(UiText::tr("Translations · the text and its translation"));
     translations->setObjectName("historySaveTranslations");
     translations->setChecked(options["save_translations"].toBool(true));
     page.addWidget(translations);
-    auto *searches = new QCheckBox(
+    auto *searches = new WrappingCheckBox(
         UiText::tr("Image searches · a picture of the searched area and the results link"));
     searches->setObjectName("historySaveSearches");
     searches->setChecked(options["save_searches"].toBool(true));
@@ -1041,10 +1036,10 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &config) {
     space->setObjectName("historyMaxMegabytes");
     space->setAccessibleName(UiText::tr("Most disk space"));
     for (const int megabytes : {10, 50, 100, 250, 500, 1000})
-        space->addItem(bytesText(qint64(megabytes) * 1'000'000), megabytes);
+        space->addItem(I18n::dataSize(qint64(megabytes) * 1'000'000), megabytes);
     const int megabytes = options["max_megabytes"].toInt(100);
     if (space->findData(megabytes) < 0)
-        space->addItem(bytesText(qint64(megabytes) * 1'000'000), megabytes);
+        space->addItem(I18n::dataSize(qint64(megabytes) * 1'000'000), megabytes);
     space->setCurrentIndex(space->findData(megabytes));
     page.addField(UiText::tr("Most disk space"), space);
     page.addWidget(page.help(
