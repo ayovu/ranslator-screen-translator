@@ -57,7 +57,8 @@ beside the selection (`SearchPanel::Panel`, `native/search_panel.cpp`).
   12 px from the edge. It sits on the right unless the selection's centre is in the
   right half. On a narrower overlay it is a bottom sheet, 60 % of the height. The side
   is chosen when the panel opens. The selection's toolbar moves into the part the panel
-  leaves free (`Panel::freeArea()`); the panel never covers it. Where the default size
+  leaves free (`Panel::freeArea()`, for every edge and for the collapsed tab); the panel
+  never covers it. Where the default size
   would (a side panel at 1280 px, a sheet on a very short screen), the panel opens
   smaller. On a screen narrower than the compact toolbar (Russian at 800 px), **Search
   text** and **Translate** show only their icons.
@@ -67,20 +68,56 @@ beside the selection (`SearchPanel::Panel`, `native/search_panel.cpp`).
   stays. A double-click switches between the default and the
   largest size. The size is kept as a share of the overlay for the rest of the
   session (`SearchPanel::sheetShare`, `sideShare`), not in the config.
+- **Docking** (`SearchPanel::Dock`, `dock`). The user can put the panel on the left, the
+  right or the bottom: by dragging the header's empty part (the panel follows the
+  pointer, a dashed outline shows the edge it will snap to, `dropDock()`: the bottom
+  for the lower third's middle half, otherwise the nearer side), or with **Move**, which
+  goes round right → left → bottom, skipping edges that do not fit (`nextDock()`: a
+  side panel needs 700 px and room for the compact toolbar beside it; the button hides
+  when only the sheet fits). The chosen edge stays for the session (not in the config).
+  With no choice, the default above applies.
+- **Collapse.** The header's collapse button shrinks the panel to a tab at its edge
+  (`tabRect()`, 56 × 148 px, centred on its edge) with the current thumbnail and the
+  number of results; the frozen screen under the panel can then be selected. The tab,
+  or a new search, opens the panel again. Drawing a selection that reaches under the
+  open panel collapses it while the stroke lasts (`Panel::makeRoom()`); the new result
+  opens it again, away from the new area unless the user chose the edge. A stroke that
+  selects nothing gives the room back (`restoreRoom()`).
 - **Header.** An engine switcher that searches the current result again, **Back**
-  (`Alt+Left`), **Reload**, **Open in browser** and **Close**.
+  (`Alt+Left`), **Forward** (`Alt+Right`, shown only when there is a page to go forward
+  to), **Reload**, **Open in browser**, **Move**, **Collapse** and **Close**.
 - **Several results.** Every search becomes a chip with a thumbnail of its whole area
   (fitted on a quiet backdrop, never cropped, as in History → Searches),
   including a new area selected while the panel is open (it is searched at once).
-  Choosing a chip shows its page and highlights its area on the frozen screen. A dot on
-  the chip marks a search that is loading, waiting for the user, or failed. Pages are
-  kept: at most `livePages` (4) stay loaded; choosing an older result loads its results
-  URL again (Bing, Yandex) or searches its picture again (Google Lens, TinEye). An
-  overlay keeps at most 12 results; the oldest goes first.
+  Choosing a chip shows its page and highlights its area on the frozen screen; choosing
+  the current chip again returns to its first results page. A dot on the chip marks a
+  search that is loading, waiting for the user, or failed. Pages are kept: at most
+  `livePages` (4) stay loaded; choosing an older result loads its results URL again
+  (Bing, Yandex) or searches its picture again (Google Lens, TinEye). The row keeps
+  every result of the session up to `maxResults` (50); past that the oldest goes, and a
+  note under the row says so. The row scrolls sideways with the wheel and the touchpad;
+  small arrows at its ends show only while it overflows, and the current chip is
+  always scrolled into view. A hovered chip shows a close mark (Delete does the same
+  from the keyboard); the next newer result shows then, and the panel closes with the
+  last one.
 - **Esc** closes an open menu, then the panel (the selection stays), then the overlay.
-  A link that goes to the browser closes the overlay first: on Wayland the browser is
-  activated with a token from the focused window, and when that window closes during
-  the launch, the browser does not open.
+- **Going to the browser keeps the session.** A link or **Open in browser** opens the
+  browser first, while the overlay still has the focus, then the overlay steps aside: it
+  hides when the browser takes the focus, or after 600 ms. Its results stay until a new
+  Search area starts (`VisualSearch::resumable()`): the Search area shortcut, or **Back
+  to search results** in the tray menu, shows them again as they were (`resume()`).
+  Another capture mode does not close them. The first time in a run, a notification
+  says how to come back.
+
+  Before this, the overlay closed *before* the browser was asked to open. On Wayland,
+  `QDesktopServices::openUrl()` asks for an xdg-activation token for the focused window;
+  with the overlay gone there was none, so `xdg-open` ran without
+  `XDG_ACTIVATION_TOKEN` and a browser that was already running opened the tab behind
+  other windows (it looked as if nothing happened), and the results were lost. Checked
+  in a nested KWin 6.8 with Chromium as the `xdg-open` handler: the token is now
+  `kwin-<n>` and Chromium comes to the front. A browser menu that just closed leaves no
+  window focused for a moment, so its actions wait for the overlay to have the focus
+  again (300 ms at most).
 
 The page renders inside the translucent full-screen overlay without problems (checked
 on KWin Wayland with Qt 6.12). The panel draws an opaque card behind the page. A hidden
@@ -134,20 +171,29 @@ only a 45 s guard (longer than Rust's own 30 s) ended.
   `*.bing.com`; `yandex.<tld>` and its subdomains, `ya.ru`; `tineye.com`. Everything else,
   `target=_blank`, `window.open()`, Google's `/url?q=` (its target) and `/goto`, Bing's
   `/ck/` and Yandex's `/clck/` click trackers open in the default browser
-  (`Desktop::openUrl`), and the overlay closes. Frames inside the page stay. `data:`,
-  `file:`, `javascript:` and other schemes are refused. Downloads are cancelled and their
+  (`Desktop::openUrl`), and the overlay steps aside with its results. Frames inside the
+  page stay. `data:`, `file:`, `javascript:` and other schemes are refused. Downloads are cancelled and their
   `http(s)` URL goes to the browser. `SearchPanel::navigation()` and `newWindow()` are pure
   functions with unit tests.
-- **Back** history starts again with each search, so it never reaches another engine's
-  page.
+- **Back** never leaves the results. History starts again with each search, so it never
+  reaches another engine's page, and each result remembers the history index of its
+  first results page (`home`): Back is disabled there, and steps over consent, robot
+  check and other sites' pages and Google's upload (`passable()`); Forward does the same
+  the other way. If the page itself goes back past that index (a mouse's Back button,
+  `history.back()`), the panel returns to it.
 - **Bing's start page**: when Bing doubts that a person is searching, it sends a results
   URL to its Images start page (`/images`) instead of the results; the panel names this as
   unavailable rather than showing the start page. The user's browser, with its own
   cookies, still opens the results URL.
-- **Open in browser**: Bing and Yandex results URLs open as they are, also when the panel
-  could not show them. Google Lens and
-  TinEye results cannot move to another client, so the button copies the image and opens
-  the engine's paste page, as the browser flow does (its tooltip says so).
+- **Open in browser**: Bing and Yandex results open as the upload's results URL (the
+  desktop visual search), or as the page the user went on to in the panel; the panel's
+  own first page is the phone layout (Bing's is a plain text search for the guessed
+  name). They open also when the panel could not show them. Google Lens and TinEye
+  results cannot move to another client, so the button copies the image and opens the
+  engine's paste page, as the browser flow does (its tooltip says so). When two results
+  or more can move, the button is a menu: **Open this result** and **Open all results
+  (N)**, each in a tab of its own, oldest first. If no browser opens, the links are
+  copied and the results stay.
 
 The profile is persistent and Ranslator's own: cookies (a consent choice), cache and
 history live in `$XDG_DATA_HOME/ranslator/web` and `$XDG_CACHE_HOME/ranslator/web`,
@@ -179,15 +225,18 @@ While "Keep translation history" is on, a search is saved in History under
 page (`SearchPanel::remember()`). The native side writes a copy of the area, at most
 512 px on its longer side, to Ranslator's temporary directory and sends
 `history_search`. The Rust core moves it to `$XDG_DATA_HOME/ranslator/searches/<id>.png`
-(owner-only) and appends `{id, time, engine, url}` to `searches.jsonl` beside
+(owner-only) and appends `{id, time, engine, url, session}` to `searches.jsonl` beside
 `history.jsonl`. The URL is kept only for Bing and Yandex, whose results open in another
 session; Google Lens and TinEye searches keep the picture and are searched again. At
 most 200 searches are kept; older ones go with their pictures. Clearing history
 (History → **Clear all**, Settings → History) deletes both histories and every picture;
 deleting a search deletes its picture.
 
-Opening a saved search in History captures the screen and opens Search area with the
-panel: its results URL loads (Bing, Yandex), or its picture is searched again. Without
+`session` is the id of the overlay's results (a UUID made per Search area; absent in
+searches saved before). Opening a saved search in History captures the screen and opens
+Search area with the panel: the other searches of its session come back as chips (oldest
+first, `session_items` from History), the chosen one current; its results URL loads
+(Bing, Yandex), or its picture is searched again. The others load when chosen. Without
 WebEngine, or with the panel off, it opens the results URL in the browser, or copies the
 picture and opens the engine's paste page.
 
@@ -269,8 +318,8 @@ sends only the recognized text to the chosen text search engine.
 | Rust → native | `visual_search_url` | `id`, `engine`, `url`, `paste` (true for Google Lens and TinEye: copy the image, open `url`, the user pastes) |
 | Rust → native | `visual_search_text` | `id`, `text`, `url` (text search), `purpose` |
 | Rust → native | `visual_search_error` | `id`, `text`; for uploads also `engine`, `fallback_url` and `kind` (`network`: not reached in time; `unavailable`: answered without results) |
-| native → Rust | `history_search` | `path` (a PNG in the temporary directory, moved into History), `engine`, `url` (Bing and Yandex only) |
-| native → Rust | `history_list` / `history_delete` | with `kind: "searches"`: the saved image searches; replies `history_items` `{kind, items: [{id, time, engine, url, image}]}` |
+| native → Rust | `history_search` | `path` (a PNG in the temporary directory, moved into History), `engine`, `url` (Bing and Yandex only), `session` (the panel's session id; kept when it is a valid id) |
+| native → Rust | `history_list` / `history_delete` | with `kind: "searches"`: the saved image searches; replies `history_items` `{kind, items: [{id, time, engine, url, session, image}]}` |
 
 Uploads run on a worker thread with a 20 s timeout. OCR uses the configured
 timeout and can be cancelled. Requests are independent, so the panel can upload for
