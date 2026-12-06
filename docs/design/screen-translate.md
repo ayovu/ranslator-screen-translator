@@ -107,13 +107,34 @@ leaves a gap that splits a line; text on mid-tone gradients such as a yellow-to-
 partly missed); a patch can clip a neighbouring glyph that OCR missed; sending unknown-language
 blocks one by one roughly doubles provider time with batching-friendly providers.
 
+## One area
+
+Translate screen can translate one area instead of the whole screen. It opens like that from
+another capture mode with a selection (Search area's switcher, or the words chosen in
+Snapshot; see [visual-search.md](visual-search.md#one-selection-across-the-capture-modes)):
+`ScreenTranslate::captured(image, screen, area)`. Only the area is written for OCR (an
+`OcrImages` pair: the area enlarged twice on 1x screens, and its light-text pass), so it is
+read faster and nothing outside it is translated; block geometry comes back in pixels of that
+image and is mapped with the area's offset. The rest of the screen is dimmed and the area
+outlined, as around a selection. **Whole screen** on the toolbar ("Translate the whole
+screen") writes the whole screen's images, drops the area's and asks again with a new session.
+
+Search area's **Translate** uses the same rendering without this view:
+`ScreenTranslate::AreaTranslation` (`native/screen_translate.hpp`) reads the selected area and
+paints the blocks on the Search area overlay itself (see
+[Translate in place](visual-search.md#translate-in-place)). Both share `BlockCanvas` in
+`native/screen_translate.cpp`: colour sampling, the background patch, typesetting, the pending
+shimmer and the status marks. Each area translation has its own session, so
+`ScreenTranslate::receive` routes its replies to it; the Rust worker is unchanged (a new
+request still replaces earlier work: only one capture overlay is open at a time).
+
 ## Protocol
 
 Native → Rust
 
 | Message | Fields |
 | --- | --- |
-| `screen_translate_request` | `session`, `path` (PNG of the monitor; may be upscaled), optional `dark_path` (same size: light-on-dark regions as dark text on white), `target` (`"auto"` or a code) |
+| `screen_translate_request` | `session`, `path` (PNG of the monitor, or of one area of it; may be upscaled), optional `dark_path` (same size: light-on-dark regions as dark text on white), `target` (`"auto"` or a code) |
 | `screen_translate_cancel` | `session` |
 
 Rust → native

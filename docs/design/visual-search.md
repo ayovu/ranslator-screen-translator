@@ -3,7 +3,7 @@
 Circle to Search for the Linux desktop: press the `visual_search` shortcut
 (default Ctrl+Alt+F), use the tray entry or run `ranslator --visual-search`, then
 drag or circle part of the frozen screen. The selected area can be searched as an
-image or as recognized text, translated, copied or saved. Builds with Qt WebEngine
+image or as recognized text, translated in place, copied or saved. Builds with Qt WebEngine
 show image search results in a panel inside the overlay (see
 [Results in the overlay](#results-in-the-overlay)); the browser flows below are what
 every other build, and the panel's **Open in browser**, use.
@@ -242,28 +242,77 @@ sends only the recognized text to the chosen text search engine.
     motion keeps the ring static.
   - Corner brackets and side handles resize the area, and dragging inside
     moves it.
-  - The floating action bar can be dragged by its grip or background. It offers
-    **Search image** with an engine dropdown, **Search text**, **Translate**,
-    **Copy image**, **Save…** and **Close**.
+  - The floating action bar can be dragged by its grip or background. It starts with
+    the capture-mode switcher (see
+    [One selection across the capture modes](#one-selection-across-the-capture-modes)) and
+    offers **Search image** with an engine dropdown, **Search text**, **Translate** (see
+    [Translate in place](#translate-in-place)), **Copy image**, **Save…** and **Close**.
   - The engine chosen in the dropdown is Settings → Modes → Image search, one
     saved value: it is saved at once (`ui_state`), used by the next overlay and
     after a restart, and an open Settings dialog shows it unless its own choice
     was changed there.
 - Keys and mouse:
-  - Enter runs the default action: search, or translate when "After selecting"
-    is set to translate.
+  - Enter runs the default action: search, or translate in place when "After
+    selecting" is set to translate.
   - Ctrl+C copies the area; Ctrl+S saves it.
-  - Esc closes an open menu, then the results panel, then the overlay. A right
-    click cancels. Closing the overlay also cancels its requests in flight.
+  - Esc closes an open menu, then the results panel, then the translation, then the
+    overlay. A right click cancels. Closing the overlay also cancels its requests in
+    flight.
 - After an upload error, the bar shows the error and a **Paste on <engine>**
   button.
+
+## Translate in place
+
+**Translate** translates the selected area on the frozen screen, like Translate screen but
+only inside the selection. It is Translate screen's rendering
+(`ScreenTranslate::AreaTranslation`, `native/screen_translate.hpp`): the overlay writes the
+area (enlarged twice on 1x screens) and its light-text pass, and sends
+`screen_translate_request` with a session of its own; the blocks come back in pixels of that
+area and are painted over it (rebuilt background, sampled glyph colour, fitted size). The
+overlay, the selection and the action bar stay. A small result bar, on the side of the
+selection away from the toolbar, shows the progress ("Translating 1 of 3…", then "3 of 3
+translated · EN → RU", or the error) and offers:
+
+- **Copy**: the translation, block after block in reading order.
+- **Open in translator**: the recognized text and its translation in the translator, as a
+  finished translation (`Modes::Host::showTranslation`, no new request); the overlay
+  closes. This is what Translate did before it translated in place.
+- **×** (or Esc): the original again; the selection stays.
+
+Moving or resizing the selection, or selecting another area, drops the translation and
+cancels it while it runs. The target language is Translate screen's
+(`modes.screen_translate.target`, "auto" by default). "After selecting → Translate the
+text" translates the first selection in place.
+
+## One selection across the capture modes
+
+Snapshot, Translate screen and Search area are one frozen screen with one selection. The
+mode switcher on each toolbar changes what happens to the selection; it never takes a new
+screenshot and never drops the selection. The next mode opens over the same image
+(`Modes::captured(id, image, screen, selection)`, the selection in image pixels):
+
+| From → to | With a selection | Without one |
+| --- | --- | --- |
+| Search area → Translate screen | Only the area is read and translated, the rest of the screen dimmed; **Whole screen** on its toolbar extends it to the whole screen | The whole screen, as from its shortcut |
+| Search area → Snapshot | Snapshot over the same image (`Modes::Host::snapshot`); the area becomes its first card at once (read and translated as a region selected with Shift) | Snapshot over the same image |
+| Snapshot → Search area, Translate screen | The chosen words (or the active card's words), with 8 px around them | No selection |
+| Translate screen → Search area, Snapshot | The translated area, or the block clicked last | No selection |
+
+The switcher's tooltips say what each mode does with or without a selection
+(`Modes::captureTip`), for example "Translate this area in place; Whole screen extends it"
+or "Translate the whole screen in place".
+
+Why: in 0.2 the Search area toolbar offered **Translate** (which opened the translator
+window), **Translate screen** (which dropped the selection and translated the whole screen)
+and **Snapshot** (which took a new screenshot and dropped the selection). Users read them as
+three overlapping, inconsistent ways to do one thing.
 
 ## Protocol
 
 | Direction | Message | Fields |
 | --- | --- | --- |
 | native → Rust | `visual_search_upload` | `id`, `path`, `engine` (the results panel's ids are strings, `results-<n>`; the overlay's are numbers) |
-| native → Rust | `visual_search_ocr` | `id`, `path`, `purpose` (`search` or `translate`) |
+| native → Rust | `visual_search_ocr` | `id`, `path`, `purpose` (`search`; `translate` is still answered, but the overlay now translates in place with `screen_translate_request`, see [Translate in place](#translate-in-place)) |
 | native → Rust | `visual_search_cancel` | `id` (without one: every request) |
 | native → Rust | `ui_state` | `modes`: `{"visual_search": {"engine": …}}`, the engine chosen on the bar (saved as the Image search setting) |
 | Rust → native | `visual_search_url` | `id`, `engine`, `url`, `paste` (true for Google Lens and TinEye: copy the image, open `url`, the user pastes) |
@@ -301,6 +350,4 @@ late or stale replies are dropped on both sides.
   box appears, and engines may show their own cookie banners over the results.
 - The panel lives in the overlay: a search history entry reopens it over a fresh
   capture of the screen, not over the screen the search was made on.
-- Translate reads the text and hands it to the translator window. It does not
-  translate the image in place; that is what Translate screen does.
 - Search covers only the monitor where the shortcut was used, as Snapshot does.
