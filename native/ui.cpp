@@ -426,7 +426,8 @@ static QString ocrInstallHint(const QStringList &codes) {
     if (command.isEmpty())
         return UiText::tr("Install your distribution's Tesseract language packages for them.") +
                ' ' + folder;
-    return UiText::tr("Install them with: %1").arg(command + ' ' + packages.join(' ')) + ' ' +
+    // The command ends its line, so it is never read as running into the next sentence.
+    return UiText::tr("Install them with: %1").arg(command + ' ' + packages.join(' ')) + '\n' +
            folder;
 #endif
 }
@@ -4519,23 +4520,26 @@ class Window : public GlassWindow {
         connect(installedFilter, &QCheckBox::toggled, dialog, filter);
         auto update = [=] {
             int count = 0, installed = 0;
-            bool unavailable = false;
+            QStringList unavailable;
             qint64 bytes = 0;
             for (auto *check : *checks) {
                 installed += check->property("installed").toBool();
                 if (check->isChecked()) {
                     ++count;
                     bytes += check->property("bytes").toLongLong();
-                    unavailable |= !check->property("installed").toBool() &&
-                                   !check->property("downloadable").toBool();
+                    if (!check->property("installed").toBool() &&
+                        !check->property("downloadable").toBool())
+                        unavailable << ocrLanguageName(check->property("code").toString());
                 }
             }
-            apply->setEnabled(!unavailable && count > 0);
+            apply->setEnabled(unavailable.isEmpty() && count > 0);
             apply->setText(bytes > 0 ? UiText::tr("Download and use") : UiText::tr("Use selected"));
             message->setText(
-                unavailable
-                    ? UiText::tr(
-                          "A selected model was not found. Deselect it or choose its folder.")
+                !unavailable.isEmpty()
+                    // Named: a language kept from the saved list may be scrolled out of sight.
+                    ? UiText::tr("Not found and not downloadable: %1. Deselect it or choose its "
+                                 "folder.")
+                          .arg(unavailable.join(", "))
                     : QString(UiText::tr("%1 installed · %2 selected · %3 MB to download"))
                           .arg(installed)
                           .arg(count)
