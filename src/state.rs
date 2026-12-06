@@ -12,12 +12,40 @@ pub struct SelectionState {
     pub mode: ListenMode,
     pending: Option<(String, Instant)>,
     last: String,
+    /// When the wait for one selection (`Once`) began; it ends after a time limit.
+    armed: Option<Instant>,
 }
 impl SelectionState {
     pub fn arm(&mut self, mode: ListenMode) {
+        self.arm_at(mode, Instant::now());
+    }
+    /// Starts listening at `now`. Waiting for one selection again while it already waits (the
+    /// listener restarting on another channel) keeps the time it began.
+    pub fn arm_at(&mut self, mode: ListenMode, now: Instant) {
+        self.armed = match mode {
+            ListenMode::Once if self.mode == ListenMode::Once => self.armed.or(Some(now)),
+            ListenMode::Once => Some(now),
+            _ => None,
+        };
         self.mode = mode;
         self.pending = None;
         self.last.clear();
+    }
+    /// When the wait for one selection gives up: `limit` after it began. A selection that is
+    /// still settling holds it open; a zero limit never gives up.
+    pub fn expiry(&self, limit: Duration) -> Option<Instant> {
+        if self.mode != ListenMode::Once || limit.is_zero() || self.pending.is_some() {
+            return None;
+        }
+        self.armed.map(|at| at + limit)
+    }
+    /// Stops waiting for one selection once its time is up, and says whether it did.
+    pub fn expire(&mut self, now: Instant, limit: Duration) -> bool {
+        if self.expiry(limit).is_none_or(|at| now < at) {
+            return false;
+        }
+        self.arm_at(ListenMode::Off, now);
+        true
     }
     pub fn offer(&mut self, text: String, now: Instant) {
         if self.mode == ListenMode::Off {
@@ -42,6 +70,7 @@ impl SelectionState {
         self.last = text.clone();
         if self.mode == ListenMode::Once {
             self.mode = ListenMode::Off;
+            self.armed = None;
         }
         Some(text)
     }

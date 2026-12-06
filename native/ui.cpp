@@ -3063,6 +3063,17 @@ class Window : public GlassWindow {
     static QString onceTitle() { return UiText::tr("Translate next selection"); }
     // The selection listener as the controller last reported it: "off", "once" or "continuous".
     QString listenMode = "off";
+    // When Translate next selection stops waiting (Forever: no limit). The status line counts the
+    // time left down while it shows what the translator listens for.
+    QDeadlineTimer listenDeadline{QDeadlineTimer::Forever};
+    QTimer *listenCountdown = nullptr;
+    QString shownListenStatus;
+    int listenSecondsLeft() const {
+        if (listenDeadline.isForever())
+            return 0;
+        // A selection that is still settling holds the wait open after the time is up.
+        return qMax<qint64>(1, (listenDeadline.remainingTime() + 999) / 1000);
+    }
     // Shows the capture modes that are on, and drops labels (keeping glyph and tooltip) when the
     // bar is too narrow for them: Next selection and Auto translate first, Translate screen last.
     void fitActionBar() {
@@ -3120,11 +3131,19 @@ class Window : public GlassWindow {
             const auto keys = bindingDescription(id);
             return keys.isEmpty() ? text : text + " · " + keys;
         };
+        const int limit = config.value("select_timeout_seconds").toInt(5);
         onceButton->setToolTip(withKeys(
             listenMode == "once"
-                ? UiText::tr("Waiting for you to select text in another app. Click or press Esc "
-                             "to stop waiting.")
-                : UiText::tr("Translate the next text you select in any app, then stop."),
+                ? (listenDeadline.isForever()
+                       ? UiText::tr("Waiting for you to select text in another app. Click or "
+                                    "press Esc to stop waiting.")
+                       : UiText::tr("Waiting for you to select text in another app; stops "
+                                    "waiting after %n s. Click or press Esc to stop now.",
+                                    nullptr, limit))
+            : limit > 0 ? UiText::tr("Translate the next text you select in any app within %n "
+                                     "s, then stop.",
+                                     nullptr, limit)
+                        : UiText::tr("Translate the next text you select in any app, then stop."),
             "once"));
         continuousButton->setToolTip(withKeys(
             listenMode == "continuous"
@@ -3562,10 +3581,27 @@ class Window : public GlassWindow {
     }
     // The status line while nothing runs: what the translator listens for.
     QString listenStatus() const {
+        if (listenMode == "once" && !listenDeadline.isForever())
+            return UiText::tr("Select text in another app within %n s to translate it · Esc "
+                              "stops waiting",
+                              nullptr, listenSecondsLeft());
         return listenMode == "once"
                    ? UiText::tr("Select text in another app to translate it · Esc stops waiting")
                : listenMode == "continuous" ? UiText::tr("Auto translate is on · Esc turns it off")
                                             : UiText::tr("Ready");
+    }
+    void showListenStatus() {
+        shownListenStatus = listenStatus();
+        setStatus(shownListenStatus);
+    }
+    // Each second, while the status line still shows the wait and not other news.
+    void tickListenCountdown() {
+        if (listenMode != "once" || listenDeadline.isForever()) {
+            listenCountdown->stop();
+            return;
+        }
+        if (status->text() == shownListenStatus)
+            showListenStatus();
     }
     void working(bool busy) {
         progress->setVisible(busy);
@@ -5753,16 +5789,68 @@ class Window : public GlassWindow {
         resetLayout->addStretch();
         resetLayout->addWidget(resetShortcuts);
         bindings->addRow(QString(), resetRow);
+        // Each timing says what it changes right under it.
+        const auto hint = [bindings](const QString &text) {
+            auto *hint = label(text, "muted");
+            hint->setWordWrap(true);
+            bindings->addRow(hint);
+            return hint;
+        };
+        // Translate next selection stops waiting after this long, so a shortcut pressed by
+        // accident does not translate text selected much later. The slider's last step is "No
+        // limit" (0 in the settings file).
+        constexpr int noSelectLimit = 61;
+        auto *selectWait = new QWidget;
+        auto *selectWaitLayout = new QHBoxLayout(selectWait);
+        selectWaitLayout->setContentsMargins(0, 0, 0, 0);
+        selectWaitLayout->setSpacing(12);
+        auto *selectTimeout = new QSlider(Qt::Horizontal);
+        selectTimeout->setObjectName("selectTimeout");
+        selectTimeout->setRange(1, noSelectLimit);
+        selectTimeout->setSingleStep(1);
+        selectTimeout->setPageStep(5);
+        const int selectSeconds = config.value("select_timeout_seconds").toInt(5);
+        selectTimeout->setValue(selectSeconds <= 0 ? noSelectLimit : qMin(selectSeconds, 60));
+        auto *selectTimeoutValue = label(QString(), "fieldLabel");
+        selectTimeoutValue->setObjectName("selectTimeoutValue");
+        selectTimeoutValue->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        const auto describeSelectTimeout = [selectTimeout, selectTimeoutValue](int value) {
+            const auto text = value >= noSelectLimit ? UiText::tr("No limit")
+                                                     : UiText::tr("%n s", nullptr, value);
+            selectTimeoutValue->setText(text);
+            selectTimeout->setAccessibleDescription(text);
+        };
+        selectTimeoutValue->setMinimumWidth(
+            qMax(selectTimeoutValue->fontMetrics().horizontalAdvance(UiText::tr("No limit")),
+                 selectTimeoutValue->fontMetrics().horizontalAdvance(
+                     UiText::tr("%n s", nullptr, 60))) +
+            4);
+        describeSelectTimeout(selectTimeout->value());
+        connect(selectTimeout, &QSlider::valueChanged, selectTimeoutValue, describeSelectTimeout);
+        selectWaitLayout->addWidget(selectTimeout, 1);
+        selectWaitLayout->addWidget(selectTimeoutValue);
+        bindings->addRow(UiText::tr("Translate next selection waits"), selectWait);
+        selectTimeout->setAccessibleName(UiText::tr("Translate next selection waits"));
+        hint(UiText::tr("After you press Translate next selection, Ranslator waits this long for "
+                        "you to select text in another app, then stops waiting. A shortcut "
+                        "pressed by accident then does not translate text you select much "
+                        "later. The status line counts the time down; Esc stops waiting "
+                        "sooner."));
         auto *tapWindow = new NumberField;
         tapWindow->setRange(150, 2000);
         tapWindow->setSuffix(UiText::tr(" ms"));
         tapWindow->setValue(config["tap_window_ms"].toInt());
         bindings->addRow(UiText::tr("Time between presses"), tapWindow);
+        hint(UiText::tr("For a shortcut pressed 2 or 3 times, such as Shift ×2: the longest "
+                        "pause between the presses. Shorter means fewer shortcuts triggered by "
+                        "accident while typing; longer is easier for slow presses."));
         auto *settle = new NumberField;
         settle->setRange(100, 3000);
         settle->setSuffix(UiText::tr(" ms"));
         settle->setValue(config["selection_delay_ms"].toInt());
         bindings->addRow(UiText::tr("Wait for selection to settle"), settle);
+        hint(UiText::tr("A selection is translated once it has stayed the same this long, so "
+                        "text is not translated while you are still selecting it."));
         auto *clipboard = new WrappingCheckBox(UiText::tr("Also translate copied text while listening"));
         clipboard->setChecked(config["watch_clipboard"].toBool());
         bindings->addRow(clipboard);
@@ -6057,6 +6145,8 @@ class Window : public GlassWindow {
             }
             candidate["provider_profiles"] = *profiles;
             candidate["tap_window_ms"] = tapWindow->value();
+            candidate["select_timeout_seconds"] =
+                selectTimeout->value() >= noSelectLimit ? 0 : selectTimeout->value();
             candidate["selection_delay_ms"] = settle->value();
             candidate["watch_clipboard"] = clipboard->isChecked();
             candidate["ocr_languages"] = ocrLang->codes().join(QLatin1Char('+'));
@@ -6748,6 +6838,9 @@ class Window : public GlassWindow {
         status->setAlignment(Qt::AlignCenter);
         status->setWordWrap(true);
         layout->addWidget(status);
+        listenCountdown = new QTimer(this);
+        listenCountdown->setInterval(250);
+        connect(listenCountdown, &QTimer::timeout, this, [this] { tickListenCountdown(); });
         syncWindowState();
         auto *shortcut = new QShortcut(translateKeys(), this);
         connect(shortcut, &QShortcut::activated, this, [this] { translate(); });
@@ -7371,11 +7464,17 @@ class Window : public GlassWindow {
             closeSnapshots();
             working(false);
             resultSettled();
-            setStatus(stopped ? UiText::tr("Stopped. Your text stays here.") : listenStatus());
+            if (stopped)
+                setStatus(UiText::tr("Stopped. Your text stays here."));
+            else
+                showListenStatus();
         } else if (type == "provider")
             providerLabel->setText(value["text"].toString());
         else if (type == "listening") {
             QString mode = value["mode"].toString();
+            listenDeadline = mode == "once" && value.contains("expires_in_ms")
+                                 ? QDeadlineTimer(value["expires_in_ms"].toInteger())
+                                 : QDeadlineTimer(QDeadlineTimer::Forever);
             nativeSelectionGeneration = value["generation"].toVariant().toULongLong();
             nativeSelectionArmed = mode != "off" && value["accessibility"].toBool();
             const auto generation = nativeSelectionGeneration;
@@ -7414,7 +7513,16 @@ class Window : public GlassWindow {
                                  .arg(mode == "once" ? UiText::tr("Waiting for a selection…")
                                       : mode == "continuous" ? UiText::tr("Auto translate is on")
                                                              : UiText::tr("Ready")));
-            setStatus(listenStatus());
+            showListenStatus();
+            if (listenDeadline.isForever())
+                listenCountdown->stop();
+            else
+                listenCountdown->start();
+        } else if (type == "listen_expired") {
+            // Said once, then the status line goes back to what it shows when nothing runs.
+            setStatus(UiText::tr("Stopped waiting: no text was selected within %n s. Press the "
+                                 "shortcut again to translate the next selection.",
+                                 nullptr, value["seconds"].toInt()));
         } else if (type == "ocr") {
             Timing::mark("snapshot words received");
             working(false);

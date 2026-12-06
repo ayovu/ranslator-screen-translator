@@ -52,6 +52,8 @@ const char *const BackendMessages::sources[] = {
     //: src/config.rs
     QT_TRANSLATE_NOOP("Messages", "Timeout must be between 5 and 300 seconds."),
     //: src/config.rs
+    QT_TRANSLATE_NOOP("Messages", "Translate next selection can wait at most 60 seconds, or 0 for no limit."),
+    //: src/config.rs
     QT_TRANSLATE_NOOP("Messages", "Unknown translation provider."),
     //: src/config.rs
     QT_TRANSLATE_NOOP("Messages", "Use a different key sequence for each action; repeated-tap prefixes are ambiguous."),

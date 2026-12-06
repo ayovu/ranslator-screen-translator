@@ -4173,6 +4173,71 @@ class UiTests : public QObject {
         QVERIFY(!listen->isChecked());
         QVERIFY(listen->text().isEmpty() || listen->text() == "Auto translate");
     }
+    // Translate next selection waits a limited time: the status line counts the time left
+    // down and says when it stopped waiting, and Settings sets the limit, in seconds, with a
+    // slider whose last step is No limit.
+    void translate_next_selection_counts_its_wait_down_and_settings_set_it() {
+        Window window(defaults(), true);
+        window.launch({{"_window", true}});
+        if (QGuiApplication::platformName() == "offscreen")
+            QApplication::setActiveWindow(&window);
+        auto *once = window.findChild<QPushButton *>("nextSelection");
+        auto *status = window.findChild<QLabel *>("status");
+        QVERIFY(once && status);
+        QVERIFY2(once->toolTip().startsWith(
+                     "Translate the next text you select in any app within 5 s, then stop."),
+                 qPrintable(once->toolTip()));
+        window.receive(
+            {{"type", "listening"}, {"mode", "once"}, {"generation", 1}, {"expires_in_ms", 2400}});
+        QVERIFY2(status->text().startsWith("Select text in another app within 3 s"),
+                 qPrintable(status->text()));
+        QVERIFY2(status->text().contains("Esc"), qPrintable(status->text()));
+        QVERIFY2(once->toolTip().contains("stops waiting after 5 s"), qPrintable(once->toolTip()));
+        QTRY_VERIFY_WITH_TIMEOUT(status->text().contains("within 2 s"), 2000);
+        // Other news in the status line stays; the countdown does not write over it.
+        status->setText("Something else");
+        QTest::qWait(1100);
+        QCOMPARE(status->text(), QString("Something else"));
+        window.receive({{"type", "listening"}, {"mode", "off"}, {"generation", 2}});
+        window.receive({{"type", "listen_expired"}, {"seconds", 5}});
+        QCOMPARE(status->text(), QString("Stopped waiting: no text was selected within 5 s. "
+                                         "Press the shortcut again to translate the next "
+                                         "selection."));
+        QTest::qWait(300);
+        QVERIFY(status->text().startsWith("Stopped waiting"));
+        // Without a limit the wait has no countdown.
+        window.receive({{"type", "listening"}, {"mode", "once"}, {"generation", 3}});
+        QCOMPARE(status->text(),
+                 QString("Select text in another app to translate it · Esc stops waiting"));
+        window.receive({{"type", "listening"}, {"mode", "off"}, {"generation", 4}});
+
+        named(&window, "Open settings")->click();
+        auto *dialog = window.findChild<QDialog *>();
+        named(dialog, "Shortcuts")->click();
+        auto *slider = dialog->findChild<QSlider *>("selectTimeout");
+        auto *value = dialog->findChild<QLabel *>("selectTimeoutValue");
+        QVERIFY(slider && value);
+        QCOMPARE(slider->value(), 5);
+        QCOMPARE(value->text(), QString("5 s"));
+        QCOMPARE(slider->accessibleName(), QString("Translate next selection waits"));
+        // Every timing on the page says what it changes.
+        for (const auto *text : {"waits this long for you to select text", "the longest pause",
+                                 "stayed the same this long"}) {
+            bool found = false;
+            for (const auto *label : dialog->findChildren<QLabel *>())
+                found = found || label->text().contains(text);
+            QVERIFY2(found, text);
+        }
+        slider->setValue(slider->maximum());
+        QCOMPARE(value->text(), QString("No limit"));
+        named(dialog, "Save")->click();
+        QCOMPARE(sent["type"].toString(), QString("save_config"));
+        QCOMPARE(sent["config"].toObject()["select_timeout_seconds"].toInt(-1), 0);
+        slider->setValue(12);
+        QCOMPARE(value->text(), QString("12 s"));
+        named(dialog, "Save")->click();
+        QCOMPARE(sent["config"].toObject()["select_timeout_seconds"].toInt(), 12);
+    }
     // Translate next selection and Auto translate never hide the translator. Their buttons, the
     // tray and the status line show the state the controller reports, and the button pressed
     // again or Esc in the translator turns the listener off.

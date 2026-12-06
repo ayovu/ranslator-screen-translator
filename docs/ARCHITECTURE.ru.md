@@ -358,6 +358,14 @@ shims Volta/asdf/mise, Nix, Homebrew, `/usr/local/bin`). Каталог, кот�
 `selection_delay_ms`; `settle` отдаёт текст → `selected`. Пока фокус у окна Ranslator
 (`focus`), выделения игнорируются. Ошибка наблюдателя переключает на AT-SPI.
 
+Ожидание `Once` ограничено `select_timeout_seconds` (5 с по умолчанию, 0 — без ограничения):
+`SelectionState::arm_at` запоминает момент начала (перезапуск наблюдателя на другом канале его
+сохраняет), `expiry` даёт срок, пока ничего не «устаивается», и цикл просыпается в ближайший из
+двух дедлайнов. По истечении `App::expire_wait` делает `arm(Off)` (новое поколение — поздние
+события старого наблюдателя отбрасываются) и шлёт `listen_expired {seconds}`. Сообщение
+`listening` в режиме `once` несёт `expires_in_ms`; интерфейс ведёт по нему обратный отсчёт в
+строке состояния (`QDeadlineTimer`, тик 250 мс), не затирая другие сообщения.
+
 ### Snapshot
 
 1. `action("snapshot")` → ядро останавливает слушатель и очереди, шлёт `capture`.
@@ -919,6 +927,7 @@ Translate screen, диктовка) или открывается перевод
 | `last_target`, `recent_targets` | целевой язык, выбранный вручную, и чипы недавних языков (`ui_state`) |
 | `popup_mode`, `translate_as_you_type` | компактный попап вместо окна; перевод по мере набора |
 | `selection_delay_ms`, `tap_window_ms`, `watch_clipboard` | пауза «устоявшегося» выделения (500), окно многократного нажатия (450), следить и за буфером |
+| `select_timeout_seconds` | сколько Translate next selection ждёт выделения (5 с; 0 — без ограничения, не больше 60) |
 | `capture_mode` | `auto` (текущий монитор), `desktop`, `region`, `picker` (системный выбор) |
 | `ocr_languages`, `ocr_engine`, `tessdata_dir` | строка Tesseract `eng+deu`, `auto`/`tesseract` (Vision на macOS), своя папка моделей |
 | `ollama_keep_alive` | `5m`, `30m` (по умолчанию), `2h`, `quit` (= `-1`, выгрузка при выходе) |

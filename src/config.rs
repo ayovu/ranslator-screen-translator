@@ -59,6 +59,8 @@ impl Default for Binding {
 pub const BINDING_COUNT: usize = 9;
 /// How many recent target languages the translator offers as one-click chips.
 pub const RECENT_TARGETS: usize = 3;
+/// The longest wait of Translate next selection that Settings offers; 0 means no limit.
+pub const MAX_SELECT_TIMEOUT_SECONDS: u64 = 60;
 fn already_welcomed() -> bool {
     true
 }
@@ -106,6 +108,9 @@ pub struct Config {
     pub dictionary: crate::dictionary::Options,
     pub tap_window_ms: u64,
     pub selection_delay_ms: u64,
+    /// How long Translate next selection waits for a selection before it stops; 0 waits until
+    /// it is turned off.
+    pub select_timeout_seconds: u64,
     pub watch_clipboard: bool,
     pub ocr_languages: String,
     /// `auto` uses Apple Vision on macOS and Tesseract elsewhere.
@@ -201,6 +206,7 @@ impl Default for Config {
             dictionary: crate::dictionary::Options::default(),
             tap_window_ms: 450,
             selection_delay_ms: 500,
+            select_timeout_seconds: 5,
             watch_clipboard: false,
             ocr_languages: "eng".into(),
             ocr_engine: "auto".into(),
@@ -421,6 +427,9 @@ impl Config {
             || !(100..=3000).contains(&self.selection_delay_ms)
         {
             bail!("Tap interval must be 150–2000 ms; selection delay must be 100–3000 ms.");
+        }
+        if self.select_timeout_seconds > MAX_SELECT_TIMEOUT_SECONDS {
+            bail!("Translate next selection can wait at most 60 seconds, or 0 for no limit.");
         }
         let mut seen = std::collections::HashSet::new();
         for (id, binding) in self.bindings() {

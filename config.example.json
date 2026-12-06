@@ -29,6 +29,7 @@
   },
   "tap_window_ms": 450,
   "selection_delay_ms": 500,
+  "select_timeout_seconds": 5,
   "watch_clipboard": false,
   "capture_mode": "auto",
   "appearance": "system",

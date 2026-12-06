@@ -72,6 +72,65 @@ fn once_waits_for_selection_to_settle_and_then_stops() {
     assert!(state.deadline(delay).is_none());
 }
 #[test]
+fn waiting_for_one_selection_gives_up_after_its_time_limit() {
+    let mut state = SelectionState::default();
+    let start = Instant::now();
+    let limit = Duration::from_secs(5);
+    let delay = Duration::from_millis(500);
+    state.arm_at(ListenMode::Once, start);
+    assert_eq!(state.expiry(limit), Some(start + limit));
+    assert!(!state.expire(start + Duration::from_millis(4999), limit));
+    // Restarting the listener on another channel keeps the time the wait began.
+    state.arm_at(ListenMode::Once, start + Duration::from_secs(3));
+    assert_eq!(state.expiry(limit), Some(start + limit));
+    // A selection that is still settling holds the wait open past its limit...
+    state.offer("almost".into(), start + Duration::from_millis(4800));
+    assert_eq!(state.expiry(limit), None);
+    assert!(!state.expire(start + Duration::from_secs(6), limit));
+    // ...and one cleared after the limit ends it.
+    state.offer(String::new(), start + Duration::from_secs(6));
+    assert!(state.expire(start + Duration::from_secs(6), limit));
+    assert_eq!(state.mode, ListenMode::Off);
+    assert_eq!(state.expiry(limit), None);
+    state.offer("late".into(), start + Duration::from_secs(7));
+    assert_eq!(state.settle(start + Duration::from_secs(8), delay), None);
+
+    // No limit (0) waits until the listener is turned off; other modes never expire.
+    state.arm_at(ListenMode::Once, start);
+    assert_eq!(state.expiry(Duration::ZERO), None);
+    assert!(!state.expire(start + Duration::from_secs(3600), Duration::ZERO));
+    state.arm_at(ListenMode::Continuous, start);
+    assert_eq!(state.expiry(limit), None);
+    // A new wait starts its own time; a translated selection ends it.
+    state.arm_at(ListenMode::Once, start + Duration::from_secs(10));
+    assert_eq!(state.expiry(limit), Some(start + Duration::from_secs(15)));
+    state.offer("text".into(), start + Duration::from_secs(11));
+    assert!(
+        state
+            .settle(start + Duration::from_secs(12), delay)
+            .is_some()
+    );
+    assert_eq!(state.expiry(limit), None);
+}
+#[test]
+fn select_timeout_defaults_short_and_accepts_no_limit() {
+    assert_eq!(Config::default().select_timeout_seconds, 5);
+    let missing: Config = serde_json::from_str("{}").unwrap();
+    assert_eq!(missing.select_timeout_seconds, 5);
+    for seconds in [0, 1, 60] {
+        let config = Config {
+            select_timeout_seconds: seconds,
+            ..Config::default()
+        };
+        config.validate().unwrap();
+    }
+    let long = Config {
+        select_timeout_seconds: 61,
+        ..Config::default()
+    };
+    assert!(long.validate().is_err());
+}
+#[test]
 fn continuous_deduplicates_and_clear_cancels_pending() {
     let mut state = SelectionState::default();
     let now = Instant::now();

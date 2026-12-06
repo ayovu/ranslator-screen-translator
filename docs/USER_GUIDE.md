@@ -27,7 +27,7 @@ Both bundles contain Tesseract, the English OCR model, Qt and required native li
 | Action | Default shortcut | Behaviour |
 | --- | --- | --- |
 | Translate selection | `Alt+Shift+C` (Option+Shift+C on a Mac) | Select text in another app first, then press it to translate that selection. |
-| Translate next selection | `Ctrl+Alt+R` | Press it, then select text in another app: the next settled selection is translated, then it stops. Press it again (or `Esc` in the translator) to stop waiting. |
+| Translate next selection | `Ctrl+Alt+R` | Press it, then select text in another app within 5 seconds: the next settled selection is translated, then it stops. If nothing is selected in time it stops waiting by itself. Press it again (or `Esc` in the translator) to stop sooner. |
 | Auto translate | `Ctrl+Alt+Y` | Translate every new selection in other apps until you press it again (or `Esc` in the translator). |
 | Snapshot | `Ctrl+Alt+O` | Capture the current monitor where supported, then click or drag across recognized words. |
 | Show translator | unbound | Show the full translator with its text field focused, or hide it when it is in front, like a click on the tray icon. |
@@ -65,6 +65,18 @@ off, leaving the action without a shortcut (the button, tray and menu entries ke
 **Reset to defaults** restores every default chord with a single press. Recording suppresses Ranslator's own
 shortcut actions. Desktop-reserved keys may be intercepted; a portal-assigned
 shortcut whose actual keys are unknown is reported instead of guessed.
+
+Three timings on the same page decide how the shortcuts and selections behave; each is explained
+under its field. **Translate next selection waits** (a slider, 1–60 seconds or **No limit**;
+default 5 s, `select_timeout_seconds`, 0 = no limit) is how long Translate next selection waits
+for you to select text before it stops by itself, so a shortcut pressed by accident, such as
+`Shift` twice while typing, does not translate text you select much later. While it waits, the
+translator's status line counts the seconds down (`Select text in another app within 4 s…`) and
+then says that it stopped waiting; a selection that is still settling when the time runs out is
+still translated. **Time between presses** (150–2000 ms, default 450, `tap_window_ms`) is the
+longest pause between the presses of a 2- or 3-press shortcut: shorter means fewer accidental
+triggers while typing. **Wait for selection to settle** (100–3000 ms, default 500,
+`selection_delay_ms`) is how long a selection must stay unchanged before it is translated.
 
 **History:** the clock button in the translator header, or `Ctrl+H`, opens your translation history: translations from the translator, selections and Snapshot cards, newest first, each with its languages, where it came from and when. Type to search both the original and the translation. Click an entry to show it in the translator again without a new request; hover it to copy the translation, star it or delete it. Translate as you type keeps one entry per text while you edit it, and repeating the latest translation adds nothing. Screen translate fills a whole screen at once and is not recorded. **Searches** lists your image searches from Search screen area, each with its picture; click one to open it again, or delete it. **Clear all** asks before deleting everything, image searches and their pictures included. History is stored only on this computer in `$XDG_DATA_HOME/ranslator/history.jsonl` (normally `~/.local/share/ranslator/`), readable only by you; image searches are in `searches.jsonl` beside it, with their pictures (at most 512 px, the newest 200 searches) in `searches/`; it stores text longer than 8 KB shortened. Empty `history.jsonl.lock` and `searches.jsonl.lock` files beside them let a second Ranslator process, such as one started by `ranslator --snapshot`, change the history without losing another process's entries. **Settings → History** chooses what is kept and for how long: **Keep history** turns saving on or off (existing entries stay until cleared); **What to keep** saves **Translations** (the text and its translation) and **Image searches** (a picture of the searched area and the results link) separately; Snapshot and Translate screen keep no screenshots, only the text you translate. **Keep for** deletes entries older than 1 day, 7, 30 or 90 days or 1 year (`history.keep_days`, 0 = forever, the default); **Most entries** keeps the newest 10–5000 translations (`history.max_entries`, default 500; image searches at most 200); **Most disk space** caps the translations, searches and pictures together at 10 MB–1 GB (`history.max_megabytes`, default 100). When a limit is reached the oldest entries go first; starred translations are never deleted by a limit but count toward the disk space. The limits apply at startup, when settings are saved and with each new entry. The page shows how many translations, starred entries and image searches are saved and how much space they use, with **Open folder** and **Clear history…** (press twice to confirm). `history.save_translations` and `history.save_searches` store the two kinds; settings files without these keys use the defaults.
 

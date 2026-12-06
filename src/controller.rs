@@ -402,11 +402,28 @@ impl App {
         self.listening();
     }
     fn listening(&self) {
-        crate::emit(
-            json!({"type":"listening", "generation":self.listen_generation,
-                "accessibility":self.accessibility_selection,
-                "mode":match self.selection.mode { ListenMode::Off=>"off", ListenMode::Once=>"once", ListenMode::Continuous=>"continuous" }}),
-        );
+        let mut message = json!({"type":"listening", "generation":self.listen_generation,
+            "accessibility":self.accessibility_selection,
+            "mode":match self.selection.mode { ListenMode::Off=>"off", ListenMode::Once=>"once", ListenMode::Continuous=>"continuous" }});
+        // The translator counts the time left down; without it, the wait has no limit.
+        if let Some(at) = self.selection.expiry(self.select_timeout()) {
+            message["expires_in_ms"] =
+                json!(at.saturating_duration_since(Instant::now()).as_millis() as u64);
+        }
+        crate::emit(message);
+    }
+    fn select_timeout(&self) -> Duration {
+        Duration::from_secs(self.config.select_timeout_seconds)
+    }
+    /// Translate next selection stops waiting when nothing was selected in time, so a shortcut
+    /// pressed by accident does not translate a selection made much later.
+    fn expire_wait(&mut self, now: Instant) {
+        let limit = self.select_timeout();
+        if !self.selection.expire(now, limit) {
+            return;
+        }
+        self.arm(ListenMode::Off);
+        crate::emit(json!({"type":"listen_expired", "seconds":limit.as_secs()}));
     }
     fn selection_event(&mut self, id: u64, result: Result<String, String>) {
         if id != self.listen_generation || self.selection.mode == ListenMode::Off {
@@ -608,7 +625,14 @@ pub fn run(config: Config, tx: Sender<Event>, rx: Receiver<Event>) {
     history::enforce_limits(&app.config);
     loop {
         let delay = Duration::from_millis(app.config.selection_delay_ms);
-        let event = if let Some(deadline) = app.selection.deadline(delay) {
+        let wake = [
+            app.selection.deadline(delay),
+            app.selection.expiry(app.select_timeout()),
+        ]
+        .into_iter()
+        .flatten()
+        .min();
+        let event = if let Some(deadline) = wake {
             match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
                 Ok(e) => Some(e),
                 Err(mpsc::RecvTimeoutError::Timeout) => None,
@@ -918,6 +942,8 @@ pub fn run(config: Config, tx: Sender<Event>, rx: Receiver<Event>) {
             }
             app.listening();
             app.selected(text);
+        } else {
+            app.expire_wait(Instant::now());
         }
     }
 }
@@ -944,6 +970,31 @@ mod tests {
         assert_eq!(app.jobs.generation, 0);
         app.selection_read(&json!({"text":"Bonjour tout le monde"}));
         assert_eq!(app.jobs.generation, 1);
+    }
+
+    #[test]
+    fn translate_next_selection_stops_waiting_after_its_time_limit() {
+        let (tx, _) = mpsc::channel();
+        let config = Config {
+            select_timeout_seconds: 2,
+            ..Config::default()
+        };
+        let mut app = new_app(config, tx);
+        app.action("once");
+        assert_eq!(app.selection.mode, ListenMode::Once);
+        let generation = app.listen_generation;
+        let expiry = app.selection.expiry(app.select_timeout()).unwrap();
+        app.expire_wait(expiry - Duration::from_millis(1));
+        assert_eq!(app.selection.mode, ListenMode::Once);
+        app.expire_wait(expiry);
+        assert_eq!(app.selection.mode, ListenMode::Off);
+        // A late event of the old listener is ignored.
+        assert_eq!(app.listen_generation, generation + 1);
+        app.selection_event(generation, Ok("Selected much later".into()));
+        assert!(app.selection.deadline(Duration::ZERO).is_none());
+        // Pressed again, the shortcut waits anew.
+        app.action("once");
+        assert_eq!(app.selection.mode, ListenMode::Once);
     }
 
     #[test]
