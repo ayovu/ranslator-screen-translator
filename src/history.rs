@@ -1140,6 +1140,7 @@ mod tests {
                 time: now - days * DAY - index as u64,
                 engine: "yandex".into(),
                 url: String::new(),
+                session: String::new(),
             };
             let mut picture = PNG.to_vec();
             picture.resize(*bytes, 0);
