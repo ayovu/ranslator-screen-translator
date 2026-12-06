@@ -122,6 +122,9 @@ pub struct Config {
     /// Optional contact address sent to MyMemory (`de=`) to raise its free daily quota.
     /// Empty by default; only the MyMemory provider sends it.
     pub email: String,
+    /// How long Ollama keeps the translation model loaded after a request: `5m`, `30m`
+    /// (default), `2h`, or `quit` (until Ranslator quits). See `provider::KEEP_ALIVE`.
+    pub ollama_keep_alive: String,
     /// The first-run welcome card was dismissed. A new installation (no settings file) starts
     /// with `false`; a settings file written before this field existed belongs to someone who
     /// already uses the app, so a missing field reads as `true`.
@@ -132,7 +135,7 @@ pub struct Config {
     pub last_target: String,
     /// Up to [`RECENT_TARGETS`] hand-chosen target languages for the one-click chips.
     pub recent_targets: Vec<String>,
-    /// Replaces built-in service URLs (`ollama`, `google`, `mymemory`) for tests. Never read
+    /// Replaces built-in service URLs (`ollama`, `google`, `yandex`, `mymemory`) for tests. Never read
     /// from or written to settings, so stale saved URLs cannot redirect these services.
     #[serde(skip)]
     pub service_endpoints: BTreeMap<String, String>,
@@ -209,6 +212,7 @@ impl Default for Config {
             reduce_motion: false,
             formality: String::new(),
             email: String::new(),
+            ollama_keep_alive: "30m".into(),
             welcome_shown: false,
             last_target: "auto".into(),
             recent_targets: vec![],
@@ -441,6 +445,9 @@ impl Config {
         }
         if !crate::provider::PROVIDERS.contains(&self.provider.as_str()) {
             bail!("Unknown translation provider.");
+        }
+        if !crate::provider::KEEP_ALIVE.contains(&self.ollama_keep_alive.as_str()) {
+            bail!("Choose how long Ollama keeps the model loaded.");
         }
         if !["", "prefer_more", "prefer_less"].contains(&self.formality.as_str()) {
             bail!("Choose default, more formal, or less formal wording.");

@@ -34,6 +34,23 @@ pub enum Event {
 }
 /// How long typed text must stay unchanged before its dictionary entry is looked up.
 const DICTIONARY_TYPING_PAUSE_MS: u64 = 700;
+/// A local model is being loaded in the background; see [`warm_up`].
+static WARMING: AtomicBool = AtomicBool::new(false);
+
+/// Loads the local Ollama model in the background when `resolved` translates with one, so the
+/// first translation does not wait for the model to load. At most one load runs at a time.
+fn warm_up(resolved: &Config) {
+    if resolved.provider != "ollama" || WARMING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let resolved = resolved.clone();
+    std::thread::spawn(move || {
+        if let Err(error) = provider::warm_up(&resolved) {
+            eprintln!("Ranslator: could not load the Ollama model in advance: {error:#}");
+        }
+        WARMING.store(false, Ordering::Release);
+    });
+}
 
 /// Waits `pause`, returning false as soon as the job is cancelled.
 fn settle(cancel: &Cancellation, pause: Duration) -> bool {
@@ -120,7 +137,14 @@ impl Jobs {
                     // A request replaced by a newer one (typing, a new selection) is not history.
                     .inspect(|r| if !cancel.load(Ordering::Relaxed) { history::record(&config, history::origin(&request_id), &text, (&source, &target), r) })
                     .inspect(|r| lookup = dictionary::Request::new(&config, &text, r, &request_id))
-                    .map(|r| json!({"type":"translation", "text":r.text, "source":r.source, "target":r.target, "provider":r.provider})),
+                    .map(|r| {
+                        let mut value = json!({"type":"translation", "text":r.text, "source":r.source, "target":r.target, "provider":r.provider});
+                        // Automatic mode used a fallback: say which engine and why.
+                        if let Some(notice) = provider::fallback_notice(&config, &r.provider) {
+                            value["notice"] = json!(notice);
+                        }
+                        value
+                    }),
                 Work::Ocr(path) => ocr::recognize(&config, std::path::Path::new(&path), &cancel).map(|words| json!({"type":"ocr", "path":path, "words":words})),
             };
             let mut value =
@@ -477,6 +501,7 @@ pub fn run(config: Config, tx: Sender<Event>, rx: Receiver<Event>) {
                             app.resolved = provider::resolve_auto(&app.config);
                             app.provider_label();
                             ocr::warm_up(&app.config);
+                            warm_up(&app.resolved);
                             #[cfg(target_os = "linux")]
                             if std::env::var_os("WAYLAND_DISPLAY").is_some() {
                                 let keys = tx.clone();
@@ -496,8 +521,13 @@ pub fn run(config: Config, tx: Sender<Event>, rx: Receiver<Event>) {
                             app.ocr_jobs.stop();
                             app.regions.stop();
                             app.packs_cancel.store(true, Ordering::Relaxed);
+                            // "Keep the model loaded: until Ranslator quits" ends here.
+                            provider::unload_models();
                             break;
                         }
+                        // The full translator opened: the local model may have been unloaded
+                        // since the last translation; load it while the user types.
+                        "translator_shown" => warm_up(&app.resolved),
                         "action" => app.action(value["action"].as_str().unwrap_or("")),
                         "shortcut" => app.shortcut(value["action"].as_str().unwrap_or("")),
                         "shortcut_recording" => {
@@ -662,6 +692,7 @@ pub fn run(config: Config, tx: Sender<Event>, rx: Receiver<Event>) {
                                     app.config = config;
                                     app.resolved = provider::resolve_auto(&app.config);
                                     ocr::warm_up(&app.config);
+                                    warm_up(&app.resolved);
                                     crate::emit(
                                         json!({"type":"config_saved", "config":app.config}),
                                     );

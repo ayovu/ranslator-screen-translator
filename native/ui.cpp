@@ -37,6 +37,14 @@
 #include <KGlobalAccel>
 #include <KGlobalShortcutInfo>
 #endif
+#ifdef Q_OS_UNIX
+#include <QSocketNotifier>
+#include <cerrno>
+#include <csignal>
+#include <fcntl.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
 
 using Callback = void (*)(const char *);
 static Callback callback = nullptr;
@@ -53,6 +61,51 @@ static void quitApplication() {
     quitting = true;
     qApp->quit();
 }
+#ifdef Q_OS_UNIX
+// SIGTERM (logout, `kill`), SIGINT (Ctrl+C) and SIGHUP (a closed terminal) quit like Quit in the
+// tray menu, so the screenshot folder and the instance lock are cleaned up and the core stops
+// its work. The handler only writes a byte; the event loop quits. A second signal while
+// quitting ends the process at once, as without a handler.
+static int quitSignalPipe[2] = {-1, -1};
+static volatile sig_atomic_t quitSignals = 0;
+static void onQuitSignal(int signal) {
+    if (quitSignals++ > 0) {
+        ::signal(signal, SIG_DFL);
+        ::raise(signal);
+        return;
+    }
+    const int saved = errno;
+    const char byte = 1;
+    [[maybe_unused]] const auto written = ::write(quitSignalPipe[1], &byte, 1);
+    errno = saved;
+}
+static void quitOnSignals() {
+    if (::socketpair(AF_UNIX, SOCK_STREAM, 0, quitSignalPipe) != 0)
+        return;
+    for (const int end : quitSignalPipe)
+        ::fcntl(end, F_SETFD, FD_CLOEXEC);
+    ::fcntl(quitSignalPipe[1], F_SETFL, O_NONBLOCK);
+    auto *notifier = new QSocketNotifier(quitSignalPipe[0], QSocketNotifier::Read, qApp);
+    QObject::connect(notifier, &QSocketNotifier::activated, qApp, [notifier] {
+        char byte;
+        [[maybe_unused]] const auto read = ::read(quitSignalPipe[0], &byte, 1);
+        notifier->setEnabled(false);
+        send({{"type", "quit"}});
+        quitApplication();
+    });
+    struct sigaction action = {};
+    action.sa_handler = onQuitSignal;
+    sigemptyset(&action.sa_mask);
+    action.sa_flags = SA_RESTART;
+    for (const int signal : {SIGTERM, SIGINT, SIGHUP}) {
+        struct sigaction previous = {};
+        // A signal ignored by whoever started Ranslator (nohup) stays ignored.
+        if (::sigaction(signal, nullptr, &previous) == 0 && previous.sa_handler == SIG_IGN)
+            continue;
+        ::sigaction(signal, &action, nullptr);
+    }
+}
+#endif
 // Settings → Restart now starts a new process with the old one's process ID in this variable
 // (src/main.rs takes it out of the environment and passes it on as "_restart_after"). The new
 // process tells the old instance that it runs, so the old one quits, and waits until the old
@@ -2456,6 +2509,8 @@ class QuickPopup : public GlassWindow {
         // The pickers below state the route: "Auto · ZH → Auto · English".
         translatedRoute(source, value);
         caption->setText(UiText::tr("TRANSLATION"));
+        // Automatic mode used another engine: which one, and why.
+        caption->setToolTip(value["notice"].toString());
         if (languageValue(target) == "auto") {
             const QSignalBlocker blocker(target);
             target->setItemText(0, Languages::automaticTarget(value["target"].toString()));
@@ -3369,13 +3424,14 @@ class Window : public GlassWindow {
         if (provider == "auto")
             return UiText::tr("Automatic mode translates on this computer with Ollama when it is "
                               "installed. Otherwise the text you translate is sent to Google "
-                              "Translate or MyMemory.");
+                              "Translate, Yandex Translate or MyMemory.");
         if (provider == "ollama")
             return UiText::tr("Translations stay on this computer with Ollama.");
         if (provider == "cli")
             return UiText::tr("Translations run through your local command, which may contact "
                               "its own online service.");
         const QHash<QString, QString> names{{"google", "Google Translate"},
+                                            {"yandex", "Yandex Translate"},
                                             {"deepl", "DeepL"},
                                             {"lingva", "Lingva"},
                                             {"mymemory", "MyMemory"}};
@@ -4642,9 +4698,11 @@ class Window : public GlassWindow {
         auto *provider = new GlassComboBox;
         provider->setObjectName("providerSelect");
         for (auto item : QList<QPair<QString, QString>>{
-                 {UiText::tr("Automatic · local Ollama, otherwise Google, then MyMemory"), "auto"},
+                 {UiText::tr("Automatic · local Ollama, otherwise Google, Yandex, then MyMemory"),
+                  "auto"},
                  {UiText::tr("Ollama · local models"), "ollama"},
                  {UiText::tr("Google Translate · free online, no account"), "google"},
+                 {UiText::tr("Yandex Translate · free online, no account"), "yandex"},
                  {UiText::tr("DeepL · API key (Free or Pro)"), "deepl"},
                  {UiText::tr("Compatible LLM API"), "compatible"},
                  {"LibreTranslate", "libretranslate"},
@@ -4735,6 +4793,17 @@ class Window : public GlassWindow {
         timeout->setSuffix(UiText::tr(" seconds"));
         timeout->setValue(config["timeout_seconds"].toInt());
         providers->addRow(UiText::tr("Request timeout"), timeout);
+        // Loading a local model takes seconds; Ollama unloads it after this long without use.
+        auto *keepAlive = new GlassComboBox;
+        keepAlive->setObjectName("ollamaKeepAlive");
+        keepAlive->setAccessibleName(UiText::tr("Keep the model loaded"));
+        keepAlive->addItem(UiText::tr("5 minutes"), "5m");
+        keepAlive->addItem(UiText::tr("30 minutes"), "30m");
+        keepAlive->addItem(UiText::tr("2 hours"), "2h");
+        keepAlive->addItem(UiText::tr("Until Ranslator quits"), "quit");
+        keepAlive->setCurrentIndex(
+            std::max(0, keepAlive->findData(config["ollama_keep_alive"].toString("30m"))));
+        providers->addRow(UiText::tr("Keep the model loaded"), keepAlive);
         auto *privacy = label("", "muted");
         privacy->setWordWrap(true);
         providers->addRow(privacy);
@@ -4848,20 +4917,27 @@ class Window : public GlassWindow {
             providers->setRowVisible(cli, cli->isEnabled());
             providers->setRowVisible(args, args->isEnabled());
             providers->setRowVisible(timeout, id != "auto" && id != "mymemory");
+            providers->setRowVisible(keepAlive, id == "auto" || id == "ollama");
             privacy->setText(
                 id == "auto"
                     ? UiText::tr(
                           "Uses a local Ollama model when one is installed; your text then "
                           "stays on this device, and its errors are shown instead of trying "
                           "online services. Without a local model, selected text is sent online "
-                          "to Google Translate, then MyMemory. The widget shows which provider "
-                          "answered.")
+                          "to Google Translate, then Yandex Translate, then MyMemory; an engine "
+                          "that blocks your network is skipped for a few minutes. The widget "
+                          "shows which provider answered.")
                 : id == "ollama"
                     ? UiText::tr("Models run on your Ollama server. Use localhost to keep your "
                                  "words on this device.")
                 : id == "google"
                     ? UiText::tr("Selected text is sent to Google without an account; Google's "
                                  "terms and privacy policy apply. Long text is sent in parts. "
+                                 "Screenshots are processed on your device.")
+                : id == "yandex"
+                    ? UiText::tr("Selected text is sent to Yandex without an account, through the "
+                                 "service Yandex Browser uses to translate pages; Yandex's terms "
+                                 "and privacy policy apply. Long text is sent in parts. "
                                  "Screenshots are processed on your device.")
                 : id == "deepl"
                     ? UiText::tr("Selected text is sent to DeepL with your API key. Keys ending "
@@ -5334,6 +5410,7 @@ class Window : public GlassWindow {
             candidate["timeout_seconds"] = timeout->value();
             candidate["formality"] = formality->currentData().toString();
             candidate["email"] = email->text().trimmed();
+            candidate["ollama_keep_alive"] = keepAlive->currentData().toString();
             profiles->insert(*activeProfile, readProfile());
             for (auto it = profiles->begin(); it != profiles->end(); ++it) {
                 const auto arguments = it.value().toObject()["cli_args"];
@@ -5501,6 +5578,9 @@ class Window : public GlassWindow {
     }
     void showEvent(QShowEvent *e) override {
         GlassWindow::showEvent(e);
+        // A local model unloaded since the last translation is loaded while the user types.
+        if (!smokeMode)
+            send({{"type", "translator_shown"}});
         // Opened while a capture mode runs (from the tray, or with a result): it is back, and
         // hiding it again before the mode ends is the user's choice. The windows that return
         // after the mode leave it active.
@@ -6578,7 +6658,11 @@ class Window : public GlassWindow {
             const auto answered = value["provider"].toString();
             if (!answered.isEmpty() && !providerLabel->text().startsWith(answered))
                 providerLabel->setText(answered);
-            setStatus(UiText::tr("Ready · Change the target language to translate again."));
+            // "Google Translate is limiting requests from this network — used Yandex …"
+            const auto notice = value["notice"].toString();
+            setStatus(notice.isEmpty()
+                          ? UiText::tr("Ready · Change the target language to translate again.")
+                          : notice);
         } else if (type == "error") {
             if (value.contains("request_id") &&
                 value["request_id"].toString() != translationRequest)
@@ -6843,6 +6927,10 @@ extern "C" int ranslator_ui_run(const char *settings, Callback cb, bool backgrou
         server.setSocketOptions(QLocalServer::UserAccessOption);
         server.listen(instanceSocket);
     }
+#ifdef Q_OS_UNIX
+    if (!smoke)
+        quitOnSignals();
+#endif
     Design::initialize();
     Design::configure(startup);
     window = new Window(startup, smoke);

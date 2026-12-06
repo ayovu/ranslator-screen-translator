@@ -10,6 +10,7 @@
   "cli_program": "",
   "cli_args": [],
   "timeout_seconds": 90,
+  "ollama_keep_alive": "30m",
   "once": {
     "sequence": "Ctrl+Alt+R",
     "taps": 1

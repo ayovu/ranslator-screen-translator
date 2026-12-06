@@ -97,6 +97,11 @@ fn run() -> Result<()> {
         Some("--translate") => {
             let mut text = String::new();
             std::io::stdin().take(65_537).read_to_string(&mut text)?;
+            // A one-shot command cannot unload a model kept "until Ranslator quits".
+            let mut config = config.clone();
+            if config.ollama_keep_alive == "quit" {
+                config.ollama_keep_alive = "5m".into();
+            }
             let result = provider::translate(
                 &config,
                 &text,
@@ -192,6 +197,13 @@ fn run() -> Result<()> {
             ""
         },
     )?;
+    // Screenshot folders of a Ranslator that was killed. Render-only runs leave them alone.
+    if !args
+        .first()
+        .is_some_and(|arg| matches!(arg.as_str(), "--smoke-test" | "--design-preview" | "--quit"))
+    {
+        ranslator::tempdirs::clean_up_at_startup();
+    }
     let worker = std::thread::spawn(move || controller::run(config, tx, rx));
     #[cfg(not(core_only))]
     let status = unsafe {

@@ -907,6 +907,31 @@ class UiTests : public QObject {
         QCOMPARE(sent["config"].toObject()["cli_args"].toArray(), QJsonArray({"run", "--custom"}));
         dialog->close();
     }
+    void local_model_keep_alive_is_offered_for_ollama_and_automatic() {
+        Window window(defaults(), true);
+        named(&window, "Open settings")->click();
+        auto *dialog = window.findChild<QDialog *>();
+        named(dialog, "Translation")->click();
+        auto *provider = dialog->findChild<QComboBox *>("providerSelect");
+        auto *keepAlive = dialog->findChild<QComboBox *>("ollamaKeepAlive");
+        auto shown = [dialog](QWidget *field) { return field->isVisibleTo(dialog); };
+        QVERIFY(keepAlive);
+        QCOMPARE(provider->currentData().toString(), QString("auto"));
+        QVERIFY(shown(keepAlive));
+        QCOMPARE(keepAlive->currentData().toString(), QString("30m"));
+        QCOMPARE(keepAlive->count(), 4);
+        provider->setCurrentIndex(provider->findData("google"));
+        QVERIFY(!shown(keepAlive));
+        provider->setCurrentIndex(provider->findData("ollama"));
+        QVERIFY(shown(keepAlive));
+        keepAlive->setCurrentIndex(keepAlive->findData("quit"));
+        named(dialog, "Save")->click();
+        const auto saved = sent["config"].toObject();
+        QCOMPARE(saved["provider"].toString(), QString("ollama"));
+        QCOMPARE(saved["ollama_keep_alive"].toString(), QString("quit"));
+        window.receive({{"type", "config_saved"}, {"config", saved}});
+        dialog->close();
+    }
     void provider_profiles_keep_endpoints_credentials_models_and_timeouts_separate() {
         auto config = defaults();
         config["provider"] = "compatible";
@@ -972,6 +997,48 @@ class UiTests : public QObject {
         QCOMPARE(key->text(), "test-only-token:fx");
         QCOMPARE(formality->currentData().toString(), QString("prefer_less"));
         dialog->close();
+    }
+    void yandex_needs_no_key_or_url() {
+        Window window(defaults(), true);
+        named(&window, "Open settings")->click();
+        auto *dialog = window.findChild<QDialog *>();
+        named(dialog, "Translation")->click();
+        auto *provider = dialog->findChild<QComboBox *>("providerSelect");
+        auto shown = [dialog](QWidget *field) { return field->isVisibleTo(dialog); };
+        // Yandex follows Google and, like it, needs no key or URL.
+        QCOMPARE(provider->findData("yandex"), provider->findData("google") + 1);
+        provider->setCurrentIndex(provider->findData("yandex"));
+        QVERIFY(!shown(dialog->findChild<QLineEdit *>("providerKey")));
+        QVERIFY(!shown(dialog->findChild<QLineEdit *>("providerEndpoint")));
+        QVERIFY(!shown(dialog->findChild<QComboBox *>("providerModel")));
+        named(dialog, "Save")->click();
+        const auto saved = sent["config"].toObject();
+        QCOMPARE(saved["provider"].toString(), QString("yandex"));
+        window.receive({{"type", "config_saved"}, {"config", saved}});
+        dialog->close();
+    }
+    void automatic_fallback_names_the_engine_and_the_reason_in_the_status() {
+        Window window(defaults(), true);
+        QVERIFY(openForText(window));
+        auto *status = window.findChild<QLabel *>("status");
+        const auto notice = QString(
+            "Google Translate is limiting requests from this network — used Yandex Translate.");
+        replaceText(window, "Hello", "Hola");
+        QVERIFY(!status->text().contains("Yandex"));
+        auto *source = window.findChild<QPlainTextEdit *>("sourceText");
+        const int before = countTranslations();
+        source->selectAll();
+        source->insertPlainText("Good morning");
+        QTRY_COMPARE_WITH_TIMEOUT(countTranslations(), before + 1, 2000);
+        window.receive({{"type", "translation"},
+                        {"text", "Buenos días"},
+                        {"source", "en"},
+                        {"target", "es"},
+                        {"provider", "yandex"},
+                        {"notice", notice},
+                        {"request_id", lastTranslationRequest()["request_id"]}});
+        QCOMPARE(status->text(), notice);
+        QVERIFY(window.findChild<QLabel *>("provider")->text().startsWith("yandex"));
     }
     void editing_endpoint_or_reopening_settings_invalidates_inflight_model_lists() {
         auto config = defaults();

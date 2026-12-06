@@ -6,6 +6,10 @@
 // clang-format off
 const char *const BackendMessages::sources[] = {
     //: scripts/extract-rust-messages.py
+    QT_TRANSLATE_NOOP("Messages", "%1 could not translate this — used %2."),
+    //: scripts/extract-rust-messages.py
+    QT_TRANSLATE_NOOP("Messages", "%1 is limiting requests from this network — used %2."),
+    //: scripts/extract-rust-messages.py
     QT_TRANSLATE_NOOP("Messages", "Waiting for previous request to stop…"),
     //: scripts/extract-rust-messages.py
     QT_TRANSLATE_NOOP("Messages", "Working…"),
@@ -21,6 +25,8 @@ const char *const BackendMessages::sources[] = {
     QT_TRANSLATE_NOOP("Messages", "Choose a supported screenshot mode."),
     //: src/config.rs
     QT_TRANSLATE_NOOP("Messages", "Choose default, more formal, or less formal wording."),
+    //: src/config.rs
+    QT_TRANSLATE_NOOP("Messages", "Choose how long Ollama keeps the model loaded."),
     //: src/config.rs
     QT_TRANSLATE_NOOP("Messages", "Choose one or more distinct OCR languages, such as eng or eng+deu."),
     //: src/config.rs
@@ -283,6 +289,14 @@ const char *const BackendMessages::sources[] = {
     QT_TRANSLATE_NOOP("Messages", "MyMemory's free daily quota is used up for this network. It resets in %1 h %2 min. Add an email address in Settings → Translation to raise it, or choose Google Translate or another provider."),
     //: src/provider/mymemory.rs
     QT_TRANSLATE_NOOP("Messages", "The source and target languages are the same. Choose another target language, or the correct source language on the translation card."),
+    //: src/provider/yandex.rs
+    QT_TRANSLATE_NOOP("Messages", "Yandex Translate could not translate this text. Retry, or choose another provider in Settings → Translation."),
+    //: src/provider/yandex.rs
+    QT_TRANSLATE_NOOP("Messages", "Yandex Translate does not support this language pair. Choose another target language, or another provider in Settings → Translation."),
+    //: src/provider/yandex.rs
+    QT_TRANSLATE_NOOP("Messages", "Yandex Translate is temporarily limiting requests from your network. Try again later, or choose another provider."),
+    //: src/provider/yandex.rs
+    QT_TRANSLATE_NOOP("Messages", "Yandex Translate returned no translation. Retry, or choose another provider in Settings → Translation."),
     //: src/runtimes.rs
     QT_TRANSLATE_NOOP("Messages", "CLI output must be UTF-8"),
     //: src/runtimes.rs

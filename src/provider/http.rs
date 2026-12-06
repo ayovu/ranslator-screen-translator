@@ -4,12 +4,39 @@
 use crate::process::{self, Cancellation};
 use anyhow::{Result, bail};
 use serde_json::Value;
-use std::{io::ErrorKind, sync::atomic::Ordering, thread, time::Duration};
+use std::{
+    io::ErrorKind,
+    sync::{Mutex, atomic::Ordering},
+    thread,
+    time::{Duration, Instant},
+};
 
 pub(crate) type Response = ureq::http::Response<ureq::Body>;
 
 pub(crate) const SUGGESTION: &str =
     "Choose Automatic or another provider in Settings → Translation.";
+
+/// How long Automatic mode (and dictionary lookups) leave alone a keyless service that said it
+/// is blocking this network, instead of extending the block with more requests.
+pub const BLOCK_PAUSE: Duration = Duration::from_secs(5 * 60);
+/// Endpoints that recently answered with a block, and when.
+static BLOCKED: Mutex<Vec<(String, Instant)>> = Mutex::new(Vec::new());
+
+/// Whether `endpoint` reported a block less than [`BLOCK_PAUSE`] ago.
+pub fn recently_blocked(endpoint: &str) -> bool {
+    let mut blocked = BLOCKED.lock().unwrap_or_else(|poison| poison.into_inner());
+    blocked.retain(|(_, since)| since.elapsed() < BLOCK_PAUSE);
+    blocked.iter().any(|(url, _)| url == endpoint)
+}
+
+/// Records that `endpoint` blocked this network (`now`), or answered normally again.
+pub(crate) fn set_blocked(endpoint: &str, now: bool) {
+    let mut blocked = BLOCKED.lock().unwrap_or_else(|poison| poison.into_inner());
+    blocked.retain(|(url, _)| url != endpoint);
+    if now {
+        blocked.push((endpoint.into(), Instant::now()));
+    }
+}
 
 /// Fast failures worth repeating once: server hiccups and dropped connections. Timeouts are
 /// not retried because they already consumed the configured waiting time.

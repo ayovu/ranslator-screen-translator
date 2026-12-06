@@ -27,7 +27,21 @@ detected source language (Google code, e.g. `zh-CN`).
   ≤ 4500-character chunks on paragraph, sentence, then whitespace boundaries.
   `sl=auto` is used unless the user picked a source; the detected language is
   reported back. `zh` is sent as `zh-CN`. HTTP 429 means the network is being
-  rate-limited; the error says so and suggests another provider.
+  rate-limited; the error says so and suggests another provider. A redirect to
+  `/sorry/` (or that CAPTCHA page itself) is Google's "unusual traffic" block of the
+  whole network, common behind VPNs and shared addresses; it gets its own message, and
+  Automatic mode skips Google for 5 minutes (`http::BLOCK_PAUSE`) instead of extending
+  the block with more requests.
+- **yandex** (no key): the endpoint Yandex Browser uses to translate pages,
+  `GET browser.translate.yandex.net/api/v1/tr.json/translate?srv=yabrowser&format=html&
+  lang={source-}target&id={session}-0-0&text=…&text=…`. The session ID is random, made
+  once per run as the browser does; nothing is scraped from a page. Only `format=html`
+  works (`text`/`plain` answer 413, POST answers 405), so text is HTML-escaped, every
+  line is its own `text` (line breaks survive; screen translation's `[n]` markers stay
+  on their own lines) and pieces are ≤ 1500 source bytes because they travel in the URL.
+  With only a target in `lang`, Yandex detects the source and reports the pair
+  (`"lang":"en-ru"`). A CAPTCHA redirect (`showcaptcha`), 403/429, or code 401/402/403/429
+  in the body is a block (same 5-minute skip as Google); 501 means an unsupported pair.
 - **deepl** (API key): `api-free.deepl.com` when the key ends in `:fx`,
   otherwise `api.deepl.com`; an explicit Base URL overrides this (proxies).
   `Authorization: DeepL-Auth-Key …`, JSON body `{"text":[…],"target_lang":…}`.
@@ -62,16 +76,55 @@ detected source language (Google code, e.g. `zh-CN`).
 - **Repeated requests**: the last 32 results of machine-translation services
   (not LLMs, so Retry still produces a new attempt) are kept in memory only,
   keyed without credentials, so Auto translate does not spend quota twice.
-- **bing / yandex**: not added. Their free web paths need scraped, frequently
-  rotated tokens (`IG`/`IID`, `sid`); official APIs need keys plus regions.
-  Microsoft Translator with a key can be added later as a separate provider.
+- **bing / microsoft**: not added. Microsoft's keyless Edge path
+  (`edge.microsoft.com/translate/auth` → `api-edge.cognitive.microsofttranslator.com`)
+  answered 404 for the token in 2026-12, and the API refuses requests without one (401).
+  Bing's web translator still works, but only with `IG`, `IID`, `key` and `token`
+  scraped from a 600 KB `bing.com/translator` page plus its cookies, which rotate and
+  break; the official API needs a key and a region.
+- **Keyless services checked 2026-12 from a VPN address that Google blocks** (≤ 10
+  plain test requests each, no Google requests): Yandex Browser endpoint — works
+  (`{"code":200,"lang":"en-ru","text":["Сегодня хорошая погода.",…]}`, also with
+  Ranslator's own `ureq` user agent and with source detection); Bing web — works only
+  with scraped tokens; Microsoft Edge token — 404; Lingva (`lingva.ml` 503,
+  `lingva.lunar.icu` expired certificate, `translate.plausibility.cloud` 502,
+  `lingva.garudalinux.org` Cloudflare check, `lingva.dialectapp.org` 500);
+  SimplyTranslate (`simplytranslate.org` empty answer, three others with broken TLS or
+  DNS); LibreTranslate (`libretranslate.com` needs a key, `libretranslate.de` redirects
+  to a web page, `translate.terraprint.co` 502, `translate.fedilab.app` 403,
+  `lt.vern.cc` bad certificate); MyMemory — anonymous daily quota used up.
 - **Automatic** uses local Ollama when a model is installed, and otherwise the
-  online chain Google → MyMemory. Text that Automatic mode sends to a local
+  online chain Google → Yandex → MyMemory. Text that Automatic mode sends to a local
   model never moves online: an Ollama failure is reported with a hint to choose
-  Google or MyMemory explicitly. In the online chain, any failure except
+  Google, Yandex or MyMemory explicitly. In the online chain, any failure except
   cancellation tries the next engine, and the result reports which provider
-  produced it (`Translation.provider`, shown in the widget's provider label).
-  Explicitly chosen providers never fall back; their errors name alternatives.
+  produced it (`Translation.provider`, shown in the widget's provider label). When a
+  fallback answered, the translation message carries a `notice`
+  (`provider::fallback_notice`) for the status line: "Google Translate is limiting
+  requests from this network — used Yandex Translate." when Google reported a block,
+  otherwise "… could not translate this — used …". An engine that reported a block is
+  skipped without a request for 5 minutes, so a blocked network costs one quick request
+  per engine every 5 minutes. Lingva and LibreTranslate are not in the chain: no
+  public instance answered (see above). Explicitly chosen providers never fall back;
+  their errors name alternatives, and they are always asked, so Retry shows when a block
+  is over.
+- **Ollama keep-alive and warm-up**: the first translation after Ollama unloaded the
+  model waits for it to load (Ollama's default `keep_alive` is 5 minutes). Measured
+  2026-12 on the development machine (GPU, model files in the page cache), request to
+  `/api/chat` with the translation prompt: `qwen2.5:3b` 1.99 s cold (1.85 s of it
+  loading) vs 0.09 s loaded; `qwen3.5:4b` 1.86 s cold (1.65 s loading) vs 0.14 s.
+  After a warm-up request at startup the first translation took 0.15 s / 0.21 s. On a
+  CPU-only machine or with the model files not cached, loading takes several seconds
+  to tens of seconds. Therefore every Ollama request sends `keep_alive` from the
+  setting **Keep the model loaded** (`ollama_keep_alive`: `5m`, `30m` (default), `2h`, or
+  `quit` = `-1`, until Ranslator quits). When Ranslator starts with Ollama (or Automatic
+  resolving to it), after Settings are saved, and when the full translator opens, a
+  background warm-up checks `/api/ps` and, if the model is not loaded, sends
+  `/api/generate` with only `model` and `keep_alive` (no prompt: Ollama only loads the
+  model). On quit, models kept "until Ranslator quits" are unloaded with `keep_alive: 0`;
+  a signal (SIGTERM/SIGINT/SIGHUP) quits the same way. A model loaded at login stays in
+  memory (VRAM) for the chosen time even if nothing is translated; choose 5 minutes to
+  free it sooner.
 - **Retries**: one retry after 300 ms for HTTP 500/502/503 and connection
   reset/abort/EOF. Timeouts are not retried. Cancellation is checked before
   every request, between chunks, between retries and between chain steps.

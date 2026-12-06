@@ -30,6 +30,9 @@ OUTPUT = ROOT / "native" / "rust_messages.cpp"
 EXTRA = [
     "Waiting for previous request to stop…",
     "Working…",
+    # provider::fallback_notice, the "notice" of translation messages.
+    "%1 is limiting requests from this network — used %2.",
+    "%1 could not translate this — used %2.",
 ]
 # Files whose text never reaches the interface (CLI usage, diagnostics printed to a terminal).
 SKIP_FILES = {"src/main.rs"}

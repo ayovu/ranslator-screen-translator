@@ -18,27 +18,32 @@ pub(crate) mod http;
 pub mod libretranslate;
 pub mod lingva;
 pub mod mymemory;
+pub mod yandex;
 
 /// Provider IDs saved in settings. These are protocol strings and are never translated.
-pub const PROVIDERS: [&str; 9] = [
+pub const PROVIDERS: [&str; 10] = [
     "auto",
     "ollama",
     "compatible",
     "google",
+    "yandex",
     "deepl",
     "lingva",
     "libretranslate",
     "mymemory",
     "cli",
 ];
-/// Engines Automatic mode tries, in order, when no local Ollama model is available.
-const AUTOMATIC_ONLINE: [&str; 2] = ["google", "mymemory"];
+/// Engines Automatic mode tries, in order, when no local Ollama model is available. Google and
+/// Yandex block shared networks (VPNs) now and then, independently of each other; a block makes
+/// Automatic mode skip that engine for a while (`http::BLOCK_PAUSE`). MyMemory's anonymous daily
+/// quota is small, so it comes last.
+const AUTOMATIC_ONLINE: [&str; 3] = ["google", "yandex", "mymemory"];
 /// Automatic mode does not wait a full custom timeout on each online fallback.
 const AUTOMATIC_ONLINE_TIMEOUT: u64 = 30;
 const DEFAULT_OLLAMA: &str = "http://127.0.0.1:11434";
 /// Added to a local model's error in Automatic mode, which never moves that text online.
 const AUTOMATIC_LOCAL_HINT: &str =
-    "Choose Google or MyMemory in Settings → Translation to use an online service.";
+    "Choose Google, Yandex or MyMemory in Settings → Translation to use an online service.";
 
 #[derive(Clone, Debug)]
 pub struct Translation {
@@ -61,6 +66,7 @@ pub fn display_name(provider: &str) -> &str {
         "ollama" => "Ollama",
         "compatible" => "Compatible LLM API",
         "google" => "Google Translate",
+        "yandex" => "Yandex Translate",
         "deepl" => "DeepL",
         "lingva" => "Lingva",
         "libretranslate" => "LibreTranslate",
@@ -300,6 +306,118 @@ fn local_ollama(config: &Config) -> String {
 pub fn local_model() -> Option<String> {
     models(&Config::default()).ok()?.into_iter().next()
 }
+
+/// Values of `Config::ollama_keep_alive`: how long Ollama keeps a model loaded after a request.
+/// `quit` keeps it until Ranslator quits, which then unloads it.
+pub const KEEP_ALIVE: [&str; 4] = ["5m", "30m", "2h", "quit"];
+
+/// Ollama's `keep_alive` for `Config::ollama_keep_alive`. "Until Ranslator quits" is `-1`
+/// (forever); Ranslator then unloads the model itself when it quits ([`unload_models`]).
+pub fn keep_alive(config: &Config) -> Value {
+    match config.ollama_keep_alive.as_str() {
+        "quit" => json!(-1),
+        value if KEEP_ALIVE.contains(&value) => json!(value),
+        _ => json!("30m"),
+    }
+}
+
+/// Ollama models this run asked to stay loaded until Ranslator quits: (server URL, model).
+static KEPT: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+/// Remembers a model asked to stay loaded until Ranslator quits. Any other duration replaces
+/// that request on the server, so the model is forgotten again.
+fn loaded(base: &str, model: &str, config: &Config) {
+    let mut kept = KEPT.lock().unwrap_or_else(|poison| poison.into_inner());
+    kept.retain(|(server, name)| !(server == base && name == model));
+    if config.ollama_keep_alive == "quit" {
+        kept.push((base.into(), model.into()));
+    }
+}
+
+/// The Ollama server and model that `resolved` translates with, when it uses Ollama.
+fn ollama_model(resolved: &Config) -> Option<(String, String)> {
+    if resolved.provider != "ollama" {
+        return None;
+    }
+    let base = if resolved.endpoint.is_empty() {
+        DEFAULT_OLLAMA
+    } else {
+        &resolved.endpoint
+    }
+    .trim_end_matches('/')
+    .to_owned();
+    let model = if resolved.model.is_empty() {
+        models(resolved).ok()?.into_iter().next()?
+    } else {
+        resolved.model.clone()
+    };
+    Some((base, model))
+}
+
+/// Loads the Ollama model that `resolved` translates with, unless it is already loaded, so the
+/// next translation does not wait seconds for it. Returns whether a model was loaded. An
+/// `/api/generate` request without a prompt only loads the model and sets how long it stays;
+/// no text is sent. Other providers are left alone.
+pub fn warm_up(resolved: &Config) -> Result<bool> {
+    let Some((base, model)) = ollama_model(resolved) else {
+        return Ok(false);
+    };
+    validate_endpoint(&base)?;
+    let running: Option<Value> =
+        agent(5)
+            .get(format!("{base}/api/ps"))
+            .call()
+            .ok()
+            .and_then(|mut response| {
+                response
+                    .body_mut()
+                    .with_config()
+                    .limit(1_000_000)
+                    .read_json()
+                    .ok()
+            });
+    let latest = format!("{model}:latest");
+    let is_model = |name: &Value| name == model.as_str() || name == latest.as_str();
+    if running
+        .as_ref()
+        .and_then(|value| value["models"].as_array())
+        .is_some_and(|loaded| {
+            loaded
+                .iter()
+                .any(|entry| is_model(&entry["name"]) || is_model(&entry["model"]))
+        })
+    {
+        return Ok(false);
+    }
+    // Remembered first: quitting while the model loads still unloads it.
+    loaded(&base, &model, resolved);
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    post(
+        &agent(resolved.timeout_seconds),
+        &format!("{base}/api/generate"),
+        &resolved.key(),
+        &json!({"model": model, "keep_alive": keep_alive(resolved)}),
+        &cancel,
+    )?;
+    Ok(true)
+}
+
+/// Unloads the models this run asked Ollama to keep until Ranslator quits (`keep_alive` 0).
+/// Called when Ranslator quits; failures are ignored, as the server may already be gone.
+pub fn unload_models() {
+    let kept = std::mem::take(&mut *KEPT.lock().unwrap_or_else(|poison| poison.into_inner()));
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    for (base, model) in kept {
+        let _ = post(
+            &agent(3),
+            &format!("{base}/api/generate"),
+            "",
+            &json!({"model": model, "keep_alive": 0}),
+            &cancel,
+        );
+    }
+}
+
 /// Resolves Automatic mode to its first engine: the chosen (or first) local Ollama model if
 /// one is installed, otherwise Google Translate. The result stays marked as automatic, so an
 /// online engine can still fall back along the chain. Other providers are returned unchanged.
@@ -361,6 +479,44 @@ fn chain(resolved: &Config) -> Vec<Config> {
     }
     engines
 }
+/// Whether the keyless engine `id` recently said it is blocking this network.
+fn blocking(config: &Config, id: &str) -> bool {
+    let default = match id {
+        "google" => google::DEFAULT_ENDPOINT,
+        "yandex" => yandex::DEFAULT_ENDPOINT,
+        _ => return false,
+    };
+    http::recently_blocked(
+        config
+            .service_endpoints
+            .get(id)
+            .map_or(default, String::as_str),
+    )
+}
+
+/// Why Automatic mode's translation came from `answered` instead of its first online engine,
+/// for the status line: "Google Translate is limiting requests from this network — used Yandex
+/// Translate." `None` when the first engine answered, or for a local model or a chosen provider.
+pub fn fallback_notice(resolved: &Config, answered: &str) -> Option<String> {
+    let first = resolved.provider.as_str();
+    if !resolved.automatic || first == "ollama" || answered.is_empty() || answered == first {
+        return None;
+    }
+    Some(if blocking(resolved, first) {
+        format!(
+            "{} is limiting requests from this network — used {}.",
+            display_name(first),
+            display_name(answered)
+        )
+    } else {
+        format!(
+            "{} could not translate this — used {}.",
+            display_name(first),
+            display_name(answered)
+        )
+    })
+}
+
 /// Translates into `target` as a preference rather than a demand: a target remembered from an
 /// earlier choice is pointless for text already in that language, which then follows the usual
 /// preferred/fallback rule instead. A confident local guess avoids a wasted request; otherwise
@@ -461,7 +617,7 @@ fn cache_key(
 ) -> Option<String> {
     if !matches!(
         config.provider.as_str(),
-        "google" | "deepl" | "lingva" | "mymemory" | "libretranslate"
+        "google" | "yandex" | "deepl" | "lingva" | "mymemory" | "libretranslate"
     ) {
         return None;
     }
@@ -630,6 +786,9 @@ fn fetch(
                 // Reasoning models (qwen3, deepseek-r1…) otherwise spend the whole token budget
                 // thinking and return empty content; models without thinking ignore `false`.
                 body["think"] = json!(false);
+                // Loading a model takes seconds; keep it loaded as long as the user chose.
+                body["keep_alive"] = keep_alive(config);
+                loaded(base, &model, config);
             } else {
                 body["temperature"] = json!(0.1);
             }
@@ -653,6 +812,7 @@ fn fetch(
             }
         }
         "google" => google::translate(config, text, explicit_source, target, cancel)?,
+        "yandex" => yandex::translate(config, text, explicit_source, target, cancel)?,
         "deepl" => deepl::translate(config, &agent, text, explicit_source, target, cancel)?,
         "lingva" => lingva::translate(config, &agent, text, explicit_source, target, cancel)?,
         "libretranslate" => {
