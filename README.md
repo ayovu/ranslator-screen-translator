@@ -11,7 +11,7 @@ A native Linux app with a Rust core, OCR and a floating translation popup.
 
 - **Select or capture.** Translate text selections, images and otherwise unselectable screen content.
 - **Keep several translations open.** Select multiple regions, move and resize their cards, or expand one for comfortable reading.
-- **Choose your engine.** Ollama, Google Translate (no account), DeepL, OpenAI-compatible APIs, CLI runtimes, LibreTranslate, Lingva or MyMemory.
+- **Choose your engine.** Ollama, Google Translate or Yandex Translate (no account), DeepL, OpenAI-compatible APIs, CLI runtimes, LibreTranslate, Lingva or MyMemory. [Which one?](docs/USER_GUIDE.md#which-engine-should-i-choose)
 - **Make it yours.** Preferred and fallback languages, editable source language, shortcuts, light/dark themes, OCR packs and a start-at-login toggle.
 
 ## Get it
@@ -20,7 +20,7 @@ A native Linux app with a Rust core, OCR and a floating translation popup.
 
 The first public release is being prepared. Linux packages are produced as **AppImage** and **Flatpak**, with Qt, Tesseract and English OCR included. Additional OCR packs include Ukrainian, Japanese, Chinese and Arabic. No LLM weights are downloaded automatically.
 
-Automatic translation uses an available local Ollama model and keeps the text on your device, even when that model fails. Only without a local model does it use Google Translate online, then MyMemory.
+Automatic translation uses an available local Ollama model, kept loaded so the first translation does not wait, and keeps the text on your device, even when that model fails. Only without a local model does it use Google Translate online, then Yandex Translate when Google blocks your network (common behind VPNs), then MyMemory.
 
 Developed on **Arch Linux / KDE Plasma Wayland**. Other Wayland desktops and X11 use their available integrations; shortcuts, monitor capture and blur can differ. **macOS is experimental:** it builds, packages and runs on Apple Silicon with macOS 27, and its desktop checks are still in progress. See the [platform validation notes](docs/PORTABILITY.md).
 
