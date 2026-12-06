@@ -37,6 +37,14 @@
 #include <KGlobalAccel>
 #include <KGlobalShortcutInfo>
 #endif
+#ifdef Q_OS_UNIX
+#include <QSocketNotifier>
+#include <cerrno>
+#include <csignal>
+#include <fcntl.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
 
 using Callback = void (*)(const char *);
 static Callback callback = nullptr;
@@ -53,6 +61,51 @@ static void quitApplication() {
     quitting = true;
     qApp->quit();
 }
+#ifdef Q_OS_UNIX
+// SIGTERM (logout, `kill`), SIGINT (Ctrl+C) and SIGHUP (a closed terminal) quit like Quit in the
+// tray menu, so the screenshot folder and the instance lock are cleaned up and the core stops
+// its work. The handler only writes a byte; the event loop quits. A second signal while
+// quitting ends the process at once, as without a handler.
+static int quitSignalPipe[2] = {-1, -1};
+static volatile sig_atomic_t quitSignals = 0;
+static void onQuitSignal(int signal) {
+    if (quitSignals++ > 0) {
+        ::signal(signal, SIG_DFL);
+        ::raise(signal);
+        return;
+    }
+    const int saved = errno;
+    const char byte = 1;
+    [[maybe_unused]] const auto written = ::write(quitSignalPipe[1], &byte, 1);
+    errno = saved;
+}
+static void quitOnSignals() {
+    if (::socketpair(AF_UNIX, SOCK_STREAM, 0, quitSignalPipe) != 0)
+        return;
+    for (const int end : quitSignalPipe)
+        ::fcntl(end, F_SETFD, FD_CLOEXEC);
+    ::fcntl(quitSignalPipe[1], F_SETFL, O_NONBLOCK);
+    auto *notifier = new QSocketNotifier(quitSignalPipe[0], QSocketNotifier::Read, qApp);
+    QObject::connect(notifier, &QSocketNotifier::activated, qApp, [notifier] {
+        char byte;
+        [[maybe_unused]] const auto read = ::read(quitSignalPipe[0], &byte, 1);
+        notifier->setEnabled(false);
+        send({{"type", "quit"}});
+        quitApplication();
+    });
+    struct sigaction action = {};
+    action.sa_handler = onQuitSignal;
+    sigemptyset(&action.sa_mask);
+    action.sa_flags = SA_RESTART;
+    for (const int signal : {SIGTERM, SIGINT, SIGHUP}) {
+        struct sigaction previous = {};
+        // A signal ignored by whoever started Ranslator (nohup) stays ignored.
+        if (::sigaction(signal, nullptr, &previous) == 0 && previous.sa_handler == SIG_IGN)
+            continue;
+        ::sigaction(signal, &action, nullptr);
+    }
+}
+#endif
 // Settings → Restart now starts a new process with the old one's process ID in this variable
 // (src/main.rs takes it out of the environment and passes it on as "_restart_after"). The new
 // process tells the old instance that it runs, so the old one quits, and waits until the old
@@ -6771,6 +6824,10 @@ extern "C" int ranslator_ui_run(const char *settings, Callback cb, bool backgrou
         server.setSocketOptions(QLocalServer::UserAccessOption);
         server.listen(instanceSocket);
     }
+#ifdef Q_OS_UNIX
+    if (!smoke)
+        quitOnSignals();
+#endif
     Design::initialize();
     Design::configure(startup);
     window = new Window(startup, smoke);

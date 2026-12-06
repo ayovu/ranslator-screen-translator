@@ -12,5 +12,6 @@ pub mod process;
 pub mod provider;
 pub mod snapshot;
 pub mod state;
+pub mod tempdirs;
 
 pub mod runtimes;
