@@ -1863,7 +1863,7 @@
         <translation>Автозапуск изменён, но не удалось сохранить его подтверждённое состояние: %1</translation>
     </message>
     <message>
-        <location filename="../native/capture.cpp" line="+239"/>
+        <location filename="../native/capture.cpp" line="+261"/>
         <source>Select Snapshot area</source>
         <translation>Выберите область снимка</translation>
     </message>
@@ -1909,7 +1909,7 @@
     </message>
     <message>
         <location line="+39"/>
-        <location filename="../native/ui.cpp" line="+6315"/>
+        <location filename="../native/ui.cpp" line="+6424"/>
         <source>Stop</source>
         <translation>Стоп</translation>
     </message>
@@ -2191,7 +2191,7 @@
     </message>
     <message>
         <location line="-39"/>
-        <location filename="../native/visual_search.cpp" line="+596"/>
+        <location filename="../native/visual_search.cpp" line="+597"/>
         <source>Search screen area</source>
         <translation>Поиск по области экрана</translation>
     </message>
@@ -2222,7 +2222,7 @@
         <translation>Потяните, чтобы изменить размер перевода</translation>
     </message>
     <message>
-        <location filename="../native/screen_translate.cpp" line="+72"/>
+        <location filename="../native/screen_translate.cpp" line="+74"/>
         <source>Choose a language, or type any ISO code / language name supported by your provider.</source>
         <translation>Выберите язык или введите любой код ISO или название языка, которые поддерживает сервис.</translation>
     </message>
@@ -2231,7 +2231,7 @@
         <translation type="vanished">Перевод блоков: %1 из %2…</translation>
     </message>
     <message>
-        <location line="+870"/>
+        <location line="+884"/>
         <source>Could not translate the screen.</source>
         <translation>Не удалось перевести экран.</translation>
     </message>
@@ -2244,7 +2244,7 @@
         <translation type="vanished">%1 · Нажмите на блок, чтобы скопировать</translation>
     </message>
     <message>
-        <location line="+453"/>
+        <location line="+456"/>
         <location filename="../native/visual_search.cpp" line="+18"/>
         <source>Move the toolbar</source>
         <translation>Переместить панель</translation>
@@ -2258,7 +2258,7 @@
         <translation type="vanished">%1 · Щелчок — копировать · Двойной щелчок — открыть</translation>
     </message>
     <message>
-        <location line="-433"/>
+        <location line="-436"/>
         <location filename="../native/ui.cpp" line="-185"/>
         <source>ORIGINAL</source>
         <translation>ОРИГИНАЛ</translation>
@@ -2273,16 +2273,17 @@
         <translation type="vanished">%1 · ПЕРЕВОД СКОПИРОВАН</translation>
     </message>
     <message>
-        <location line="+34"/>
-        <location line="+415"/>
+        <location line="+38"/>
+        <location line="+414"/>
+        <location line="+95"/>
         <source>Reading the screen…</source>
         <translation>Чтение экрана…</translation>
     </message>
     <message>
         <location filename="../native/dictate.cpp" line="-1140"/>
-        <location filename="../native/screen_translate.cpp" line="-543"/>
-        <location line="+127"/>
-        <location filename="../native/ui.cpp" line="-4373"/>
+        <location filename="../native/screen_translate.cpp" line="-641"/>
+        <location line="+131"/>
+        <location filename="../native/ui.cpp" line="-4477"/>
         <location line="+761"/>
         <location line="+128"/>
         <location line="+60"/>
@@ -2295,7 +2296,7 @@
         <translation type="vanished">Перевод скопирован</translation>
     </message>
     <message>
-        <location filename="../native/screen_translate.cpp" line="+156"/>
+        <location filename="../native/screen_translate.cpp" line="+157"/>
         <source>Copy original</source>
         <translation>Копировать оригинал</translation>
     </message>
@@ -2308,7 +2309,7 @@
         <translation type="vanished">Весь текст скопирован</translation>
     </message>
     <message>
-        <location line="+225"/>
+        <location line="+223"/>
         <source>Ranslator — translate screen</source>
         <translation>Ranslator — перевод экрана</translation>
     </message>
@@ -2318,12 +2319,12 @@
     </message>
     <message>
         <location line="+59"/>
-        <location line="+401"/>
+        <location line="+453"/>
         <source>Translate the screen into</source>
         <translation>Переводить экран на</translation>
     </message>
     <message>
-        <location line="-392"/>
+        <location line="-444"/>
         <source>Show original</source>
         <translation>Оригинал</translation>
     </message>
@@ -2348,18 +2349,18 @@
         <translation>Закрыть (Esc)</translation>
     </message>
     <message>
-        <location line="+316"/>
+        <location line="+377"/>
         <source>Could not capture the screen.</source>
         <translation>Не удалось сделать снимок экрана.</translation>
     </message>
     <message>
-        <location line="-238"/>
-        <location line="+250"/>
+        <location line="-306"/>
+        <location line="+131"/>
         <source>Could not prepare screenshot.</source>
         <translation>Не удалось подготовить снимок экрана.</translation>
     </message>
     <message>
-        <location line="-363"/>
+        <location line="-237"/>
         <source>Whole screen</source>
         <translation>Весь экран</translation>
     </message>
@@ -2370,13 +2371,13 @@
         <translation>Перевести весь экран</translation>
     </message>
     <message>
-        <location line="+152"/>
+        <location line="+187"/>
         <source>Could not read the selected area</source>
         <translation>Не удалось прочитать выделенную область</translation>
     </message>
     <message>
-        <location line="+265"/>
-        <location filename="../native/ui.cpp" line="+975"/>
+        <location line="+282"/>
+        <location filename="../native/ui.cpp" line="+1079"/>
         <source>Translate into</source>
         <translation>Переводить на</translation>
     </message>
@@ -2447,7 +2448,7 @@
     </message>
     <message>
         <location filename="../native/dictate.cpp" line="+1198"/>
-        <location filename="../native/ui.cpp" line="-4722"/>
+        <location filename="../native/ui.cpp" line="-4826"/>
         <source>Type to search by name or ISO code, or choose from the list.</source>
         <translation>Введите название или код ISO либо выберите язык из списка.</translation>
     </message>
@@ -2489,7 +2490,7 @@
     </message>
     <message>
         <location line="+110"/>
-        <location filename="../native/screen_translate.cpp" line="-697"/>
+        <location filename="../native/screen_translate.cpp" line="-747"/>
         <source>Copy translation</source>
         <translation>Копировать перевод</translation>
     </message>
@@ -2614,7 +2615,7 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="-290"/>
-        <location filename="../native/ui.cpp" line="+2964"/>
+        <location filename="../native/ui.cpp" line="+3068"/>
         <location line="+822"/>
         <source>History</source>
         <translation>История</translation>
@@ -2632,7 +2633,7 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+5"/>
-        <location filename="../native/search_panel.cpp" line="+1956"/>
+        <location filename="../native/search_panel.cpp" line="+1979"/>
         <source>Searches</source>
         <translation>Поиски</translation>
     </message>
@@ -2865,7 +2866,7 @@ They stay on this computer.</source>
         <translation>История очищена</translation>
     </message>
     <message>
-        <location filename="../native/ui.cpp" line="-6244"/>
+        <location filename="../native/ui.cpp" line="-6348"/>
         <source>Detected source: %1. Choose a language to correct this estimate.</source>
         <translation>Определён язык: %1. Выберите язык, если он определён неверно.</translation>
     </message>
@@ -2904,13 +2905,13 @@ They stay on this computer.</source>
         <location line="+159"/>
         <location line="+67"/>
         <location line="+681"/>
-        <location line="+2782"/>
+        <location line="+2886"/>
         <location line="+72"/>
         <source>TRANSLATION</source>
         <translation>ПЕРЕВОД</translation>
     </message>
     <message>
-        <location line="-5514"/>
+        <location line="-5618"/>
         <location line="+95"/>
         <source>Read this translation full screen</source>
         <translation>Открыть этот перевод на весь экран</translation>
@@ -2966,8 +2967,8 @@ They stay on this computer.</source>
         <translation type="vanished">%1 хочет убедиться, что вы не робот. Пройдите проверку ниже.</translation>
     </message>
     <message>
-        <location line="-628"/>
-        <location filename="../native/visual_search.cpp" line="+959"/>
+        <location line="-647"/>
+        <location filename="../native/visual_search.cpp" line="+960"/>
         <location line="+10"/>
         <source>Could not open the browser.</source>
         <translation>Не удалось открыть браузер.</translation>
@@ -2977,7 +2978,7 @@ They stay on this computer.</source>
         <translation type="vanished">Страница перестала работать. Нажмите «Обновить».</translation>
     </message>
     <message>
-        <location line="+130"/>
+        <location line="+141"/>
         <source>Search results</source>
         <translation>Результаты поиска</translation>
     </message>
@@ -2986,7 +2987,7 @@ They stay on this computer.</source>
         <translation type="vanished">Выделенная область</translation>
     </message>
     <message>
-        <location line="+740"/>
+        <location line="+748"/>
         <source>Search this image with another engine</source>
         <translation>Найти изображение в другой поисковой системе</translation>
     </message>
@@ -3012,17 +3013,17 @@ They stay on this computer.</source>
         <translation>Открыть в браузере</translation>
     </message>
     <message>
-        <location line="-1125"/>
-        <location line="+1205"/>
+        <location line="-1146"/>
+        <location line="+1226"/>
         <location filename="../native/ui.cpp" line="-612"/>
         <location line="+520"/>
-        <location filename="../native/visual_search.cpp" line="-1159"/>
+        <location filename="../native/visual_search.cpp" line="-1160"/>
         <location line="+437"/>
         <source>Retry</source>
         <translation>Повторить</translation>
     </message>
     <message>
-        <location line="-1532"/>
+        <location line="-1553"/>
         <source>Drag to resize · Double-click to enlarge or restore</source>
         <translation>Потяните, чтобы изменить размер · Двойной щелчок — развернуть или вернуть</translation>
     </message>
@@ -3038,12 +3039,12 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+104"/>
-        <location line="+1204"/>
+        <location line="+1225"/>
         <source>Try another engine</source>
         <translation>Другая поисковая система</translation>
     </message>
     <message>
-        <location line="-930"/>
+        <location line="-949"/>
         <source>Open this result</source>
         <translation>Открыть этот результат</translation>
     </message>
@@ -3053,18 +3054,23 @@ They stay on this computer.</source>
         <translation>Открыть все результаты (%1)</translation>
     </message>
     <message>
-        <location line="+151"/>
+        <location line="+95"/>
+        <source>The results view could not start. Choose Open in browser.</source>
+        <translation>Не удалось запустить просмотр результатов. Выберите «Открыть в браузере».</translation>
+    </message>
+    <message>
+        <location line="+67"/>
         <source>%1 answered with a server error (%2).</source>
         <translation>%1 ответил ошибкой сервера (%2).</translation>
     </message>
     <message>
         <location line="+11"/>
-        <location line="+230"/>
+        <location line="+232"/>
         <source>%1 is not available right now</source>
         <translation>%1 сейчас недоступен</translation>
     </message>
     <message>
-        <location line="-229"/>
+        <location line="-231"/>
         <source>The page stopped working.</source>
         <translation>Страница перестала работать.</translation>
     </message>
@@ -3084,7 +3090,7 @@ They stay on this computer.</source>
         <translation>Результат %1: %2</translation>
     </message>
     <message>
-        <location line="+35"/>
+        <location line="+37"/>
         <source>Uploading the selected area…</source>
         <translation>Загрузка выделенной области…</translation>
     </message>
@@ -3099,7 +3105,7 @@ They stay on this computer.</source>
         <translation>Не удалось связаться с %1</translation>
     </message>
     <message>
-        <location line="+118"/>
+        <location line="+124"/>
         <location line="+8"/>
         <source>%1 did not answer in time. Check the network and retry.</source>
         <translation>%1 не ответил вовремя. Проверьте сеть и повторите.</translation>
@@ -3218,18 +3224,18 @@ They stay on this computer.</source>
     <message>
         <location line="+41"/>
         <location line="+1864"/>
-        <location line="+3958"/>
+        <location line="+4062"/>
         <location line="+278"/>
         <source>COULD NOT TRANSLATE</source>
         <translation>НЕ УДАЛОСЬ ПЕРЕВЕСТИ</translation>
     </message>
     <message>
-        <location line="-5769"/>
+        <location line="-5873"/>
         <source>Move the snapshot toolbar</source>
         <translation>Переместить панель снимка</translation>
     </message>
     <message>
-        <location filename="../native/screen_translate.cpp" line="+247"/>
+        <location filename="../native/screen_translate.cpp" line="+245"/>
         <location filename="../native/ui.cpp" line="+1"/>
         <location line="+136"/>
         <location filename="../native/visual_search.cpp" line="-10"/>
@@ -3256,15 +3262,15 @@ They stay on this computer.</source>
         <translation>Выделенный текст скопирован.</translation>
     </message>
     <message>
-        <location filename="../native/screen_translate.cpp" line="+110"/>
+        <location filename="../native/screen_translate.cpp" line="+146"/>
         <location filename="../native/ui.cpp" line="+110"/>
-        <location line="+5384"/>
+        <location line="+5488"/>
         <location filename="../native/visual_search.cpp" line="+231"/>
         <source>%1 is turned off. Enable it in Settings → Modes.</source>
         <translation>Режим «%1» выключен. Включите его в разделе «Настройки → Режимы».</translation>
     </message>
     <message>
-        <location filename="../native/ui.cpp" line="-4890"/>
+        <location filename="../native/ui.cpp" line="-4994"/>
         <location line="+92"/>
         <source>Could not prepare this region. Select again to retry.</source>
         <translation>Не удалось подготовить эту область. Выделите её ещё раз.</translation>
@@ -3291,23 +3297,23 @@ They stay on this computer.</source>
         <location line="+9"/>
         <location filename="../native/history.cpp" line="-422"/>
         <location filename="../native/ui.cpp" line="-35"/>
-        <location line="+2328"/>
+        <location line="+2432"/>
         <source>Cancel</source>
         <translation>Отмена</translation>
     </message>
     <message>
-        <location filename="../native/ui.cpp" line="-2328"/>
+        <location filename="../native/ui.cpp" line="-2432"/>
         <source>Leave the snapshot (Esc)</source>
         <translation>Закрыть снимок (Esc)</translation>
     </message>
     <message>
         <location line="-49"/>
-        <location line="+2366"/>
+        <location line="+2470"/>
         <source>Select all</source>
         <translation>Выделить всё</translation>
     </message>
     <message>
-        <location line="-2365"/>
+        <location line="-2469"/>
         <source>Select all recognized text (Ctrl+A)</source>
         <translation>Выделить весь распознанный текст (Ctrl+A)</translation>
     </message>
@@ -3324,12 +3330,12 @@ They stay on this computer.</source>
     <message>
         <location line="-803"/>
         <location line="+2295"/>
-        <location line="+1626"/>
+        <location line="+1730"/>
         <source>Translate selection</source>
         <translation>Перевести выделенное</translation>
     </message>
     <message>
-        <location line="-3919"/>
+        <location line="-4023"/>
         <source>Translate the selected words (Enter)</source>
         <translation>Перевести выделенные слова (Enter)</translation>
     </message>
@@ -3387,7 +3393,7 @@ They stay on this computer.</source>
         <translation>Вписать снимок в окно (Ctrl+0)</translation>
     </message>
     <message>
-        <location filename="../native/screen_translate.cpp" line="-349"/>
+        <location filename="../native/screen_translate.cpp" line="-383"/>
         <location filename="../native/ui.cpp" line="-59"/>
         <location filename="../native/visual_search.cpp" line="-139"/>
         <source>Open in translator</source>
@@ -3485,13 +3491,13 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+3243"/>
+        <location line="+3347"/>
         <location line="+12"/>
         <source>Start at login</source>
         <translation>Запуск при входе</translation>
     </message>
     <message>
-        <location line="-3841"/>
+        <location line="-3945"/>
         <location line="+612"/>
         <source>Translate into %1; use %2 when the source already matches. Choose a language to override.</source>
         <translation>Перевод на %1; на %2, если текст уже на этом языке. Выберите язык, чтобы изменить.</translation>
@@ -3505,13 +3511,13 @@ They stay on this computer.</source>
         <location line="-1905"/>
         <location line="+839"/>
         <location line="+1066"/>
-        <location line="+2855"/>
+        <location line="+2959"/>
         <location filename="../native/visual_search.cpp" line="-67"/>
         <source>Translate</source>
         <translation>Перевести</translation>
     </message>
     <message>
-        <location line="-4756"/>
+        <location line="-4860"/>
         <source>Translate all recognized text</source>
         <translation>Перевести весь распознанный текст</translation>
     </message>
@@ -3569,7 +3575,7 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+10"/>
-        <location line="+2350"/>
+        <location line="+2454"/>
         <location line="+723"/>
         <source>Your words,
 in another language.</source>
@@ -3577,7 +3583,7 @@ in another language.</source>
 на другом языке.</translation>
     </message>
     <message>
-        <location line="-3000"/>
+        <location line="-3104"/>
         <source>Image is invalid or exceeds 120 megapixels.</source>
         <translation>Изображение повреждено или больше 120 мегапикселей.</translation>
     </message>
@@ -3587,14 +3593,14 @@ in another language.</source>
         <translation>Не удалось открыть снимок экрана.</translation>
     </message>
     <message>
-        <location line="+19"/>
-        <location line="+22"/>
+        <location line="+29"/>
+        <location line="+24"/>
         <source>The screenshot does not match the monitor layout. Try Current monitor or System picker.</source>
         <translation>Снимок не соответствует расположению мониторов. Выберите «Текущий монитор» или «Системный выбор».</translation>
     </message>
     <message>
         <location line="+15"/>
-        <location line="+59"/>
+        <location line="+87"/>
         <source>Could not prepare the screenshot in %1. Check free space and permissions.</source>
         <translation>Не удалось подготовить снимок в %1. Проверьте свободное место и права доступа.</translation>
     </message>
@@ -3618,12 +3624,12 @@ in another language.</source>
         <translation type="vanished">Этот рабочий стол не передаёт текущее выделение. Используйте «Выделить один раз» или «Снимок».</translation>
     </message>
     <message>
-        <location line="+66"/>
+        <location line="-76"/>
         <source>Could not save the captured image.</source>
         <translation>Не удалось сохранить снимок.</translation>
     </message>
     <message>
-        <location line="+30"/>
+        <location line="+172"/>
         <source>Snapshot failed</source>
         <translation>Ошибка снимка</translation>
     </message>
@@ -3635,22 +3641,22 @@ Try again, or choose another method in Settings → Text recognition.</source>
 Повторите попытку или выберите другой способ в разделе «Настройки → Распознавание текста».</translation>
     </message>
     <message>
-        <location line="+34"/>
+        <location line="+35"/>
         <source>Could not create a temporary folder for the screenshot in %1. Check free space and permissions.</source>
         <translation>Не удалось создать временную папку для снимка в %1. Проверьте свободное место и права доступа.</translation>
     </message>
     <message>
-        <location line="+97"/>
+        <location line="+107"/>
         <source>The X11 server did not return a screenshot.</source>
         <translation>Сервер X11 не вернул снимок экрана.</translation>
     </message>
     <message>
-        <location line="+56"/>
+        <location line="+107"/>
         <source>Spectacle finished without saving a screenshot.</source>
         <translation>Spectacle завершился, не сохранив снимок.</translation>
     </message>
     <message>
-        <location line="+9"/>
+        <location line="+10"/>
         <source>Spectacle did not finish in time.</source>
         <translation>Spectacle не завершился вовремя.</translation>
     </message>
@@ -3670,7 +3676,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Не удалось запустить Spectacle.</translation>
     </message>
     <message>
-        <location line="+35"/>
+        <location line="+36"/>
         <source>Use one key chord, for example Ctrl+Alt+R, or Shift.</source>
         <translation>Используйте одно сочетание клавиш, например Ctrl+Alt+R или Shift.</translation>
     </message>
@@ -3845,15 +3851,15 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Переводчик переводит текст вскоре после того, как вы перестанете печатать. %1 переводит сразу.</translation>
     </message>
     <message>
-        <location line="-1099"/>
+        <location line="-1203"/>
         <location line="+119"/>
-        <location line="+1021"/>
+        <location line="+1125"/>
         <location line="+1852"/>
         <source>Translation</source>
         <translation>Перевод</translation>
     </message>
     <message>
-        <location line="-5448"/>
+        <location line="-5552"/>
         <source>Select text · Hold Shift for several · Esc to leave</source>
         <translation>Выделите текст · Shift — несколько · Esc — выход</translation>
     </message>
@@ -3893,12 +3899,12 @@ Try again, or choose another method in Settings → Text recognition.</source>
     <message>
         <location line="+13"/>
         <location line="+1"/>
-        <location line="+4159"/>
+        <location line="+4263"/>
         <source>Waiting for a selection…</source>
         <translation>Жду выделения…</translation>
     </message>
     <message>
-        <location line="-3861"/>
+        <location line="-3965"/>
         <source>Restarting Ranslator…</source>
         <translation>Перезапуск Ranslator…</translation>
     </message>
@@ -4027,12 +4033,12 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Нажмите %1, затем выделите текст в любом приложении</translation>
     </message>
     <message>
-        <location line="+285"/>
+        <location line="+325"/>
         <source>This desktop does not share the current selection. Use Translate next selection or Snapshot instead.</source>
         <translation>Этот рабочий стол не передаёт текущее выделение. Используйте «Перевести следующее выделение» или «Снимок».</translation>
     </message>
     <message>
-        <location line="+797"/>
+        <location line="+861"/>
         <source>Restart now</source>
         <translation>Перезапустить</translation>
     </message>
@@ -4353,8 +4359,8 @@ Try again, or choose another method in Settings → Text recognition.</source>
         </translation>
     </message>
     <message>
-        <location line="-1548"/>
-        <location line="+1562"/>
+        <location line="-1652"/>
+        <location line="+1666"/>
         <location line="+1471"/>
         <source>Shortcuts</source>
         <translation>Комбинации клавиш</translation>
@@ -4387,8 +4393,8 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <location filename="../native/history.cpp" line="-666"/>
         <location filename="../native/modes.cpp" line="+37"/>
         <location line="+0"/>
-        <location filename="../native/ui.cpp" line="-2498"/>
-        <location line="+1626"/>
+        <location filename="../native/ui.cpp" line="-2602"/>
+        <location line="+1730"/>
         <location line="+124"/>
         <location line="+863"/>
         <location line="+3"/>
@@ -4566,8 +4572,8 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Распознавание</translation>
     </message>
     <message>
-        <location line="-4927"/>
-        <location line="+4930"/>
+        <location line="-5031"/>
+        <location line="+5034"/>
         <source>OCR languages</source>
         <translation>Языки OCR</translation>
     </message>
@@ -4638,7 +4644,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Язык интерфейса</translation>
     </message>
     <message>
-        <location line="-4545"/>
+        <location line="-4649"/>
         <source>Math equations</source>
         <translation>Математические формулы</translation>
     </message>
@@ -4773,7 +4779,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>В автоматическом режиме перевод выполняется на этом компьютере через Ollama, если она установлена. Иначе переводимый текст отправляется в Google Translate, Яндекс Переводчик или MyMemory.</translation>
     </message>
     <message>
-        <location line="+995"/>
+        <location line="+1099"/>
         <source>Not found and not downloadable: %1. Deselect it or choose its folder.</source>
         <translation>Не найдено и недоступно для скачивания: %1. Снимите отметку или укажите папку с моделью.</translation>
     </message>
@@ -4881,7 +4887,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <location filename="../native/dictate.cpp" line="-53"/>
         <location line="+78"/>
         <location line="+12"/>
-        <location filename="../native/screen_translate.cpp" line="+297"/>
+        <location filename="../native/screen_translate.cpp" line="+295"/>
         <location filename="../native/ui.cpp" line="+1"/>
         <location filename="../native/visual_search.cpp" line="+5"/>
         <source>Close</source>
@@ -5010,7 +5016,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Автоперевод</translation>
     </message>
     <message>
-        <location line="-6227"/>
+        <location line="-6331"/>
         <source>Open Settings → Translation</source>
         <translation>Открыть раздел «Настройки → Перевод»</translation>
     </message>
@@ -5031,7 +5037,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="vanished">Снимок: заморозьте экран и выделите текст для перевода · %1</translation>
     </message>
     <message>
-        <location line="+6184"/>
+        <location line="+6288"/>
         <source>Ranslator — ready</source>
         <translation>Ranslator — готов</translation>
     </message>
@@ -5041,18 +5047,18 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Открыть переводчик</translation>
     </message>
     <message>
-        <location line="-6187"/>
+        <location line="-6291"/>
         <source>Change provider…</source>
         <translation>Сменить сервис…</translation>
     </message>
     <message>
-        <location line="+6092"/>
+        <location line="+6196"/>
         <location line="+141"/>
         <source>Open image…</source>
         <translation>Открыть изображение…</translation>
     </message>
     <message>
-        <location line="-2990"/>
+        <location line="-3094"/>
         <source>Translate text in an image</source>
         <translation>Перевести текст на изображении</translation>
     </message>
@@ -5062,7 +5068,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Изображения</translation>
     </message>
     <message>
-        <location line="+2388"/>
+        <location line="+2492"/>
         <source>Restore window size</source>
         <translation>Вернуть прежний размер</translation>
     </message>
@@ -5134,14 +5140,14 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Автоперевод включён</translation>
     </message>
     <message>
-        <location line="-3747"/>
+        <location line="-3851"/>
         <location line="+528"/>
-        <location line="+3220"/>
+        <location line="+3324"/>
         <source>Ready</source>
         <translation>Готово</translation>
     </message>
     <message>
-        <location line="-3750"/>
+        <location line="-3854"/>
         <source>Select text in another app to translate it · Esc stops waiting</source>
         <translation>Выделите текст в другом приложении, чтобы перевести его · Esc — не ждать</translation>
     </message>
@@ -5151,12 +5157,12 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Автоперевод включён · Esc — выключить</translation>
     </message>
     <message>
-        <location line="+3746"/>
+        <location line="+3850"/>
         <source>Ranslator — %1</source>
         <translation>Ranslator — %1</translation>
     </message>
     <message>
-        <location line="+32"/>
+        <location line="+33"/>
         <source>Saved. You can keep changing settings.</source>
         <translation>Сохранено. Можно продолжать менять настройки.</translation>
     </message>
@@ -5186,14 +5192,14 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Обведите или выделите то, что хотите найти · Esc — отмена</translation>
     </message>
     <message>
-        <location filename="../native/search_panel.cpp" line="-389"/>
+        <location filename="../native/search_panel.cpp" line="-391"/>
         <location filename="../native/visual_search.cpp" line="+93"/>
         <location line="+100"/>
         <source>Could not prepare the selected area. Select it again.</source>
         <translation>Не удалось подготовить выделенную область. Выделите её ещё раз.</translation>
     </message>
     <message>
-        <location line="-569"/>
+        <location line="-586"/>
         <location line="+78"/>
         <location filename="../native/visual_search.cpp" line="-80"/>
         <source>Could not open the browser. The results link was copied to the clipboard.</source>
@@ -5211,7 +5217,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Найти картинку</translation>
     </message>
     <message>
-        <location filename="../native/search_panel.cpp" line="+845"/>
+        <location filename="../native/search_panel.cpp" line="+864"/>
         <location filename="../native/visual_search.cpp" line="+6"/>
         <source>Image search engine</source>
         <translation>Поисковая система</translation>
@@ -5264,13 +5270,13 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Открывается %1…</translation>
     </message>
     <message>
-        <location filename="../native/search_panel.cpp" line="-453"/>
+        <location filename="../native/search_panel.cpp" line="-459"/>
         <location filename="../native/visual_search.cpp" line="+1"/>
         <source>Searching with %1…</source>
         <translation>Поиск через %1…</translation>
     </message>
     <message>
-        <location filename="../native/screen_translate.cpp" line="+231"/>
+        <location filename="../native/screen_translate.cpp" line="+292"/>
         <location filename="../native/visual_search.cpp" line="+10"/>
         <source>Reading text…</source>
         <translation>Чтение текста…</translation>
@@ -5291,9 +5297,9 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Изображение сохранено.</translation>
     </message>
     <message>
-        <location filename="../native/search_panel.cpp" line="-412"/>
+        <location filename="../native/search_panel.cpp" line="-425"/>
         <location filename="../native/visual_search.cpp" line="+9"/>
-        <location line="+392"/>
+        <location line="+393"/>
         <source>Image copied. Paste it on %1 with Ctrl+V.</source>
         <translation>Изображение скопировано. Вставьте его на %1 с помощью Ctrl+V.</translation>
     </message>
@@ -5302,7 +5308,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="vanished">Вставить на %1</translation>
     </message>
     <message>
-        <location filename="../native/visual_search.cpp" line="-297"/>
+        <location filename="../native/visual_search.cpp" line="-298"/>
         <source>Copy the selected area and open %1, where you paste it with Ctrl+V</source>
         <translation>Скопировать выделенную область и открыть %1, чтобы вставить её через Ctrl+V</translation>
     </message>
@@ -5312,7 +5318,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Не удалось сделать снимок экрана для поиска.</translation>
     </message>
     <message>
-        <location line="+71"/>
+        <location line="+72"/>
         <source>Image search</source>
         <translation>Поиск по картинкам</translation>
     </message>
@@ -5325,7 +5331,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="vanished">Найти выделенную область через %1 и показать результаты в Ranslator</translation>
     </message>
     <message>
-        <location line="-502"/>
+        <location line="-503"/>
         <source>Copy the selected area and open %1 to paste it with Ctrl+V</source>
         <translation>Скопировать выделенную область и открыть %1, чтобы вставить её через Ctrl+V</translation>
     </message>
@@ -5335,7 +5341,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Изображение скопировано. Когда %1 откроется, вставьте его с помощью Ctrl+V.</translation>
     </message>
     <message>
-        <location line="+357"/>
+        <location line="+358"/>
         <source>Show results in Ranslator</source>
         <translation>Показывать результаты в Ranslator</translation>
     </message>
@@ -5368,7 +5374,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="vanished">Удалить cookie, кэш и историю окна результатов. Браузер это не затрагивает.</translation>
     </message>
     <message>
-        <location line="-746"/>
+        <location line="-747"/>
         <source>Translation of this area</source>
         <translation>Перевод этой области</translation>
     </message>
@@ -5415,7 +5421,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Прежние результаты. Закройте «Поиск области», чтобы сделать новый снимок экрана.</translation>
     </message>
     <message>
-        <location line="+333"/>
+        <location line="+334"/>
         <source>The saved picture of this search is gone.</source>
         <translation>Сохранённая картинка этого поиска пропала.</translation>
     </message>
@@ -5485,71 +5491,72 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>После выделения</translation>
     </message>
     <message>
-        <location filename="../native/screen_translate.cpp" line="-751"/>
-        <location line="+771"/>
+        <location filename="../native/screen_translate.cpp" line="-815"/>
+        <location line="+835"/>
         <source>%1 failed</source>
         <translation>ошибок: %1</translation>
     </message>
     <message>
-        <location line="-775"/>
-        <location line="+771"/>
+        <location line="-839"/>
+        <location line="+835"/>
         <source>%1 of %2 translated</source>
         <translation>Переведено: %1 из %2</translation>
     </message>
     <message>
-        <location line="-769"/>
-        <location line="+771"/>
+        <location line="-833"/>
+        <location line="+835"/>
         <source>%1 skipped</source>
         <translation>пропущено: %1</translation>
     </message>
     <message>
-        <location line="-763"/>
+        <location line="-827"/>
         <source>%1 · Hover a block to see why it was skipped or failed</source>
         <translation>%1 · Наведите указатель на блок, чтобы узнать, почему он пропущен или не переведён</translation>
     </message>
     <message>
-        <location line="+58"/>
+        <location line="+62"/>
+        <location line="+509"/>
         <source>Reading the selected area…</source>
         <translation>Чтение выделенной области…</translation>
     </message>
     <message>
-        <location line="+295"/>
-        <location line="+190"/>
+        <location line="-213"/>
+        <location line="+188"/>
         <source>All text copied</source>
         <translation>Весь текст скопирован</translation>
     </message>
     <message>
-        <location line="-535"/>
+        <location line="-538"/>
         <source>Click a block to copy · Double-click to open · Hold Space for the original · Esc to leave</source>
         <translation>Щелчок по блоку — копировать · Двойной щелчок — открыть · Пробел — показать оригинал · Esc — выйти</translation>
     </message>
     <message>
-        <location line="+502"/>
+        <location line="+505"/>
         <source>Copy all translated text (Ctrl+C)</source>
         <translation>Копировать весь переведённый текст (Ctrl+C)</translation>
     </message>
     <message>
-        <location filename="../native/visual_search.cpp" line="-833"/>
+        <location filename="../native/visual_search.cpp" line="-834"/>
         <source>Copy image (Ctrl+C)</source>
         <translation>Копировать изображение (Ctrl+C)</translation>
     </message>
     <message>
-        <location filename="../native/screen_translate.cpp" line="+123"/>
+        <location filename="../native/screen_translate.cpp" line="+158"/>
         <source>Could not read the screen</source>
         <translation>Не удалось прочитать экран</translation>
     </message>
     <message>
-        <location line="-695"/>
+        <location line="-733"/>
         <source>Could not translate: %1</source>
         <translation>Не удалось перевести: %1</translation>
     </message>
     <message>
-        <location line="-63"/>
+        <location line="-66"/>
         <source>Not changed: the translation is the same as the original</source>
         <translation>Без изменений: перевод совпадает с оригиналом</translation>
     </message>
     <message>
-        <location line="+61"/>
+        <location line="+64"/>
         <source>Not translated</source>
         <translation>Не переведено</translation>
     </message>
@@ -5559,12 +5566,12 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Открыть %1 и вставить</translation>
     </message>
     <message>
-        <location filename="../native/screen_translate.cpp" line="+565"/>
+        <location filename="../native/screen_translate.cpp" line="+568"/>
         <source>Original</source>
         <translation>Оригинал</translation>
     </message>
     <message>
-        <location line="-309"/>
+        <location line="-307"/>
         <location line="+22"/>
         <source>Original copied</source>
         <translation>Оригинал скопирован</translation>
@@ -5579,7 +5586,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="vanished">Распознать текст в области и перевести его</translation>
     </message>
     <message>
-        <location filename="../native/screen_translate.cpp" line="+271"/>
+        <location filename="../native/screen_translate.cpp" line="+269"/>
         <source>Retry failed</source>
         <translation>Повторить неудачные</translation>
     </message>
@@ -5599,7 +5606,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Сохранить изображение или открыть страницу поиска, чтобы вставить его</translation>
     </message>
     <message>
-        <location filename="../native/screen_translate.cpp" line="-632"/>
+        <location filename="../native/screen_translate.cpp" line="-638"/>
         <source>Skipped: already in %1</source>
         <translation>Пропущено: текст уже на %1</translation>
     </message>
@@ -5609,7 +5616,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Пропущено: текст слишком короткий, чтобы определить язык; похоже, он уже на %1</translation>
     </message>
     <message>
-        <location line="+598"/>
+        <location line="+604"/>
         <source>Translate screen toolbar</source>
         <translation>Панель «Перевести экран»</translation>
     </message>
@@ -5619,7 +5626,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Снова перевести блоки, которые не удалось перевести</translation>
     </message>
     <message>
-        <location line="-556"/>
+        <location line="-559"/>
         <source>Translated from %1 · Click to copy · Double-click to open</source>
         <translation>Переведено с %1 · Щелчок — копировать · Двойной щелчок — открыть</translation>
     </message>
@@ -5630,7 +5637,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
     </message>
     <message>
         <location line="+54"/>
-        <location line="+774"/>
+        <location line="+838"/>
         <source>Translating %1 of %2…</source>
         <translation>Перевод: %1 из %2…</translation>
     </message>
@@ -5642,13 +5649,13 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Повторить</translation>
     </message>
     <message>
-        <location filename="../native/screen_translate.cpp" line="-821"/>
+        <location filename="../native/screen_translate.cpp" line="-885"/>
         <source>unknown error</source>
         <translation>неизвестная ошибка</translation>
     </message>
     <message>
-        <location line="+530"/>
-        <location filename="../native/ui.cpp" line="-4905"/>
+        <location line="+533"/>
+        <location filename="../native/ui.cpp" line="-5010"/>
         <location filename="../native/visual_search.cpp" line="+429"/>
         <source>Capture mode</source>
         <translation>Режим захвата</translation>
@@ -6070,7 +6077,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
     </message>
     <message>
         <location line="+15"/>
-        <location filename="../native/ui.cpp" line="+4142"/>
+        <location filename="../native/ui.cpp" line="+4246"/>
         <source>Search area</source>
         <translation>Поиск области</translation>
     </message>

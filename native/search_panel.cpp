@@ -48,6 +48,7 @@ std::function<View *(QWidget *)> createView;
 std::function<void()> clearData;
 #endif
 int stageTimeout = 20000;
+int idleRelease = 60000;
 
 QList<Engine> engines() {
     return {{"google", QStringLiteral("Google Lens")},
@@ -968,6 +969,8 @@ struct Panel::Private {
     // A short note under the results (the oldest one went), hidden after a few seconds.
     QLabel *note = nullptr;
     QTimer noteTimer;
+    // Runs while nobody sees the panel: the other results' pages go when it ends.
+    QTimer idle;
     QWidget *strip = nullptr;
     QLabel *stripText = nullptr;
     QPushButton *stripRetry = nullptr, *stripOther = nullptr;
@@ -1165,12 +1168,23 @@ struct Panel::Private {
             dropView(oldest);
         }
     }
+    // Only the current result's page stays loaded (idleRelease).
+    void releaseIdle() {
+        for (auto &result : results)
+            if (result.get() != current)
+                dropView(result.get());
+    }
+    // Null when the web view could not start (its module did not load).
     View *ensureView(Result *r) {
         if (r->view)
             return r->view;
         evict(r);
-        r->view = createView(pageHost);
+        r->view = createView ? createView(pageHost) : nullptr;
         auto *view = r->view;
+        if (!view) {
+            unavailable(r, UiText::tr("The results view could not start. Choose Open in browser."));
+            return nullptr;
+        }
         view->widget()->setObjectName("searchPanelView");
         view->widget()->setAccessibleName(UiText::tr("Search results"));
         stack->addWidget(view->widget());
@@ -1518,6 +1532,8 @@ struct Panel::Private {
         r->home = -1;
         if (r->engine == "google") {
             auto *view = ensureView(r);
+            if (!view)
+                return;
             r->freshHistory = true;
             // The first search opens Google itself, as a browser would, so a consent dialog
             // comes up there; once a choice is stored the upload goes straight out.
@@ -1529,6 +1545,8 @@ struct Panel::Private {
             }
         } else if (r->engine == "tineye") {
             auto *view = ensureView(r);
+            if (!view)
+                return;
             r->freshHistory = true;
             r->stage = Stage::WaitingForInput;
             view->load(QUrl("https://tineye.com/"));
@@ -1571,6 +1589,8 @@ struct Panel::Private {
     }
     void loadResults(Result *r) {
         auto *view = ensureView(r);
+        if (!view)
+            return;
         r->freshHistory = true;
         r->home = -1;
         r->stage = Stage::Loading;
@@ -2106,6 +2126,8 @@ Panel::Panel(QWidget *overlay) : QWidget(overlay), d(std::make_unique<Private>(t
         place();
     };
     panels().append(this);
+    d->idle.setSingleShot(true);
+    connect(&d->idle, &QTimer::timeout, this, [this] { d->releaseIdle(); });
     d->updateView();
     hide();
 }
@@ -2462,5 +2484,16 @@ void Panel::paintEvent(QPaintEvent *) {
 void Panel::resizeEvent(QResizeEvent *event) {
     QWidget::resizeEvent(event);
     update();
+}
+
+void Panel::showEvent(QShowEvent *event) {
+    QWidget::showEvent(event);
+    d->idle.stop();
+}
+
+void Panel::hideEvent(QHideEvent *event) {
+    QWidget::hideEvent(event);
+    // Closed, or hidden with its overlay: nobody sees the pages.
+    d->idle.start(idleRelease);
 }
 } // namespace SearchPanel

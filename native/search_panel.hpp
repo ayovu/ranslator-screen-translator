@@ -5,7 +5,8 @@
 // engine's own page. The panel can be dragged by its header to the left, the right or the bottom,
 // and collapsed to a tab on its edge. Every search, also of another area selected while the panel
 // is open, becomes a result chip with a thumbnail in a row that scrolls; switching keeps each
-// page, and at most `livePages` pages stay loaded. In builds with Qt WebEngine
+// page, and at most `livePages` pages stay loaded (only the current one once nobody has seen the
+// panel for a minute: `idleRelease`). In builds with Qt WebEngine
 // (RANSLATOR_WEBENGINE) the page runs in a web view with a persistent profile of its own
 // (<data>/ranslator/web): Google Lens and TinEye keep their results with the client that uploaded
 // the image, so the page uploads it itself; Bing and Yandex are uploaded by the Rust core and their
@@ -194,6 +195,11 @@ bool available();
 // How long a stage (upload, loading a page, waiting for an upload box) may take before the
 // panel shows an error instead of loading, in milliseconds. Tests shorten it.
 extern int stageTimeout;
+// How long a panel nobody sees (closed, or its overlay stepped aside for the browser)
+// keeps the pages of its other results loaded, in milliseconds; then only the current result's
+// page stays, and the others load again when chosen. Each page is a web renderer process of its
+// own. Tests shorten it.
+extern int idleRelease;
 // Pages kept loaded; choosing an older result loads it again.
 constexpr int livePages = 4;
 // Results kept as chips in one overlay, for memory: beyond it the oldest goes, and the panel says
@@ -266,6 +272,8 @@ class Panel : public QWidget {
   protected:
     void paintEvent(QPaintEvent *) override;
     void resizeEvent(QResizeEvent *) override;
+    void showEvent(QShowEvent *) override;
+    void hideEvent(QHideEvent *) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
 
   private:

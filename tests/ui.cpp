@@ -6004,6 +6004,89 @@ class UiTests : public QObject {
         QCOMPARE(host.opened, QList<QUrl>{QUrl(results)});
         closeVisualSearch();
     }
+    // Each page is a web renderer process: once nobody has seen the panel for a while, only the
+    // current result keeps its page, so coming back shows it at once; the others load again.
+    void search_panel_keeps_only_the_current_page_while_nobody_sees_it() {
+        using SearchPanel::State;
+        FakeSearchViews views;
+        const int previousIdle = std::exchange(SearchPanel::idleRelease, 100);
+        const auto restoreIdle =
+            qScopeGuard([previousIdle] { SearchPanel::idleRelease = previousIdle; });
+        VisualSearchHost host({{"engine", "bing"}});
+        auto *overlay = openVisualSearch();
+        auto *panel = panelOf(overlay);
+        const auto results = [](int n) {
+            return QString("https://www.bing.com/images/search?view=detailV2&insightsToken=b%1")
+                .arg(n);
+        };
+        const auto reply = [&host](const QString &url) {
+            const auto upload = host.sent.last();
+            QCOMPARE(upload["type"].toString(), "visual_search_upload");
+            QVERIFY(Modes::receive({{"type", "visual_search_url"},
+                                    {"id", upload["id"]},
+                                    {"engine", upload["engine"]},
+                                    {"url", url}}));
+        };
+        drag(overlay, {{100, 40}, {300, 180}});
+        visualAction(overlay, "search")->click();
+        reply(results(1));
+        views.view()->arrive(QUrl(results(1)));
+        int number = 1;
+        for (const QRect area : {QRect(420, 30, 150, 120), QRect(20, 20, 60, 60)}) {
+            drag(overlay, {area.topLeft(), area.bottomRight()});
+            reply(results(++number));
+            views.view()->arrive(QUrl(results(number)));
+        }
+        auto *current = views.view();
+        QCOMPARE(views.registry.live.size(), 3);
+        // In sight, every page stays.
+        QTest::qWait(250);
+        QCOMPARE(views.registry.live.size(), 3);
+        // The overlay steps aside for the browser: after a while only the current page is left.
+        QVERIFY(!current->navigationRequested(QUrl("https://example.com/flag"), true));
+        QTRY_VERIFY(!overlay->isVisible());
+        QTRY_COMPARE(views.registry.live.size(), 1);
+        QCOMPARE(views.registry.live.first(), current);
+        VisualSearch::start();
+        QVERIFY(overlay->isVisible() && panel->isVisible());
+        QCOMPARE(panel->state(), State::Showing);
+        QVERIFY(current->widget()->isVisible());
+        // An older result loads its results URL again, without a new upload.
+        const int created = views.registry.created, sent = host.sent.size();
+        panel->findChild<QAbstractButton *>("searchPanelResult1")->click();
+        QCOMPARE(views.registry.created, created + 1);
+        QCOMPARE(views.view()->loads, QList<QUrl>{QUrl(results(1))});
+        QCOMPARE(host.sent.size(), sent);
+        views.view()->arrive(QUrl(results(1)));
+        QCOMPARE(views.registry.live.size(), 2);
+        // Closed and opened again in time: nothing goes.
+        panel->dismiss();
+        QTest::qWait(30);
+        panel->present();
+        QTest::qWait(250);
+        QCOMPARE(views.registry.live.size(), 2);
+        closeVisualSearch();
+        QCOMPARE(views.registry.live.size(), 0);
+    }
+    // A web view that cannot start (its module did not load) ends the search with a state that
+    // points to the browser instead of an empty panel.
+    void search_panel_without_a_web_view_points_to_the_browser() {
+        using SearchPanel::State;
+        FakeSearchViews views;
+        SearchPanel::createView = [](QWidget *) -> SearchPanel::View * { return nullptr; };
+        VisualSearchHost host({{"engine", "google"}});
+        auto *overlay = openVisualSearch();
+        auto *panel = panelOf(overlay);
+        drag(overlay, {{100, 40}, {300, 180}});
+        visualAction(overlay, "search")->click();
+        QCOMPARE(panel->state(), State::Unavailable);
+        QCOMPARE(panel->findChild<QLabel *>("searchPanelStateTitle")->text(),
+                 UiText::tr("%1 is not available right now").arg("Google Lens"));
+        QCOMPARE(panel->findChild<QLabel *>("searchPanelStateDetail")->text(),
+                 UiText::tr("The results view could not start. Choose Open in browser."));
+        QVERIFY(panel->findChild<QAbstractButton *>("searchPanelBrowser")->isEnabled());
+        closeVisualSearch();
+    }
     // Bing and Yandex: the Rust core uploads and the panel loads the results URL. At most four
     // pages stay loaded; an older result loads its URL again. Links leave for the browser and
     // the overlay closes.
