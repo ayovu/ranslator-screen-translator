@@ -1909,7 +1909,7 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &options) {
     page.addField(UiText::tr("Language"), language);
 
     // How a recording ends.
-    auto *silence = new QCheckBox(UiText::tr("Stop listening after a pause"));
+    auto *silence = new WrappingCheckBox(UiText::tr("Stop listening after a pause"));
     silence->setObjectName("dictateStopOnSilence");
     silence->setChecked(options["stop_on_silence"].toBool(true));
     page.addWidget(silence);
@@ -1948,7 +1948,7 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &options) {
     page.addWidget(page.help(
         UiText::tr("For the Dictate shortcut and tray entry, used while you work in another app. "
                    "The microphone buttons always put the text where you pressed them.")));
-    auto *translate = new QCheckBox(UiText::tr("Translate text dictated into the translator"));
+    auto *translate = new WrappingCheckBox(UiText::tr("Translate text dictated into the translator"));
     translate->setObjectName("dictateAutoTranslate");
     translate->setChecked(options["auto_translate"].toBool(true));
     page.addWidget(translate);

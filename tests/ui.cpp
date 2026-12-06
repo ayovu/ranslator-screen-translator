@@ -1237,6 +1237,37 @@ class UiTests : public QObject {
             QVERIFY(ocrInstallHint({"lat"}).contains("sudo pacman -S tesseract-data-lat"));
         QVERIFY(!ocrInstallHint({"lat"}).isEmpty());
     }
+    // Sizes (history usage, language packs) read as people write them: "1 byte", "2 bytes",
+    // "1.5 kB", one decimal only while it matters. Russian takes the plural form each number
+    // needs ("21 байт", "22 байта") and its own units and decimal comma.
+    void data_sizes_read_naturally_in_each_language() {
+        const QLocale locale;
+        const auto restore = qScopeGuard([locale] { QLocale::setDefault(locale); });
+        QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
+        const QList<std::pair<qint64, QString>> english{
+            {0, "0 bytes"},           {1, "1 byte"},          {2, "2 bytes"},
+            {5, "5 bytes"},           {21, "21 bytes"},       {999, "999 bytes"},
+            {1000, "1 kB"},           {1500, "1.5 kB"},       {820'000, "820 kB"},
+            {1'400'000, "1.4 MB"},    {9'960'000, "10 MB"},   {15'000'000, "15 MB"},
+            {100'000'000, "100 MB"},  {2'500'000'000, "2.5 GB"}};
+        for (const auto &[bytes, text] : english)
+            QCOMPARE(I18n::dataSize(bytes), text);
+#ifdef RANSLATOR_BUNDLED_TRANSLATIONS
+        QTranslator russian;
+        QVERIFY(russian.load(":/i18n/ranslator_ru.qm"));
+        QCoreApplication::installTranslator(&russian);
+        const auto uninstall =
+            qScopeGuard([&russian] { QCoreApplication::removeTranslator(&russian); });
+        QLocale::setDefault(QLocale(QLocale::Russian, QLocale::Russia));
+        const QList<std::pair<qint64, QString>> russianSizes{
+            {0, "0 байт"},    {1, "1 байт"},      {2, "2 байта"},     {4, "4 байта"},
+            {5, "5 байт"},    {11, "11 байт"},    {12, "12 байт"},    {21, "21 байт"},
+            {22, "22 байта"}, {25, "25 байт"},    {111, "111 байт"},  {122, "122 байта"},
+            {1500, "1,5 кБ"}, {1'400'000, "1,4 МБ"}, {15'000'000, "15 МБ"}};
+        for (const auto &[bytes, text] : russianSizes)
+            QCOMPARE(I18n::dataSize(bytes), text);
+#endif
+    }
     // OCR languages are a list of named languages, not a "deu+chi_sim" text field: in recognition
     // order, with each missing model flagged and a way to get it.
     void ocr_languages_field_orders_names_and_flags_missing_models() {
@@ -1276,10 +1307,28 @@ class UiTests : public QObject {
         };
         QVERIFY2(rowText("deu").contains("German · deu"), qPrintable(rowText("deu")));
         QVERIFY(rowText("deu").contains("Installed"));
-        QVERIFY(field->findChild<QPushButton *>("ocrDownload_chi_sim"));
+        QVERIFY(rowText("chi_sim").contains("Not installed"));
+        QVERIFY(field->findChild<QLabel *>("ocrMissing_chi_sim"));
         QVERIFY(field->findChild<QLabel *>("ocrMissing_lat"));
-        const auto note = field->findChild<QLabel *>("ocrLanguagesNote")->text();
-        QVERIFY2(note.contains("Latin") && note.contains("Chinese (Simplified)"), qPrintable(note));
+        // One notice under the list names every missing language and offers the download and,
+        // folded away, how to install the one Ranslator cannot download.
+        auto *notice = field->findChild<QWidget *>("ocrMissingNotice");
+        QVERIFY(notice && !notice->isHidden());
+        QVERIFY(field->findChild<QLabel *>("ocrLanguagesNote")->isHidden());
+        QCOMPARE(notice->accessibleName(), QString("Not installed: Chinese (Simplified), Latin"));
+        QVERIFY(notice->accessibleDescription().contains("Text recognition reports an error"));
+        auto *downloadMissing = notice->findChild<QPushButton *>("ocrDownloadMissing");
+        auto *guide = notice->findChild<QPushButton *>("ocrInstallGuide");
+        auto *installHint = notice->findChild<QLabel *>("ocrInstallHint");
+        QVERIFY(downloadMissing && !downloadMissing->isHidden());
+        QCOMPARE(downloadMissing->accessibleName(), QString("Download Chinese (Simplified)"));
+        QVERIFY(guide && !guide->isHidden() && !guide->isChecked());
+        QVERIFY(installHint && installHint->isHidden());
+        QCOMPARE(installHint->text(), ocrInstallHint({"lat"}));
+        guide->click();
+        QVERIFY(!installHint->isHidden());
+        guide->click();
+        QVERIFY(installHint->isHidden());
         // The order is the recognition priority.
         named(field, "Recognize Chinese (Simplified) earlier")->click();
         settle();
@@ -1296,13 +1345,22 @@ class UiTests : public QObject {
         auto *second = field->findChild<QWidget *>("ocrLanguage_deu");
         QVERIFY2(first->height() >= 38 && second->y() >= first->geometry().bottom(),
                  qPrintable(QString("%1 %2").arg(first->height()).arg(second->y())));
-        QVERIFY(second->geometry().bottom() <
-                field->findChild<QLabel *>("ocrLanguagesNote")->geometry().top());
+        QVERIFY(second->geometry().bottom() < notice->geometry().top());
         QVERIFY(field->height() >= field->sizeHint().height());
+        // Only the downloadable language is left: no install guide, and the notice stays one or
+        // two short lines at the dialog's smallest size.
+        QVERIFY(guide->isHidden());
+        QCOMPARE(notice->accessibleName(), QString("Not installed: Chinese (Simplified)"));
+        settings->resize(settings->minimumSize());
+        for (int round = 0; round < 5; ++round)
+            QCoreApplication::processEvents();
+        const int line = notice->findChild<QLabel *>("ocrMissingSummary")->fontMetrics().height();
+        QVERIFY2(notice->height() <= 2 * line + downloadMissing->height(),
+                 qPrintable(QString::number(notice->height())));
         named(settings, "Save")->click();
         QCOMPARE(sent["config"].toObject()["ocr_languages"].toString(), QString("chi_sim+deu"));
         // Download opens the language packs with the missing language already selected.
-        field->findChild<QPushButton *>("ocrDownload_chi_sim")->click();
+        downloadMissing->click();
         auto *packsDialog = settings->findChild<QDialog *>();
         QVERIFY(packsDialog);
         window.receive({{"type", "packs_list"}, {"id", sent["id"]}, {"packs", packs}});
@@ -9035,6 +9093,214 @@ class UiTests : public QObject {
                         .arg(directory, language, dark ? "dark" : "light")));
             dialog->close();
         }
+    }
+    // What is wrong with the layout of a scrolled Settings page: wrapped text shorter than its
+    // lines, text cut off at its right edge, controls and text running into each other, or
+    // content wider than the page. Empty when it is laid out well.
+    static QStringList settingsLayoutProblems(QScrollArea *page) {
+        QStringList problems;
+        auto *content = page->widget();
+        const auto rect = [content](QWidget *widget) {
+            return QRect(widget->mapTo(content, QPoint()), widget->size());
+        };
+        const auto describe = [](QWidget *widget) {
+            const auto *text = qobject_cast<QLabel *>(widget);
+            const auto *button = qobject_cast<QAbstractButton *>(widget);
+            return QString("%1 '%2' %3")
+                .arg(widget->metaObject()->className(), widget->objectName(),
+                     (text ? text->text() : button ? button->text() : QString()).left(48));
+        };
+        if (content->width() > page->viewport()->width()) {
+            // Name what keeps it wide: the widgets that need more than the page has.
+            QStringList wide;
+            for (auto *widget : content->findChildren<QWidget *>()) {
+                // The narrowest a layout makes it, as Qt's layouts work it out.
+                const bool shrinks = widget->sizePolicy().horizontalPolicy() & QSizePolicy::ShrinkFlag;
+                const int least = std::max(widget->minimumWidth(),
+                                           shrinks ? widget->minimumSizeHint().width()
+                                                   : widget->sizeHint().width());
+                if (widget->isVisibleTo(content) &&
+                    widget->mapTo(content, QPoint()).x() + least > page->viewport()->width())
+                    wide << QString("%1 (%2 px)").arg(describe(widget)).arg(least);
+            }
+            problems << QString("content %1 px wider than the page %2 px: %3")
+                            .arg(content->width())
+                            .arg(page->viewport()->width())
+                            .arg(wide.join(", "));
+        }
+        // Text and the controls people use; the parts inside a control are the control.
+        QList<QWidget *> items;
+        for (auto *widget : content->findChildren<QWidget *>()) {
+            if (!widget->isVisibleTo(content) || widget->width() <= 0 || widget->height() <= 0)
+                continue;
+            bool inside = false;
+            for (auto *parent = widget->parentWidget(); parent != content && !inside;
+                 parent = parent->parentWidget())
+                inside = qobject_cast<QComboBox *>(parent) ||
+                         qobject_cast<QAbstractSpinBox *>(parent) ||
+                         qobject_cast<QAbstractButton *>(parent);
+            if (inside)
+                continue;
+            if (qobject_cast<QLabel *>(widget) || qobject_cast<QAbstractButton *>(widget) ||
+                qobject_cast<QComboBox *>(widget) || qobject_cast<QLineEdit *>(widget) ||
+                qobject_cast<QAbstractSpinBox *>(widget))
+                items << widget;
+        }
+        for (auto *widget : std::as_const(items)) {
+            auto *text = qobject_cast<QLabel *>(widget);
+            auto *button = qobject_cast<QAbstractButton *>(widget);
+            // Text that wraps needs its height at its width; other text and buttons their width.
+            // Icon buttons have a fixed size of their own.
+            if (text && text->text().isEmpty())
+                continue;
+            if ((text || button) && widget->hasHeightForWidth() &&
+                widget->height() < widget->heightForWidth(widget->width()))
+                problems << QString("%1: %2 px tall, needs %3")
+                                .arg(describe(widget))
+                                .arg(widget->height())
+                                .arg(widget->heightForWidth(widget->width()));
+            const bool fixed = widget->minimumWidth() == widget->maximumWidth();
+            if ((text || (button && !button->text().isEmpty())) && !fixed &&
+                !widget->hasHeightForWidth() && widget->width() < widget->minimumSizeHint().width())
+                problems << QString("%1: cut to %2 of %3 px")
+                                .arg(describe(widget))
+                                .arg(widget->width())
+                                .arg(widget->minimumSizeHint().width());
+            const auto area = rect(widget);
+            if (area.right() > content->width())
+                problems << QString("%1 ends beyond the page").arg(describe(widget));
+            for (auto *other : std::as_const(items))
+                if (other < widget && !widget->isAncestorOf(other) &&
+                    !other->isAncestorOf(widget) && area.intersects(rect(other)))
+                    problems << QString("%1 overlaps %2").arg(describe(widget), describe(other));
+        }
+        return problems;
+    }
+    // Every Settings page at the dialog's smallest and its first size, with each choice that
+    // changes a page's text, missing OCR models and the history usage line shown: wrapped text
+    // gets its lines, nothing runs into a control, nothing is wider than the page.
+    // RANSLATOR_TEST_RENDER_DIR saves each page, scrolled; RANSLATOR_TEST_QM loads a compiled
+    // catalog (such as Russian) first, with its locale for numbers and units, as the app does.
+    void settings_pages_fit_the_smallest_window() {
+        const auto directory = qEnvironmentVariable("RANSLATOR_TEST_RENDER_DIR");
+        QTranslator catalog;
+        const auto qm = qEnvironmentVariable("RANSLATOR_TEST_QM");
+        const QLocale locale;
+        if (!qm.isEmpty() && catalog.load(qm)) {
+            QCoreApplication::installTranslator(&catalog);
+            QLocale::setDefault(QLocale(catalog.language()));
+        }
+        const auto restore = qScopeGuard([&catalog, locale] {
+            QCoreApplication::removeTranslator(&catalog);
+            QLocale::setDefault(locale);
+            Design::configure(defaults());
+        });
+        const QString language = qm.isEmpty() ? "en" : QFileInfo(qm).completeBaseName();
+        auto config = defaults();
+        config["appearance"] = "light";
+        config["reduce_motion"] = true;
+        config["ocr_engine"] = "tesseract";
+        config["ocr_languages"] = "eng+rus+lat+chi_sim";
+        Design::configure(config);
+        Window window(config, true);
+        QPointer<QDialog> dialog = openSettingsDialog(window);
+        QVERIFY(dialog);
+        window.receive(
+            {{"type", "packs_list"},
+             {"id", 99999},
+             {"packs", QJsonArray{QJsonObject{{"code", "eng"}, {"installed", true}},
+                                  QJsonObject{{"code", "rus"},
+                                              {"installed", false},
+                                              {"downloadable", true},
+                                              {"bytes", 15'000'000}},
+                                  QJsonObject{{"code", "chi_sim"},
+                                              {"installed", false},
+                                              {"downloadable", true},
+                                              {"bytes", 2'500'000}},
+                                  QJsonObject{{"code", "lat"}, {"installed", false}}}}});
+        window.receive({{"type", "history_usage"},
+                        {"entries", 0},
+                        {"starred", 0},
+                        {"searches", 0},
+                        {"bytes", 0},
+                        {"max_bytes", 100'000'000},
+                        {"directory", "/nonexistent"}});
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        auto *pages = dialog->findChild<QStackedWidget *>("settingsPages");
+        QList<QAbstractButton *> navigation;
+        for (auto *button : dialog->findChildren<QAbstractButton *>())
+            if (button->property("navigation").toBool())
+                navigation << button;
+        QCOMPARE(navigation.size(), pages->count());
+        // Choices that show other rows or other text on their page.
+        const QStringList choices{"providerSelect", "runtimeSelect", "captureMode", "dictateEngine",
+                                  "dictateLanguageMode", "visualSearchTextEngine"};
+        QStringList problems;
+        const auto check = [&](QScrollArea *page, const QString &where) {
+            for (int round = 0; round < 4; ++round)
+                QCoreApplication::processEvents();
+            for (const auto &problem : settingsLayoutProblems(page))
+                problems << where + ": " + problem;
+        };
+        for (const QSize size : {dialog->minimumSize(), QSize(850, 690)}) {
+            dialog->resize(size);
+            for (int index = 0; index < pages->count(); ++index) {
+                navigation[index]->click();
+                auto *page = qobject_cast<QScrollArea *>(pages->currentWidget());
+                QVERIFY(page);
+                const auto where =
+                    QString("%1x%2 page %3").arg(size.width()).arg(size.height()).arg(index);
+                check(page, where);
+                for (auto *box : page->widget()->findChildren<QComboBox *>()) {
+                    if (!choices.contains(box->objectName()) || !box->isVisibleTo(page))
+                        continue;
+                    const int chosen = box->currentIndex();
+                    for (int item = 0; item < box->count(); ++item) {
+                        box->setCurrentIndex(item);
+                        check(page, QString("%1 %2=%3").arg(where, box->objectName(),
+                                                           box->itemData(item).toString()));
+                    }
+                    box->setCurrentIndex(chosen);
+                }
+                // The missing-models notice is at most two short lines while folded. Unfolded
+                // (and left so at the larger size, for review) the install command goes under them.
+                if (auto *notice = page->widget()->findChild<QWidget *>("ocrMissingNotice");
+                    notice && notice->isVisibleTo(page)) {
+                    auto *guide = notice->findChild<QPushButton *>("ocrInstallGuide");
+                    guide->setChecked(false);
+                    check(page, where + " notice folded");
+                    const int line =
+                        notice->findChild<QLabel *>("ocrMissingSummary")->fontMetrics().height();
+                    if (notice->height() > 2 * line + guide->height())
+                        problems << QString("%1: the folded notice is %2 px tall")
+                                        .arg(where)
+                                        .arg(notice->height());
+                    guide->setChecked(true);
+                    check(page, where + " notice unfolded");
+                    guide->setChecked(size.width() > dialog->minimumWidth());
+                    check(page, where);
+                }
+                if (directory.isEmpty())
+                    continue;
+                auto *bar = page->verticalScrollBar();
+                for (int step = 0; step < 6; ++step) {
+                    bar->setValue(step * page->viewport()->height() * 9 / 10);
+                    QCoreApplication::processEvents();
+                    Design::preview(dialog).save(QString("%1/settings-%2-%3-%4-%5.png")
+                                                     .arg(directory, language)
+                                                     .arg(size.width())
+                                                     .arg(index)
+                                                     .arg(step));
+                    if (bar->value() >= bar->maximum())
+                        break;
+                }
+                bar->setValue(0);
+            }
+        }
+        QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
+        dialog->close();
+        if (auto *box = dialog ? dialog->findChild<QMessageBox *>("unsavedSettings") : nullptr)
+            box->button(QMessageBox::Discard)->click();
     }
     void history_panel_renders_for_review() {
         // Writes build/history-*.png for visual review in both themes.

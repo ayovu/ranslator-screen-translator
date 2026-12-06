@@ -355,33 +355,51 @@ class NumberField : public QSpinBox {
     NumberField() { insetText(); }
 };
 
-// Keep each label and field together, including when provider-specific rows hide.
-class SettingsForm : public QFormLayout {
+// The rows of a settings page from the top: each caption with its field, check boxes and hints,
+// kept together when provider-specific rows hide. A box layout, not QFormLayout: QFormLayout
+// keeps one set of wrapped-text heights for two widths, and laid a hint that gained a line out
+// at its old height, under the row below it. Nothing in a row may make the page wider than its
+// window: captions wrap, a long choice in a list ends in "…", and the check boxes are
+// WrappingCheckBox.
+class SettingsForm : public QVBoxLayout {
     QHash<QWidget *, QWidget *> rows;
+    static void fitNarrowSpace(QWidget *widget) {
+        auto boxes = widget->findChildren<QComboBox *>();
+        boxes << qobject_cast<QComboBox *>(widget);
+        for (auto *box : std::as_const(boxes))
+            if (auto *glass = dynamic_cast<GlassComboBox *>(box))
+                glass->fitNarrowSpace();
+    }
 
   public:
-    explicit SettingsForm(QWidget *parent) : QFormLayout(parent) {
-        setFieldGrowthPolicy(AllNonFixedFieldsGrow);
-        setVerticalSpacing(8);
-        setFormAlignment(Qt::AlignTop);
+    explicit SettingsForm(QWidget *parent) : QVBoxLayout(parent) {
+        setSpacing(8);
+        // Rows keep their own heights; the rest of a short page stays empty below them.
+        addStretch(1);
     }
-    void addRow(QWidget *widget) { QFormLayout::addRow(widget); }
+    void addRow(QWidget *widget) { insertRow(count() - 1, widget); }
+    void insertRow(int index, QWidget *widget) {
+        fitNarrowSpace(widget);
+        insertWidget(index, widget);
+    }
     void addRow(const QString &title, QWidget *field) {
         auto *row = new QWidget;
         auto *layout = new QVBoxLayout(row);
         layout->setContentsMargins(0, 10, 0, 6);
         layout->setSpacing(7);
         auto *caption = label(title, "fieldLabel");
+        caption->setWordWrap(true);
         caption->setBuddy(field);
+        fitNarrowSpace(field);
         layout->addWidget(caption);
         layout->addWidget(field);
         if (qobject_cast<QSpinBox *>(field))
             field->setMaximumWidth(190);
         rows.insert(field, row);
-        QFormLayout::addRow(row);
+        addRow(row);
     }
     void setRowVisible(QWidget *field, bool visible) {
-        QFormLayout::setRowVisible(rows.value(field, field), visible);
+        rows.value(field, field)->setVisible(visible);
     }
 };
 
@@ -485,6 +503,163 @@ static QString ocrInstallHint(const QStringList &codes) {
 #endif
 }
 
+// Under the OCR languages when chosen models are missing: one calm line that names them, with
+// Download and How to install beside it, or under it when they do not fit beside it. The install
+// command stays folded until asked for, so on its own the notice is at most two lines tall; a
+// summary too long for its line ends in "…" and is whole in its tooltip.
+class OcrNotice : public QWidget {
+    QLabel *summary, *details;
+    QPushButton *download, *guide;
+    QString fullSummary;
+    static constexpr int glyph = 16, gap = 8, spacing = 2, actionHeight = 28;
+
+    QList<QPushButton *> actions() const {
+        QList<QPushButton *> list;
+        for (auto *action : {download, guide})
+            if (!action->isHidden())
+                list << action;
+        return list;
+    }
+    int actionsWidth() const {
+        int width = 0;
+        for (auto *action : actions())
+            width += action->sizeHint().width() + (width ? spacing : 0);
+        return width;
+    }
+    // The summary on one line of `width`, ending in "…" when it is longer.
+    QString line(int width) const {
+        return summary->fontMetrics().elidedText(fullSummary, Qt::ElideRight, std::max(1, width));
+    }
+    // Places the parts for `width` (only measures without `apply`); returns the height.
+    int arrange(int width, bool apply) {
+        const auto metrics = summary->fontMetrics();
+        const int left = glyph + gap, column = std::max(1, width - left);
+        const auto buttons = actions();
+        const int actionsSpan = actionsWidth();
+        const int textWidth = metrics.horizontalAdvance(fullSummary);
+        const bool beside = buttons.isEmpty() || textWidth + gap + actionsSpan <= column;
+        const int row = std::max(metrics.height(), buttons.isEmpty() ? 0 : actionHeight);
+        int height = row;
+        QRect text(left, (row - metrics.height()) / 2, column, metrics.height());
+        int x = width - actionsSpan, y = (row - actionHeight) / 2;
+        if (!beside) {
+            // The actions on the second line, their labels under the summary's first letter.
+            height = metrics.height() + 2 + actionHeight;
+            text.moveTop(0);
+            x = left - 16;
+            y = metrics.height() + 2;
+        } else if (!buttons.isEmpty()) {
+            text.setWidth(column - actionsSpan - gap);
+        }
+        if (apply) {
+            glyphTop = text.top() + (metrics.height() - glyph) / 2;
+            summary->setText(line(text.width()));
+            summary->setGeometry(text);
+            for (auto *action : buttons) {
+                action->setGeometry(x, y, action->sizeHint().width(), actionHeight);
+                x += action->sizeHint().width() + spacing;
+            }
+        }
+        if (!details->isHidden()) {
+            const int top = height + 4, tall = details->heightForWidth(column);
+            if (apply)
+                details->setGeometry(left, top, column, tall);
+            height = top + tall;
+        }
+        return height;
+    }
+    // Where the glyph is drawn: centred on the summary's line.
+    int glyphTop = 0;
+
+  protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        Design::drawGlyph(painter, "notice", QRectF(0, glyphTop, glyph, glyph),
+                          Design::warningColor(), false);
+    }
+    void resizeEvent(QResizeEvent *) override { arrange(width(), true); }
+    // The parts have no layout: a font or text change of theirs asks for a new arrangement.
+    bool event(QEvent *event) override {
+        if (event->type() == QEvent::LayoutRequest) {
+            updateGeometry();
+            arrange(width(), true);
+        }
+        return QWidget::event(event);
+    }
+
+  public:
+    std::function<void()> downloadRequested;
+    OcrNotice() {
+        setObjectName("ocrMissingNotice");
+        auto policy = sizePolicy();
+        policy.setHeightForWidth(true);
+        setSizePolicy(policy);
+        summary = label({}, "ocrMissingSummary");
+        summary->setParent(this);
+        summary->setStyleSheet("font-size: 12px;");
+        download = button(UiText::tr("Download…"), "ocrDownloadMissing");
+        guide = button(UiText::tr("How to install"), "ocrInstallGuide");
+        guide->setCheckable(true);
+        guide->setProperty("toggle", true);
+        guide->setProperty("dropdown", true);
+        for (auto *action : {download, guide}) {
+            action->setParent(this);
+            action->setProperty("quiet", true);
+            action->setStyleSheet("font-size: 12px;");
+            action->setFixedHeight(actionHeight);
+        }
+        details = label({}, "ocrInstallHint");
+        details->setParent(this);
+        details->setProperty("muted", true);
+        details->setWordWrap(true);
+        details->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        details->hide();
+        connect(download, &QPushButton::clicked, this, [this] {
+            if (downloadRequested)
+                downloadRequested();
+        });
+        connect(guide, &QPushButton::toggled, this, [this](bool open) {
+            details->setVisible(open);
+            updateGeometry();
+            arrange(width(), true);
+        });
+    }
+    // `names` are every missing language; `downloadable` the ones Ranslator can download, and
+    // `install` how to install the others (empty when there are none). `why` is the whole story,
+    // for the tooltip and screen readers.
+    void setMissing(const QStringList &names, const QStringList &downloadable,
+                    const QString &install, const QString &why) {
+        fullSummary = UiText::tr("Not installed: %1").arg(names.join(", "));
+        summary->setToolTip(why);
+        setAccessibleName(fullSummary);
+        setAccessibleDescription(why);
+        download->setVisible(!downloadable.isEmpty());
+        download->setAccessibleName(UiText::tr("Download %1").arg(downloadable.join(", ")));
+        download->setToolTip(download->accessibleName());
+        guide->setVisible(!install.isEmpty());
+        if (install.isEmpty())
+            guide->setChecked(false);
+        details->setText(install);
+        updateGeometry();
+        arrange(width(), true);
+        update();
+    }
+    bool hasHeightForWidth() const override { return true; }
+    int heightForWidth(int width) const override {
+        return const_cast<OcrNotice *>(this)->arrange(width, false);
+    }
+    QSize sizeHint() const override {
+        const int width = glyph + gap + summary->fontMetrics().horizontalAdvance(fullSummary) +
+                          gap + actionsWidth();
+        return {width, heightForWidth(width)};
+    }
+    QSize minimumSizeHint() const override {
+        const int width = glyph + gap + std::max(actionsWidth() - 16, 60);
+        return {width, heightForWidth(width)};
+    }
+};
+
 // Settings → Text recognition → OCR languages: the chosen Tesseract languages in recognition
 // order, each named in the interface language with whether its model is installed. Languages
 // are added with the checkbox list of Choose installed languages; the order changes here. The
@@ -495,7 +670,9 @@ class OcrLanguagesField : public GlassSurface {
     QHash<QString, QJsonObject> packs;
     bool listed = false;
     QVBoxLayout *rows;
+    // The order hint while every model is installed; the notice while some are missing.
     QLabel *note;
+    OcrNotice *notice;
     QList<QPointer<QWidget>> rowWidgets;
 
     void rebuild() {
@@ -507,7 +684,7 @@ class OcrLanguagesField : public GlassSurface {
                 row->deleteLater();
             }
         rowWidgets.clear();
-        QStringList downloadable, absent;
+        QStringList missingNames, downloadable, absent;
         for (int index = 0; index < chosen.size(); ++index) {
             const auto code = chosen[index];
             const auto pack = packs.value(code);
@@ -522,26 +699,23 @@ class OcrLanguagesField : public GlassSurface {
             line->addWidget(number);
             auto *title = label(name == code ? code : name + " · " + code);
             title->setToolTip(pack["path"].toString());
+            // A long name takes a second line rather than widening the page.
+            title->setWordWrap(true);
             line->addWidget(title, 1);
             const bool installed = pack["installed"].toBool();
             if (listed && installed) {
                 line->addWidget(label(UiText::tr("Installed"), "muted"));
-            } else if (listed && pack["downloadable"].toBool()) {
-                downloadable << name;
-                auto *get = button(UiText::tr("Download…"));
-                get->setObjectName("ocrDownload_" + code);
-                get->setAccessibleName(UiText::tr("Download %1").arg(name));
-                connect(get, &QPushButton::clicked, this, [this] {
-                    if (download)
-                        download();
-                });
-                line->addWidget(get);
             } else if (listed) {
-                absent << code;
+                // The notice under the list offers the download or the install command.
+                missingNames << name;
+                if (pack["downloadable"].toBool())
+                    downloadable << name;
+                else
+                    absent << code;
                 auto *missing = label(UiText::tr("Not installed"));
                 missing->setObjectName("ocrMissing_" + code);
                 missing->setStyleSheet(
-                    QString("color: %1; font-size: 12px;").arg(Design::errorColor().name()));
+                    QString("color: %1; font-size: 12px;").arg(Design::warningColor().name()));
                 line->addWidget(missing);
             }
             auto *up = button(QStringLiteral("↑"));
@@ -569,28 +743,25 @@ class OcrLanguagesField : public GlassSurface {
             row->show();
             rowWidgets << row;
         }
-        QStringList problems;
+        // What a missing model means stays in the notice's tooltip; the page shows one line.
+        QStringList why;
         if (!downloadable.isEmpty())
-            problems << UiText::tr("Not installed: %1. Text recognition reports an error until "
-                                   "you download it or remove it here.")
-                            .arg(downloadable.join(", "));
+            why << UiText::tr("Not installed: %1. Text recognition reports an error until "
+                              "you download it or remove it here.")
+                       .arg(downloadable.join(", "));
+        QString install;
         if (!absent.isEmpty()) {
             QStringList names;
             for (const auto &code : std::as_const(absent))
                 names << ocrLanguageName(code, packs.value(code)["name"].toString());
-            problems << UiText::tr("Not installed: %1. Text recognition reports an error until "
-                                   "it is installed or removed here.")
-                            .arg(names.join(", "))
-                     << ocrInstallHint(absent);
+            why << UiText::tr("Not installed: %1. Text recognition reports an error until "
+                              "it is installed or removed here.")
+                       .arg(names.join(", "));
+            install = ocrInstallHint(absent);
         }
-        note->setText(problems.isEmpty() ? UiText::tr("Recognition prefers the languages in this "
-                                                      "order; put the one you read most first.")
-                                         : problems.join('\n'));
-        note->setProperty("warning", !problems.isEmpty());
-        note->setStyleSheet(problems.isEmpty()
-                                ? QString()
-                                : QString("color: %1;").arg(Design::errorColor().name()));
-        note->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        notice->setMissing(missingNames, downloadable, install, why.join('\n'));
+        notice->setVisible(!missingNames.isEmpty());
+        note->setVisible(missingNames.isEmpty());
     }
 
   public:
@@ -607,11 +778,23 @@ class OcrLanguagesField : public GlassSurface {
         rows = new QVBoxLayout;
         rows->setSpacing(0);
         layout->addLayout(rows);
-        note = label("", "ocrLanguagesNote");
+        note = label(UiText::tr("Recognition prefers the languages in this order; put the one you "
+                                "read most first."),
+                     "ocrLanguagesNote");
         note->setProperty("muted", true);
         note->setWordWrap(true);
         note->setContentsMargins(12, 4, 12, 6);
         layout->addWidget(note);
+        notice = new OcrNotice;
+        notice->downloadRequested = [this] {
+            if (download)
+                download();
+        };
+        notice->hide();
+        auto *noticeRow = new QHBoxLayout;
+        noticeRow->setContentsMargins(12, 4, 6, 4);
+        noticeRow->addWidget(notice);
+        layout->addLayout(noticeRow);
         setCodes(value.split('+', Qt::SkipEmptyParts));
     }
     QStringList codes() const { return chosen; }
@@ -4667,10 +4850,10 @@ class Window : public GlassWindow {
                     ? UiText::tr("Not found and not downloadable: %1. Deselect it or choose its "
                                  "folder.")
                           .arg(unavailable.join(", "))
-                    : QString(UiText::tr("%1 installed · %2 selected · %3 MB to download"))
+                    : UiText::tr("%1 installed · %2 selected · %3 to download")
                           .arg(installed)
                           .arg(count)
-                          .arg(bytes / 1000000.0, 0, 'f', 1));
+                          .arg(I18n::dataSize(bytes)));
             filter();
         };
         onPacks = [=](QJsonObject value) {
@@ -4704,8 +4887,7 @@ class Window : public GlassWindow {
                             (installed ? UiText::tr(" · Installed")
                              : !downloadable
                                  ? UiText::tr(" · Not found")
-                                 : QString(UiText::tr(" · %1 MB"))
-                                       .arg(pack["bytes"].toDouble() / 1000000.0, 0, 'f', 1)),
+                                 : " · " + I18n::dataSize(pack["bytes"].toInteger())),
                         listContents);
                     check->setMinimumHeight(30);
                     check->setProperty("code", code);
@@ -4863,9 +5045,6 @@ class Window : public GlassWindow {
             auto *w = new QWidget;
             auto *f = new SettingsForm(w);
             f->setContentsMargins(0, 10, 16, 20);
-            f->setVerticalSpacing(8);
-            f->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-
             f->addRow(label(title, "heading"));
             if (!subtitle.isEmpty()) {
                 auto *help = label(subtitle, "muted");
@@ -4906,7 +5085,7 @@ class Window : public GlassWindow {
         setLanguage(fallback, config["fallback_language"].toString());
         general->addRow(UiText::tr("Translate into"), preferred);
         general->addRow(UiText::tr("When text is already in that language"), fallback);
-        auto *popupMode = new QCheckBox(UiText::tr("Show translations as a compact popup"));
+        auto *popupMode = new WrappingCheckBox(UiText::tr("Show translations as a compact popup"));
         popupMode->setChecked(config["popup_mode"].toBool(true));
         general->addRow(popupMode);
         auto *popupHelp =
@@ -4915,7 +5094,7 @@ class Window : public GlassWindow {
                   "muted");
         popupHelp->setWordWrap(true);
         general->addRow(popupHelp);
-        auto *typing = new QCheckBox(UiText::tr("Translate as you type"));
+        auto *typing = new WrappingCheckBox(UiText::tr("Translate as you type"));
         typing->setObjectName("translateAsYouType");
         typing->setChecked(config["translate_as_you_type"].toBool(true));
         general->addRow(typing);
@@ -5039,7 +5218,7 @@ class Window : public GlassWindow {
         runtimeLayout->addWidget(runtime, 1);
         runtimeLayout->addWidget(detect);
         providers->addRow(UiText::tr("CLI runtime"), runtimeRow);
-        auto *freeOnly = new QCheckBox(UiText::tr("Show models labeled free by OpenCode"));
+        auto *freeOnly = new WrappingCheckBox(UiText::tr("Show models labeled free by OpenCode"));
         freeOnly->setChecked(config["cli_free_only"].toBool(true));
         providers->addRow(freeOnly);
         auto *runtimeStatus = label("", "muted");
@@ -5364,8 +5543,9 @@ class Window : public GlassWindow {
             auto *h = new QHBoxLayout(row);
             h->setContentsMargins(0, 0, 0, 0);
             // Every row reserves the Turn off column, so the recorders line up; Turn off is
-            // disabled while the shortcut is not set.
-            auto *off = button(UiText::tr("Turn off"));
+            // disabled while the shortcut is not set. An icon, so the row fits a narrow window
+            // in every language; its name says what it does.
+            auto *off = iconButton("close", UiText::tr("Turn off shortcut: %1").arg(title));
             const auto recorder = std::make_shared<QPointer<ShortcutRecorder>>();
             auto *seq =
                 new ShortcutRecorder(b["sequence"].toString(),
@@ -5394,7 +5574,6 @@ class Window : public GlassWindow {
             h->addWidget(off);
             // Every action is optional: the others remain available without it.
             off->setObjectName(QString("shortcutClear_%1").arg(id));
-            off->setAccessibleName(UiText::tr("Turn off shortcut: %1").arg(title));
             off->setEnabled(!seq->sequence().isEmpty());
             connect(off, &QPushButton::clicked, seq, [seq, off] {
                 seq->clear();
@@ -5431,7 +5610,7 @@ class Window : public GlassWindow {
         settle->setSuffix(UiText::tr(" ms"));
         settle->setValue(config["selection_delay_ms"].toInt());
         bindings->addRow(UiText::tr("Wait for selection to settle"), settle);
-        auto *clipboard = new QCheckBox(UiText::tr("Also translate copied text while listening"));
+        auto *clipboard = new WrappingCheckBox(UiText::tr("Also translate copied text while listening"));
         clipboard->setChecked(config["watch_clipboard"].toBool());
         bindings->addRow(clipboard);
         auto *rules = label(
@@ -5466,7 +5645,7 @@ class Window : public GlassWindow {
 #endif
         auto *ocr = page(UiText::tr("Text recognition"),
                          UiText::tr("How Snapshot captures the screen and reads its text."));
-        auto *copySnapshot = new QCheckBox(UiText::tr("Copy selected snapshot text to clipboard"));
+        auto *copySnapshot = new WrappingCheckBox(UiText::tr("Copy selected snapshot text to clipboard"));
         copySnapshot->setChecked(config["snapshot_copy_text"].toBool());
         ocr->addRow(copySnapshot);
         auto *captureMode = new GlassComboBox;
@@ -5594,9 +5773,9 @@ class Window : public GlassWindow {
         theme->addItem(UiText::tr("Dark"), "dark");
         theme->setCurrentIndex(theme->findData(config["appearance"].toString("system")));
         appearance->addRow(UiText::tr("Color scheme"), theme);
-        auto *opaque = new QCheckBox(UiText::tr("Reduce transparency"));
+        auto *opaque = new WrappingCheckBox(UiText::tr("Reduce transparency"));
         opaque->setChecked(config["reduce_transparency"].toBool());
-        auto *motion = new QCheckBox(UiText::tr("Reduce motion"));
+        auto *motion = new WrappingCheckBox(UiText::tr("Reduce motion"));
         motion->setChecked(config["reduce_motion"].toBool());
         appearance->addRow(opaque);
         appearance->addRow(motion);
@@ -5619,7 +5798,7 @@ class Window : public GlassWindow {
         connect(dialog, &QDialog::finished, this, [this](int) { Design::configure(config); });
         auto *startup = page(UiText::tr("Startup"),
                              UiText::tr("Start Ranslator automatically when you log in."));
-        autostartToggle = new QCheckBox(UiText::tr("Start Ranslator when I log in"));
+        autostartToggle = new WrappingCheckBox(UiText::tr("Start Ranslator when I log in"));
         autostartToggle->setObjectName("autostartToggle");
         startup->addRow(autostartToggle);
         autostartDetail = label("", "muted");
