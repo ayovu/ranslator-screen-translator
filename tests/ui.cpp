@@ -1199,6 +1199,17 @@ class UiTests : public QObject {
         settle();
         QCOMPARE(field->codes(), (QStringList{"chi_sim", "deu"}));
         QVERIFY(!field->findChild<QLabel *>("ocrMissing_lat"));
+        // After a change the page lays the list out again: rows keep their height, none overlaps.
+        settings->show();
+        for (int round = 0; round < 5; ++round)
+            QCoreApplication::processEvents();
+        auto *first = field->findChild<QWidget *>("ocrLanguage_chi_sim");
+        auto *second = field->findChild<QWidget *>("ocrLanguage_deu");
+        QVERIFY2(first->height() >= 38 && second->y() >= first->geometry().bottom(),
+                 qPrintable(QString("%1 %2").arg(first->height()).arg(second->y())));
+        QVERIFY(second->geometry().bottom() <
+                field->findChild<QLabel *>("ocrLanguagesNote")->geometry().top());
+        QVERIFY(field->height() >= field->sizeHint().height());
         named(settings, "Save")->click();
         QCOMPARE(sent["config"].toObject()["ocr_languages"].toString(), QString("chi_sim+deu"));
         // Download opens the language packs with the missing language already selected.

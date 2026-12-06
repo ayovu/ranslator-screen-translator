@@ -447,6 +447,8 @@ class OcrLanguagesField : public GlassSurface {
     void rebuild() {
         for (const auto &row : std::as_const(rowWidgets))
             if (row) {
+                // Out of the layout now: a row's own button may still be handling its click.
+                rows->removeWidget(row);
                 row->hide();
                 row->deleteLater();
             }
@@ -508,6 +510,9 @@ class OcrLanguagesField : public GlassSurface {
             });
             line->addWidget(remove);
             rows->addWidget(row);
+            // Shown now, not by the layout's queued show: a row still hidden counts as empty, so
+            // the page would measure the list without it and keep that height.
+            row->show();
             rowWidgets << row;
         }
         QStringList problems;
@@ -526,7 +531,7 @@ class OcrLanguagesField : public GlassSurface {
         }
         note->setText(problems.isEmpty() ? UiText::tr("Recognition prefers the languages in this "
                                                       "order; put the one you read most first.")
-                                         : problems.join(' '));
+                                         : problems.join('\n'));
         note->setProperty("warning", !problems.isEmpty());
         note->setStyleSheet(problems.isEmpty()
                                 ? QString()
