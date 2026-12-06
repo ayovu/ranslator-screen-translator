@@ -5,6 +5,7 @@
 // filled with the background colour sampled around it and the translation is drawn in the colour
 // sampled from its glyphs, at the largest size that fits. See docs/design/screen-translate.md.
 #include "screen_translate.hpp"
+#include "background.hpp"
 #include "capture.hpp"
 #include "design.hpp"
 #include "i18n.hpp"
@@ -409,7 +410,7 @@ QPointF barFraction{.5, -1};
 
 void releaseMemory();
 
-// The PNGs Rust reads for one request: an area of the screen, enlarged by `scale` for
+// The images Rust reads for one request: an area of the screen, enlarged by `scale` for
 // Tesseract, and the light-text pass (`darkPath`, empty when the area has no dark region).
 struct OcrImages {
     QString path, darkPath;
@@ -425,8 +426,9 @@ struct OcrImages {
     }
 };
 // Writes the OCR images of `area` of `image` (image pixels; the whole image when empty) of a
-// screen with device pixel ratio `ratio`. Invalid when the image cannot be written.
-OcrImages writeOcrImages(const QImage &image, QRect area, double ratio) {
+// screen with device pixel ratio `ratio` into `directory`. Invalid when the image cannot be
+// written. Safe on any thread: it reads nothing but its arguments.
+OcrImages writeOcrImages(const QImage &image, QRect area, double ratio, const QString &directory) {
     OcrImages files;
     area = area.isEmpty() ? image.rect() : area.intersected(image.rect());
     if (area.isEmpty())
@@ -435,28 +437,38 @@ OcrImages writeOcrImages(const QImage &image, QRect area, double ratio) {
     files.offset = area.topLeft();
     // Tesseract reads small low-DPI screen text much better at twice the size.
     files.scale = ratio < 1.5 && source.width() <= 2600 ? 2.0 : 1.0;
-    const auto &host = Modes::host();
-    const QString directory =
-        host.temporaryDirectory ? host.temporaryDirectory() : QDir::tempPath();
     const QString path = QDir(directory).filePath(
-        "screen-translate-" + QUuid::createUuid().toString(QUuid::Id128) + ".png");
+        "screen-translate-" + QUuid::createUuid().toString(QUuid::Id128) + ".bmp");
     auto forOcr = [&files](const QImage &picture) {
         return files.scale > 1 ? picture.scaled(picture.size() * files.scale, Qt::IgnoreAspectRatio,
                                                 Qt::SmoothTransformation)
                                : picture;
     };
-    // Quality 80 is zlib level 1: the files are read once, right away, and fast saving matters
-    // more than size (level 6 takes several times longer on a 4K image).
-    if (!forOcr(source).save(path, "PNG", 80))
+    // Uncompressed BMP: the files are read once, right away, so writing and reading them fast
+    // matters more than their size. A 1080p screen at 2x takes about 7 ms instead of 120 ms as
+    // PNG, and Tesseract reads the same pixels without inflating them.
+    if (!forOcr(source).save(path, "BMP"))
         return files;
     files.path = path;
     // Light text on dark backgrounds gets a second OCR pass on its own image.
     if (const QImage light = lightTextImage(source); !light.isNull()) {
-        files.darkPath = path.chopped(4) + "-dark.png";
-        if (!forOcr(light).save(files.darkPath, "PNG", 80))
+        files.darkPath = path.chopped(4) + "-dark.bmp";
+        if (!forOcr(light).save(files.darkPath, "BMP"))
             files.darkPath.clear();
     }
     return files;
+}
+// Writes the OCR images off the interface thread (scaling, the light-text pass and writing a
+// full screen take 100-300 ms) and hands them to `done` on the interface thread. `done` owns
+// the files: it removes them when they are no longer wanted.
+void prepareOcrImages(const QImage &image, QRect area, double ratio,
+                      std::function<void(OcrImages)> done) {
+    const auto &host = Modes::host();
+    const QString directory =
+        host.temporaryDirectory ? host.temporaryDirectory() : QDir::tempPath();
+    Background::run<OcrImages>(
+        [image, area, ratio, directory] { return writeOcrImages(image, area, ratio, directory); },
+        std::move(done));
 }
 
 // Translated blocks over a frozen screen: their colours, layout and painting. Translate screen
@@ -850,7 +862,10 @@ class ScreenTranslateView : public QWidget, BlockCanvas {
     QPushButton *original = nullptr, *copyAll = nullptr, *retry = nullptr;
     QPushButton *wholeScreen = nullptr;
     bool statusError = false, instructed = false;
+    // Empty until the images for the current area are written (prepare()).
     OcrImages files;
+    // Counts prepare() calls: images of an earlier one, or of a closed overlay, are stale.
+    unsigned preparation = 0;
     // The translated area in image pixels; empty while the whole screen is translated.
     QRect area;
     double deviceRatio = 1;
@@ -985,6 +1000,10 @@ class ScreenTranslateView : public QWidget, BlockCanvas {
         hint->raise();
     }
     void request() {
+        // The images are still being written: prepared() sends the request, into the language
+        // chosen by then.
+        if (!files.valid())
+            return;
         finished = false;
         session = QUuid::createUuid().toString(QUuid::Id128);
         for (auto &block : blocks) {
@@ -1358,6 +1377,8 @@ class ScreenTranslateView : public QWidget, BlockCanvas {
     }
     void closeEvent(QCloseEvent *event) override {
         cancel();
+        // Images still being written are removed when they arrive.
+        ++preparation;
         files.remove();
         QWidget::closeEvent(event);
         if (Modes::host().ended)
@@ -1367,12 +1388,8 @@ class ScreenTranslateView : public QWidget, BlockCanvas {
   public:
     // `area` (image pixels) limits the translation to one area, such as the selection Search
     // area handed over; empty is the whole screen. `ratio` is the screen's device pixel ratio.
-    ScreenTranslateView(QImage frozen, OcrImages images, QRect translated, double ratio,
-                        const QJsonObject &options)
-        : BlockCanvas(this, std::move(frozen)), files(std::move(images)), area(translated),
-          deviceRatio(ratio) {
-        ocrScale = files.scale;
-        ocrOffset = files.offset;
+    ScreenTranslateView(QImage frozen, QRect translated, double ratio, const QJsonObject &options)
+        : BlockCanvas(this, std::move(frozen)), area(translated), deviceRatio(ratio) {
         setObjectName("screenTranslateOverlay");
         setAttribute(Qt::WA_DeleteOnClose);
         setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
@@ -1499,7 +1516,43 @@ class ScreenTranslateView : public QWidget, BlockCanvas {
         placeToolbar();
     }
     QString requestedTarget;
-    void start() { request(); }
+    void start() { prepare(); }
+    // Writes the OCR images of the area (or the whole screen) off the interface thread; the
+    // overlay shows the frozen screen and its scan line meanwhile, and the request goes out
+    // once they are there.
+    void prepare() {
+        const unsigned ticket = ++preparation;
+        finished = false;
+        setStatus(area.isEmpty() ? UiText::tr("Reading the screen…")
+                                 : UiText::tr("Reading the selected area…"));
+        updateAnimation();
+        const QPointer<ScreenTranslateView> self(this);
+        prepareOcrImages(image, area, deviceRatio, [self, ticket](OcrImages images) {
+            if (!self || self->preparation != ticket) {
+                images.remove();
+                return;
+            }
+            self->prepared(images);
+        });
+    }
+    void prepared(const OcrImages &images) {
+        Timing::mark("screen translate images written");
+        // The copies the worker made are freed by now.
+        releaseMemory();
+        if (!images.valid()) {
+            finished = true;
+            const auto text = UiText::tr("Could not prepare screenshot.");
+            setStatus(text, true);
+            notify(text, 0, true);
+            updateAnimation();
+            update();
+            return;
+        }
+        files = images;
+        ocrScale = files.scale;
+        ocrOffset = files.offset;
+        request();
+    }
     // The other capture modes open over this same frozen screen: the translated area, or the
     // block chosen last, becomes their selection.
     void switchMode(const QString &id) {
@@ -1529,25 +1582,22 @@ class ScreenTranslateView : public QWidget, BlockCanvas {
     void translateWholeScreen() {
         if (area.isEmpty())
             return;
-        const auto whole = writeOcrImages(image, {}, deviceRatio);
-        if (!whole.valid()) {
-            notify(UiText::tr("Could not prepare screenshot."), 0, true);
-            return;
-        }
         cancel();
+        session.clear();
         files.remove();
-        files = whole;
-        ocrScale = files.scale;
-        ocrOffset = files.offset;
+        files = {};
         area = {};
         blocks.clear();
         hovered = selected = focused = -1;
         wholeScreen->hide();
         bubble->hide();
+        hint->dismiss();
+        retry->hide();
         Modes::describeSegments(modes, false);
         instructed = false;
-        request();
+        prepare();
         placeToolbar();
+        update();
     }
 
     bool receive(const QJsonObject &message) {
@@ -1597,8 +1647,10 @@ class AreaView final : public ScreenTranslate::AreaTranslation, BlockCanvas {
     OcrImages files;
     QRect area;
     QString session, requested, failure;
-    bool done = false, showOriginal = false;
+    bool done = false, showOriginal = false, sent = false;
     QVariantAnimation shimmer;
+    // Expires with the view: images written after it went are removed.
+    std::shared_ptr<char> alive = std::make_shared<char>();
 
     QRectF imageRect() const override { return frame ? frame() : QRectF(canvas->rect()); }
     void notifyChanged() {
@@ -1615,13 +1667,36 @@ class AreaView final : public ScreenTranslate::AreaTranslation, BlockCanvas {
             shimmer.stop();
     }
 
-  public:
-    AreaView(QWidget *owner, QImage frozen, OcrImages images, QRect translated,
-             std::function<QRectF()> where, QString target)
-        : BlockCanvas(owner, std::move(frozen)), frame(std::move(where)), files(std::move(images)),
-          area(translated), requested(std::move(target)) {
+    // The OCR images are there: the request goes out.
+    void prepared(const OcrImages &images) {
+        releaseMemory();
+        if (!images.valid()) {
+            done = true;
+            failure = UiText::tr("Could not prepare screenshot.");
+            animate();
+            notifyChanged();
+            return;
+        }
+        files = images;
         ocrScale = files.scale;
         ocrOffset = files.offset;
+        QJsonObject message{{"type", "screen_translate_request"},
+                            {"session", session},
+                            {"path", files.path},
+                            {"target", requested}};
+        if (!files.darkPath.isEmpty())
+            message["dark_path"] = files.darkPath;
+        if (Modes::host().send) {
+            Modes::host().send(message);
+            sent = true;
+        }
+    }
+
+  public:
+    AreaView(QWidget *owner, QImage frozen, QRect translated, double ratio,
+             std::function<QRectF()> where, QString target)
+        : BlockCanvas(owner, std::move(frozen)), frame(std::move(where)), area(translated),
+          requested(std::move(target)) {
         shimmer.setStartValue(0.0);
         shimmer.setEndValue(1.0);
         shimmer.setDuration(1600);
@@ -1632,20 +1707,21 @@ class AreaView final : public ScreenTranslate::AreaTranslation, BlockCanvas {
             });
         areas.append(this);
         session = QUuid::createUuid().toString(QUuid::Id128);
-        QJsonObject message{{"type", "screen_translate_request"},
-                            {"session", session},
-                            {"path", files.path},
-                            {"target", requested}};
-        if (!files.darkPath.isEmpty())
-            message["dark_path"] = files.darkPath;
-        if (Modes::host().send)
-            Modes::host().send(message);
+        // The images are written off the interface thread, as for Translate screen.
+        const std::weak_ptr<char> living = alive;
+        prepareOcrImages(image, area, ratio, [this, living](OcrImages images) {
+            if (living.expired()) {
+                images.remove();
+                return;
+            }
+            prepared(images);
+        });
         animate();
     }
     ~AreaView() override {
         areas.removeOne(this);
         shimmer.stop();
-        if (!done && Modes::host().send)
+        if (sent && !done && Modes::host().send)
             Modes::host().send({{"type", "screen_translate_cancel"}, {"session", session}});
         files.remove();
         releaseMemory();
@@ -1780,14 +1856,8 @@ void captured(const QImage &image, QScreen *screen, const QRect &area) {
     const double ratio =
         std::max(image.devicePixelRatio(), screen ? screen->devicePixelRatio() : 1.0);
     const QRect translated = area.intersected(image.rect());
-    const auto files = writeOcrImages(image, translated, ratio);
-    Timing::mark("screen translate images written");
-    if (!files.valid()) {
-        if (host.status)
-            host.status(UiText::tr("Could not prepare screenshot."));
-        return;
-    }
-    auto *view = new ScreenTranslateView(image, files, translated, ratio, options);
+    // The overlay opens at once over the frozen screen; its OCR images are written meanwhile.
+    auto *view = new ScreenTranslateView(image, translated, ratio, options);
     current = view;
     QObject::connect(view, &QObject::destroyed, qApp, [] { releaseMemory(); });
     Capture::showOnScreen(view, screen, true);
@@ -1796,8 +1866,6 @@ void captured(const QImage &image, QScreen *screen, const QRect &area) {
     view->activateWindow();
     view->setFocus();
     view->start();
-    // The OCR copies above are freed by now.
-    releaseMemory();
 }
 std::unique_ptr<AreaTranslation> AreaTranslation::start(QWidget *canvas, const QImage &image,
                                                         double ratio, const QRect &area,
@@ -1805,16 +1873,13 @@ std::unique_ptr<AreaTranslation> AreaTranslation::start(QWidget *canvas, const Q
     const QRect translated = area.intersected(image.rect());
     if (!canvas || translated.isEmpty())
         return {};
-    const auto files = writeOcrImages(image, translated, ratio);
-    if (!files.valid())
-        return {};
     const auto &host = Modes::host();
     const auto target =
         host.config
             ? host.config()["modes"].toObject()["screen_translate"].toObject()["target"].toString(
                   "auto")
             : QString("auto");
-    return std::make_unique<AreaView>(canvas, image, files, translated, std::move(frame),
+    return std::make_unique<AreaView>(canvas, image, translated, ratio, std::move(frame),
                                       target.isEmpty() ? QString("auto") : target);
 }
 bool close() {
