@@ -8,6 +8,7 @@
 #include "design.hpp"
 #include "desktop.hpp"
 #include "dictionary.hpp"
+#include "file_chooser.hpp"
 #include "gnome.hpp"
 #include "history.hpp"
 #include "i18n.hpp"
@@ -3764,11 +3765,13 @@ class Window : public GlassWindow {
         translate();
     }
     void openImage() {
-        QString path = QFileDialog::getOpenFileName(
-            this, UiText::tr("Translate text in an image"), {},
-            UiText::tr("Images") + " (*.png *.jpg *.jpeg *.webp *.bmp)");
-        if (!path.isEmpty())
-            loadImage(path);
+        FileChooser::Request request;
+        request.title = UiText::tr("Translate text in an image");
+        request.filters = {{UiText::tr("Images"), {"*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp"}}};
+        FileChooser::choose(this, request, [this](const QString &path) {
+            if (!path.isEmpty())
+                loadImage(path);
+        });
     }
     QString rememberedTarget() const {
         const auto target = config["last_target"].toString("auto");

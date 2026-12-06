@@ -12,6 +12,7 @@
 #include "activation.hpp"
 #include "design.hpp"
 #include "desktop.hpp"
+#include "file_chooser.hpp"
 #include "i18n.hpp"
 #include "language_picker.hpp"
 #include "modes.hpp"
@@ -1866,14 +1867,18 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &options) {
     modelLayout->addWidget(browse);
     page.addField(UiText::tr("whisper.cpp model"), model);
     QObject::connect(browse, &QPushButton::clicked, model, [model, modelPath] {
-        const auto start = modelPath->text().isEmpty()
-                               ? QDir::home().filePath(".local/share/voxtype/models")
-                               : QFileInfo(modelPath->text()).absolutePath();
-        const auto file =
-            QFileDialog::getOpenFileName(model, UiText::tr("Choose a whisper.cpp model"), start,
-                                         UiText::tr("ggml models (*.bin);;All files (*)"));
-        if (!file.isEmpty())
-            modelPath->setText(file);
+        FileChooser::Request request;
+        request.title = UiText::tr("Choose a whisper.cpp model");
+        request.filters = {{UiText::tr("ggml models"), {"*.bin"}},
+                           {UiText::tr("All files"), {"*"}}};
+        request.folder = modelPath->text().isEmpty()
+                             ? QDir::home().filePath(".local/share/voxtype/models")
+                             : QFileInfo(modelPath->text()).absolutePath();
+        // The answer only arrives while the field exists (the dialog closes with Settings).
+        FileChooser::choose(model, request, [modelPath](const QString &file) {
+            if (!file.isEmpty())
+                modelPath->setText(file);
+        });
     });
 
     auto *command = new QLineEdit(joinCommand([&] {
