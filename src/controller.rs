@@ -31,6 +31,8 @@ pub enum Event {
     Models(u64, Result<Vec<String>, String>),
     Packs(u64, Result<(), String>),
     Dictionary(u64, Value),
+    /// Automatic mode's look for a local model finished (see [`App::detect`]).
+    Resolved(u64, Box<Config>),
 }
 /// How long typed text must stay unchanged before its dictionary entry is looked up.
 const DICTIONARY_TYPING_PAUSE_MS: u64 = 700;
@@ -39,6 +41,9 @@ const DICTIONARY_TYPING_PAUSE_MS: u64 = 700;
 /// once below this; above it, it waits for the oldest to finish or reach its timeout, so a
 /// slow service never collects an unbounded number of abandoned requests.
 const TRANSLATION_WORKERS: usize = 3;
+/// Automatic mode looks for a local model again when it translates and the last look is older
+/// than this, so an Ollama started after Ranslator is used without restarting Ranslator.
+const AUTOMATIC_RECHECK: Duration = Duration::from_secs(60);
 /// A local model is being loaded in the background; see [`warm_up`].
 static WARMING: AtomicBool = AtomicBool::new(false);
 
@@ -181,6 +186,15 @@ impl Jobs {
                 Work::Translation { request_id, .. } => Some(request_id.clone()),
                 Work::Ocr(_) => None,
             };
+            // Automatic mode has not finished looking for a local model (Ranslator has just
+            // started, or its settings were saved): this worker waits for its own look, which
+            // gives up after a few seconds, rather than send text online that a local model
+            // should translate. The controller never waits for it.
+            let config = if matches!(work, Work::Translation { .. }) {
+                provider::resolve_auto(&config)
+            } else {
+                config
+            };
             let mut lookup = None;
             let result = match work {
                 Work::Translation { text, source, target, request_id } => translate_selection_aware(&config, &text, &source, &target, &request_id, &cancel)
@@ -244,8 +258,80 @@ struct App {
     models: ranslator::discovery::Queue,
     packs_busy: bool,
     packs_cancel: Cancellation,
+    /// Automatic mode's look for a local model: the newest look's number, whether it is still
+    /// running, and when the last one finished.
+    detection: u64,
+    detecting: bool,
+    detected_at: Option<Instant>,
 }
 impl App {
+    /// Resolves the provider for the current settings (at startup and after Save) without
+    /// blocking this thread. A chosen provider needs no network and is resolved at once.
+    /// Automatic mode looks for a local Ollama model in the background, which takes
+    /// milliseconds, or a few seconds when Ollama hangs. Until the answer arrives
+    /// (`Event::Resolved`), `resolved` stays Automatic: a translation worker started meanwhile
+    /// waits for its own look instead of sending text online that a local model should
+    /// translate. The interface learns the provider when it is known, as after saving settings.
+    fn resolve(&mut self) {
+        self.resolved = self.config.clone();
+        self.detected_at = None;
+        self.detect();
+    }
+    fn detect(&mut self) {
+        self.detection += 1;
+        if self.config.provider != "auto" {
+            self.detecting = false;
+            self.resolved = provider::resolve_auto(&self.config);
+            self.provider_label();
+            warm_up(&self.resolved);
+            return;
+        }
+        self.detecting = true;
+        let (id, config, tx) = (self.detection, self.config.clone(), self.tx.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(Event::Resolved(
+                id,
+                Box::new(provider::resolve_auto(&config)),
+            ));
+        });
+    }
+    /// Starts a new look for a local model when Automatic mode is about to translate and the
+    /// last look finished more than [`AUTOMATIC_RECHECK`] ago. The translation itself does not
+    /// wait. Before the first look (the interface is not ready yet) workers resolve by
+    /// themselves.
+    fn recheck(&mut self) {
+        if self.config.provider == "auto"
+            && !self.detecting
+            && self
+                .detected_at
+                .is_some_and(|at| at.elapsed() >= AUTOMATIC_RECHECK)
+        {
+            self.detect();
+        }
+    }
+    /// Applies a finished look for a local model unless newer settings replaced it. A look
+    /// repeated during use ([`App::recheck`]) can move Automatic mode to a local model that
+    /// became available, but never moves text from a local model to an online service: when
+    /// Ollama stops, its errors keep explaining that, as before, until settings are saved or
+    /// Ranslator restarts.
+    fn resolved(&mut self, id: u64, resolved: Config) {
+        if id != self.detection || self.config.provider != "auto" {
+            return;
+        }
+        self.detecting = false;
+        self.detected_at = Some(Instant::now());
+        let current = &self.resolved;
+        let repeated = current.provider != "auto";
+        if repeated
+            && (current.provider == "ollama" && resolved.provider != "ollama"
+                || current.provider == resolved.provider && current.model == resolved.model)
+        {
+            return;
+        }
+        self.resolved = resolved;
+        self.provider_label();
+        warm_up(&self.resolved);
+    }
     fn dispatch_models(&mut self) {
         while let Some((id, config)) = self.models.take_next() {
             let tx = self.tx.clone();
@@ -412,6 +498,7 @@ impl App {
         }
     }
     fn selected(&mut self, text: String) {
+        self.recheck();
         let request_id = format!("selection-{}", self.jobs.generation + 1);
         crate::emit(json!({"type":"selected", "text":text, "request_id":request_id}));
         self.jobs.submit(
@@ -507,6 +594,9 @@ fn new_app(config: Config, tx: Sender<Event>) -> App {
         models: Default::default(),
         packs_busy: false,
         packs_cancel: Arc::new(AtomicBool::new(false)),
+        detection: 0,
+        detecting: false,
+        detected_at: None,
     }
 }
 
@@ -536,10 +626,8 @@ pub fn run(config: Config, tx: Sender<Event>, rx: Receiver<Event>) {
                     let kind = value["type"].as_str().unwrap_or("");
                     match kind {
                         "ready" => {
-                            app.resolved = provider::resolve_auto(&app.config);
-                            app.provider_label();
+                            app.resolve();
                             ocr::warm_up(&app.config);
-                            warm_up(&app.resolved);
                             #[cfg(target_os = "linux")]
                             if std::env::var_os("WAYLAND_DISPLAY").is_some() {
                                 let keys = tx.clone();
@@ -564,18 +652,26 @@ pub fn run(config: Config, tx: Sender<Event>, rx: Receiver<Event>) {
                             break;
                         }
                         // The full translator opened: the local model may have been unloaded
-                        // since the last translation; load it while the user types.
-                        "translator_shown" => warm_up(&app.resolved),
+                        // since the last translation; load it while the user types. Automatic
+                        // mode also looks again for a local model started since.
+                        "translator_shown" => {
+                            app.recheck();
+                            warm_up(&app.resolved);
+                        }
                         "action" => app.action(value["action"].as_str().unwrap_or("")),
                         "shortcut" => app.shortcut(value["action"].as_str().unwrap_or("")),
                         "shortcut_recording" => {
                             app.set_shortcut_recording(value["active"].as_bool().unwrap_or(false));
                         }
                         "focus" => app.focus = value["active"].as_bool().unwrap_or(false),
+                        // A shell looks the runtimes up (through flatpak-spawn in Flatpak), which
+                        // can take seconds; shortcuts must not wait for it.
                         "list_runtimes" => {
-                            let mut found = ranslator::runtimes::discover();
-                            found["type"] = json!("runtimes");
-                            crate::emit(found);
+                            std::thread::spawn(|| {
+                                let mut found = ranslator::runtimes::discover();
+                                found["type"] = json!("runtimes");
+                                crate::emit(found);
+                            });
                         }
                         "list_models" => {
                             let id = value["id"].as_u64().unwrap_or(0);
@@ -645,15 +741,18 @@ pub fn run(config: Config, tx: Sender<Event>, rx: Receiver<Event>) {
                                 crate::emit(json!({"type":"error", "text": value["text"]}));
                             }
                         }
-                        "translate" => app.jobs.submit(
-                            &app.resolved,
-                            Work::Translation {
-                                text: value["text"].as_str().unwrap_or("").into(),
-                                source: value["source"].as_str().unwrap_or("auto").into(),
-                                target: value["target"].as_str().unwrap_or("auto").into(),
-                                request_id: value["request_id"].as_str().unwrap_or("").into(),
-                            },
-                        ),
+                        "translate" => {
+                            app.recheck();
+                            app.jobs.submit(
+                                &app.resolved,
+                                Work::Translation {
+                                    text: value["text"].as_str().unwrap_or("").into(),
+                                    source: value["source"].as_str().unwrap_or("auto").into(),
+                                    target: value["target"].as_str().unwrap_or("auto").into(),
+                                    request_id: value["request_id"].as_str().unwrap_or("").into(),
+                                },
+                            );
+                        }
                         "ocr" => app.ocr_jobs.submit(
                             &app.config,
                             Work::Ocr(value["path"].as_str().unwrap_or("").into()),
@@ -681,6 +780,7 @@ pub fn run(config: Config, tx: Sender<Event>, rx: Receiver<Event>) {
                             if let Ok(request) = serde_json::from_value::<snapshot::Request>(value)
                             {
                                 if app.snapshot_session.as_deref() == Some(&request.key.session) {
+                                    app.recheck();
                                     let key = request.key.clone();
                                     if let Err(error) = app.regions.enqueue(&app.resolved, request)
                                     {
@@ -728,14 +828,12 @@ pub fn run(config: Config, tx: Sender<Event>, rx: Receiver<Event>) {
                                     app.regions.stop();
                                     app.taps = Default::default();
                                     app.config = config;
-                                    app.resolved = provider::resolve_auto(&app.config);
-                                    ocr::warm_up(&app.config);
-                                    warm_up(&app.resolved);
                                     history::enforce_limits(&app.config);
                                     crate::emit(
                                         json!({"type":"config_saved", "config":app.config}),
                                     );
-                                    app.provider_label();
+                                    app.resolve();
+                                    ocr::warm_up(&app.config);
                                 }
                                 Err(e) => crate::emit(
                                     json!({"type":"config_error", "text":e.to_string()}),
@@ -749,6 +847,9 @@ pub fn run(config: Config, tx: Sender<Event>, rx: Receiver<Event>) {
                             .iter()
                             .any(|id| kind.starts_with(&format!("{id}_"))) =>
                         {
+                            if matches!(kind, "screen_translate_request" | "dictate_translate") {
+                                app.recheck();
+                            }
                             let context = ranslator::modes::Context {
                                 config: &app.config,
                                 resolved: &app.resolved,
@@ -778,6 +879,7 @@ pub fn run(config: Config, tx: Sender<Event>, rx: Receiver<Event>) {
                     }
                     app.ocr_jobs.dispatch();
                 }
+                Event::Resolved(id, resolved) => app.resolved(id, *resolved),
                 Event::RegionUpdate(key, value) => app.region_update(&key, value),
                 Event::RegionCompleted(key, value) => {
                     app.region_update(&key, value);
@@ -1320,6 +1422,141 @@ mod tests {
             started.elapsed()
         );
         assert_eq!(shown.unwrap()["text"], "Kurz übersetzt");
+    }
+
+    #[test]
+    fn automatic_mode_detects_ollama_without_blocking_the_controller() {
+        // Ollama accepts the connection but never answers, as when it hangs while starting.
+        let hanging = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut config = Config::default();
+        config.service_endpoints.insert(
+            "ollama".into(),
+            format!("http://{}", hanging.local_addr().unwrap()),
+        );
+        let (tx, rx) = mpsc::channel();
+        let mut app = new_app(config, tx);
+        let started = Instant::now();
+        app.resolve();
+        assert!(
+            started.elapsed() < Duration::from_millis(500),
+            "the controller waited {:?} for Ollama",
+            started.elapsed()
+        );
+        assert!(app.detecting);
+        assert_eq!(app.resolved.provider, "auto");
+        // The look gives up after its timeout; Automatic mode then starts with Google.
+        let Event::Resolved(id, resolved) = rx.recv_timeout(Duration::from_secs(10)).unwrap()
+        else {
+            panic!("Expected the look for a local model to finish")
+        };
+        app.resolved(id, *resolved);
+        assert!(!app.detecting);
+        assert_eq!(app.resolved.provider, "google");
+        assert!(app.resolved.automatic);
+        drop(hanging);
+    }
+
+    #[test]
+    fn automatic_mode_rechecks_for_a_local_model_but_never_moves_text_online_by_itself() {
+        let (tx, rx) = mpsc::channel();
+        let mut config = Config::default();
+        // No Ollama: nothing listens on this port.
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = closed.local_addr().unwrap();
+        drop(closed);
+        config
+            .service_endpoints
+            .insert("ollama".into(), format!("http://{address}"));
+        let mut app = new_app(config, tx);
+        app.resolve();
+        let Event::Resolved(id, resolved) = rx.recv_timeout(Duration::from_secs(10)).unwrap()
+        else {
+            panic!("Expected the look for a local model to finish")
+        };
+        app.resolved(id, *resolved);
+        assert_eq!(app.resolved.provider, "google");
+        // A recent look is not repeated.
+        app.recheck();
+        assert!(!app.detecting);
+        // An older one is, when Automatic mode translates; a model found since is used.
+        app.detected_at = Some(Instant::now() - AUTOMATIC_RECHECK);
+        app.recheck();
+        assert!(app.detecting);
+        let Event::Resolved(id, _) = rx.recv_timeout(Duration::from_secs(10)).unwrap() else {
+            panic!("Expected the repeated look to finish")
+        };
+        let mut local = app.resolved.clone();
+        local.provider = "ollama".into();
+        local.model = "fixture".into();
+        // Loading the model in advance goes nowhere: no real Ollama is contacted.
+        local.endpoint = format!("http://{address}");
+        app.resolved(id, local);
+        assert_eq!(app.resolved.provider, "ollama");
+        assert_eq!(app.resolved.model, "fixture");
+        // Ollama stopped: a repeated look that finds nothing keeps the local model, whose
+        // errors explain the problem, instead of sending text online.
+        app.detected_at = Some(Instant::now() - AUTOMATIC_RECHECK);
+        app.recheck();
+        let Event::Resolved(id, online) = rx.recv_timeout(Duration::from_secs(10)).unwrap() else {
+            panic!("Expected the repeated look to finish")
+        };
+        assert_eq!(online.provider, "google");
+        app.resolved(id, (*online).clone());
+        assert_eq!(app.resolved.provider, "ollama");
+        // A look started before the settings changed is ignored.
+        app.detected_at = Some(Instant::now() - AUTOMATIC_RECHECK);
+        app.recheck();
+        let stale = app.detection;
+        app.resolve();
+        app.resolved(stale, *online);
+        assert_eq!(app.resolved.provider, "auto");
+        assert!(app.detecting);
+    }
+
+    /// Startup measurement for docs/ARCHITECTURE.ru.md: the controller loop starts, receives
+    /// `ready` and then an interface request (`ui_state`, which the controller answers by
+    /// saving the settings file), with Automatic mode and Ollama either on a closed local port
+    /// or accepting connections without answering. Writes the settings file at
+    /// `Config::path()`: run it only with a private `XDG_CONFIG_HOME`/`XDG_DATA_HOME`:
+    /// `cargo test --bin ranslator measure_ -- --ignored --nocapture --test-threads=1`.
+    #[test]
+    #[ignore = "measurement that writes settings under XDG_CONFIG_HOME"]
+    fn measure_launch_until_the_controller_answers_its_first_request() {
+        for scenario in ["closed port", "hanging Ollama"] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let address = listener.local_addr().unwrap();
+            let _hanging = (scenario == "hanging Ollama").then_some(listener);
+            let mut config = Config::default();
+            config
+                .service_endpoints
+                .insert("ollama".into(), format!("http://{address}"));
+            let path = Config::path();
+            let _ = std::fs::remove_file(&path);
+            let mut samples = Vec::new();
+            for _ in 0..5 {
+                let (tx, rx) = mpsc::channel();
+                let started = Instant::now();
+                let worker = {
+                    let (config, tx) = (config.clone(), tx.clone());
+                    std::thread::spawn(move || run(config, tx, rx))
+                };
+                tx.send(Event::Ui(json!({"type":"ready"}))).unwrap();
+                tx.send(Event::Ui(json!({"type":"ui_state", "welcome_seen": true})))
+                    .unwrap();
+                while !path.exists() {
+                    std::thread::sleep(Duration::from_micros(200));
+                }
+                samples.push(started.elapsed());
+                tx.send(Event::Ui(json!({"type":"quit"}))).unwrap();
+                worker.join().unwrap();
+                std::fs::remove_file(&path).unwrap();
+            }
+            samples.sort();
+            println!(
+                "{scenario}: launch → first request answered: median {:?}, min {:?}, max {:?}",
+                samples[2], samples[0], samples[4]
+            );
+        }
     }
 
     #[test]
