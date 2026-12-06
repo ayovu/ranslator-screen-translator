@@ -1928,21 +1928,32 @@ void OverlayHint::showMessage(const QString &message, int timeout, bool failure)
         dismiss();
         return;
     }
-    ensurePolished();
-    const int widest = std::max(160, std::min(parentWidget()->width() - 32, 560));
-    const QRect bounds = QFontMetrics(font()).boundingRect(
-        QRect(0, 0, widest - 32, 400), Qt::AlignCenter | Qt::TextWordWrap, message);
-    resize(bounds.width() + 32, std::max(30, bounds.height() + 12));
+    refit();
     if (timeout > 0 && !failure)
         timer.start(timeout);
     show();
     raise();
     animate(1);
 }
+void OverlayHint::refit() {
+    if (text().isEmpty() || !parentWidget())
+        return;
+    ensurePolished();
+    const int widest = std::max(160, std::min(parentWidget()->width() - 32, 560));
+    const QRect bounds = QFontMetrics(font()).boundingRect(
+        QRect(0, 0, widest - 32, 400), Qt::AlignCenter | Qt::TextWordWrap, text());
+    resize(bounds.width() + 32, std::max(30, bounds.height() + 12));
+}
 void OverlayHint::dismiss() {
     timer.stop();
-    if (isVisible())
+    if (isVisible()) {
         animate(0);
+    } else {
+        // Shown in a window that is not on screen yet: it must not appear with it.
+        fade.stop();
+        shown = 0;
+        hide();
+    }
 }
 void OverlayHint::place(QRect bar) {
     auto *view = parentWidget();

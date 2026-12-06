@@ -7393,6 +7393,62 @@ class UiTests : public QObject {
             closeVisualSearch();
         }
     }
+    // "Circle or drag over what you want to search" shows exactly while Search area waits for
+    // an area: not with a selection, not while results are open, and a message that has faded
+    // does not come back when the overlay changes size.
+    void search_area_instructions_follow_the_state() {
+        FakeSearchViews views;
+        VisualSearchHost host({{"engine", "google"}});
+        auto *overlay = openVisualSearch();
+        auto *status = childOf<OverlayHint>(overlay);
+        QVERIFY(status);
+        const auto instructions =
+            UiText::tr("Circle or drag over what you want to search · Esc to cancel");
+        const auto showing = [&] {
+            return status->isVisibleTo(overlay) && status->text() == instructions;
+        };
+        QVERIFY(showing());
+        drag(overlay, {{100, 40}, {300, 180}});
+        QTRY_VERIFY(!showing());
+        // A click beside the selection starts a new area; too small, nothing stays selected.
+        drag(overlay, {{600, 500}, {602, 501}});
+        QVERIFY(showing());
+        QVERIFY(!overlay->findChild<QWidget *>("visualSearchBar")->isVisible());
+        drag(overlay, {{100, 40}, {300, 180}});
+        QTRY_VERIFY(!showing());
+        // With results open a stray click keeps the searched area, without instructions.
+        visualAction(overlay, "search")->click();
+        auto *panel = panelOf(overlay);
+        QVERIFY(panel && panel->isVisible());
+        drag(overlay, {{700, 20}, {701, 21}});
+        QVERIFY(overlay->findChild<QWidget *>("visualSearchBar")->isVisible());
+        QTRY_VERIFY(!showing());
+        // Closing the results leaves the selection: still no instructions.
+        panel->dismiss();
+        QVERIFY(!showing());
+        // A message that faded stays away when the overlay is resized.
+        status->showMessage("Synthetic note", 30);
+        QTRY_VERIFY(status->isHidden());
+        overlay->resize(820, 620);
+        QVERIFY(status->isHidden());
+        closeVisualSearch();
+        // A search reopened from History opens its results over a new screenshot: the
+        // instructions go as the results come.
+        QTemporaryDir directory;
+        const QString picture = directory.filePath("s.png");
+        QVERIFY(flagImage().save(picture));
+        overlay = openVisualSearch();
+        status = childOf<OverlayHint>(overlay);
+        QVERIFY(showing());
+        VisualSearch::reopen({{"engine", "google"}, {"image", picture}});
+        QVERIFY(panelOf(overlay)->isVisible());
+        QTRY_VERIFY(!showing());
+        // Without a selection, closing the results asks for an area again.
+        panelOf(overlay)->dismiss();
+        QVERIFY(!overlay->findChild<QWidget *>("visualSearchBar")->isVisible());
+        QTRY_VERIFY(showing());
+        closeVisualSearch();
+    }
     // Each block shows whether it was translated, skipped or failed; the bar sums them up and
     // retries only the failed blocks.
     void screen_translate_shows_block_status_and_retries_failed_blocks() {
