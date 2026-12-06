@@ -332,6 +332,245 @@ class SettingsForm : public QFormLayout {
     }
 };
 
+// A Tesseract model code ("deu", "chi_sim", "srp_latn") named in the interface language. A code
+// Ranslator cannot name keeps `fallback` (the pack catalog's English name), else the code.
+static QString ocrLanguageName(const QString &code, const QString &fallback = {}) {
+    auto rest = code.toLower();
+    if (rest == "equ")
+        return UiText::tr("Math equations");
+    enum { Plain, Vertical, Latin, Cyrillic, Fraktur, Historical } variant = Plain;
+    if (rest.endsWith("_vert")) {
+        rest.chop(5);
+        variant = Vertical;
+    }
+    // Codes that are not ISO 639-2/3, and historical models.
+    static const QHash<QString, QPair<QString, int>> special{
+        {"chi_sim", {"zh", Plain}},      {"chi_tra", {"zh-TW", Plain}},
+        {"frk", {"de", Fraktur}},        {"enm", {"en", Historical}},
+        {"frm", {"fr", Historical}},     {"grc", {"el", Historical}},
+        {"kmr", {"ku", Plain}},          {"ita_old", {"it", Historical}},
+        {"spa_old", {"es", Historical}}, {"kat_old", {"ka", Historical}}};
+    QString iso;
+    if (const auto found = special.constFind(rest); found != special.cend()) {
+        iso = found->first;
+        if (found->second != Plain)
+            variant = decltype(variant)(found->second);
+    } else {
+        const auto parts = rest.split('_');
+        iso = Languages::resolve(parts.first());
+        const auto suffix = parts.value(1);
+        if (suffix == "latn")
+            variant = Latin;
+        else if (suffix == "cyrl")
+            variant = Cyrillic;
+        else if (suffix == "frak")
+            variant = Fraktur;
+        else if (suffix == "old")
+            variant = Historical;
+        else if (parts.size() > 1)
+            iso.clear(); // An unknown model variant keeps its own name.
+    }
+    const auto *entry = iso.isEmpty() ? nullptr : Languages::find(iso);
+    if (!entry)
+        return fallback.isEmpty() ? code : fallback;
+    switch (variant) {
+    case Vertical:
+        return UiText::tr("%1 (vertical)").arg(entry->localized);
+    case Latin:
+        return UiText::tr("%1 (Latin)").arg(entry->localized);
+    case Cyrillic:
+        return UiText::tr("%1 (Cyrillic)").arg(entry->localized);
+    case Fraktur:
+        return UiText::tr("%1 (Fraktur)").arg(entry->localized);
+    case Historical:
+        return UiText::tr("%1 (historical)").arg(entry->localized);
+    case Plain:
+        break;
+    }
+    return entry->localized;
+}
+
+// How to install Tesseract models that Ranslator cannot download itself, on this system.
+static QString ocrInstallHint(const QStringList &codes) {
+#ifdef Q_OS_MACOS
+    Q_UNUSED(codes);
+    return UiText::tr("Install them with Homebrew: %1").arg("brew install tesseract-lang");
+#else
+    const auto folder = UiText::tr("Or put their .traineddata files in a folder and choose it as "
+                                   "the custom model directory below.");
+    // Flatpak, Snap and AppImage builds do not read system packages installed later.
+    if (!qEnvironmentVariableIsEmpty("FLATPAK_ID") || QFile::exists("/.flatpak-info") ||
+        !qEnvironmentVariableIsEmpty("SNAP") || !qEnvironmentVariableIsEmpty("APPIMAGE"))
+        return UiText::tr("Put their .traineddata files in a folder and choose it as the custom "
+                          "model directory below.");
+    QStringList systems;
+    QFile release("/etc/os-release");
+    if (release.open(QIODevice::ReadOnly))
+        for (const auto &line : QString::fromUtf8(release.readAll()).split('\n'))
+            if (line.startsWith("ID=") || line.startsWith("ID_LIKE="))
+                systems += line.section('=', 1).remove('"').split(' ', Qt::SkipEmptyParts);
+    QStringList packages;
+    QString command;
+    for (const auto &code : codes) {
+        if (systems.contains("arch")) {
+            command = "sudo pacman -S";
+            packages << "tesseract-data-" + code.toLower();
+        } else if (systems.contains("debian") || systems.contains("ubuntu")) {
+            command = "sudo apt install";
+            packages << "tesseract-ocr-" + code.toLower().replace('_', '-');
+        } else if (systems.contains("fedora") || systems.contains("rhel")) {
+            command = "sudo dnf install";
+            packages << "tesseract-langpack-" + code.toLower();
+        }
+    }
+    if (command.isEmpty())
+        return UiText::tr("Install your distribution's Tesseract language packages for them.") +
+               ' ' + folder;
+    return UiText::tr("Install them with: %1").arg(command + ' ' + packages.join(' ')) + ' ' +
+           folder;
+#endif
+}
+
+// Settings → Text recognition → OCR languages: the chosen Tesseract languages in recognition
+// order, each named in the interface language with whether its model is installed. Languages
+// are added with the checkbox list of Choose installed languages; the order changes here. The
+// saved value stays Tesseract's own "eng+deu".
+class OcrLanguagesField : public GlassSurface {
+    QStringList chosen;
+    // Each code's entry from the last `packs_list`: installed, downloadable, name.
+    QHash<QString, QJsonObject> packs;
+    bool listed = false;
+    QVBoxLayout *rows;
+    QLabel *note;
+    QList<QPointer<QWidget>> rowWidgets;
+
+    void rebuild() {
+        for (const auto &row : std::as_const(rowWidgets))
+            if (row) {
+                row->hide();
+                row->deleteLater();
+            }
+        rowWidgets.clear();
+        QStringList downloadable, absent;
+        for (int index = 0; index < chosen.size(); ++index) {
+            const auto code = chosen[index];
+            const auto pack = packs.value(code);
+            const auto name = ocrLanguageName(code, pack["name"].toString());
+            auto *row = new QWidget;
+            row->setObjectName("ocrLanguage_" + code);
+            auto *line = new QHBoxLayout(row);
+            line->setContentsMargins(12, 2, 4, 2);
+            line->setSpacing(8);
+            auto *number = label(QString::number(index + 1), "muted");
+            number->setFixedWidth(18);
+            line->addWidget(number);
+            auto *title = label(name == code ? code : name + " · " + code);
+            title->setToolTip(pack["path"].toString());
+            line->addWidget(title, 1);
+            const bool installed = pack["installed"].toBool();
+            if (listed && installed) {
+                line->addWidget(label(UiText::tr("Installed"), "muted"));
+            } else if (listed && pack["downloadable"].toBool()) {
+                downloadable << name;
+                auto *get = button(UiText::tr("Download…"));
+                get->setObjectName("ocrDownload_" + code);
+                get->setAccessibleName(UiText::tr("Download %1").arg(name));
+                connect(get, &QPushButton::clicked, this, [this] {
+                    if (download)
+                        download();
+                });
+                line->addWidget(get);
+            } else if (listed) {
+                absent << code;
+                auto *missing = label(UiText::tr("Not installed"));
+                missing->setObjectName("ocrMissing_" + code);
+                missing->setStyleSheet(
+                    QString("color: %1; font-size: 12px;").arg(Design::errorColor().name()));
+                line->addWidget(missing);
+            }
+            auto *up = button(QStringLiteral("↑"));
+            up->setProperty("quiet", true);
+            up->setFixedSize(34, 34);
+            up->setAccessibleName(UiText::tr("Recognize %1 earlier").arg(name));
+            up->setToolTip(UiText::tr("Earlier in the recognition order"));
+            up->setEnabled(index > 0);
+            connect(up, &QPushButton::clicked, this, [this, index] {
+                chosen.swapItemsAt(index, index - 1);
+                rebuild();
+            });
+            line->addWidget(up);
+            auto *remove = iconButton("close", UiText::tr("Remove %1").arg(name));
+            // At least one language stays: Tesseract needs one.
+            remove->setEnabled(chosen.size() > 1);
+            connect(remove, &QPushButton::clicked, this, [this, code] {
+                chosen.removeAll(code);
+                rebuild();
+            });
+            line->addWidget(remove);
+            rows->addWidget(row);
+            rowWidgets << row;
+        }
+        QStringList problems;
+        if (!downloadable.isEmpty())
+            problems << UiText::tr("Not installed: %1. Text recognition reports an error until "
+                                   "you download it or remove it here.")
+                            .arg(downloadable.join(", "));
+        if (!absent.isEmpty()) {
+            QStringList names;
+            for (const auto &code : std::as_const(absent))
+                names << ocrLanguageName(code, packs.value(code)["name"].toString());
+            problems << UiText::tr("Not installed: %1. Text recognition reports an error until "
+                                   "it is installed or removed here.")
+                            .arg(names.join(", "))
+                     << ocrInstallHint(absent);
+        }
+        note->setText(problems.isEmpty() ? UiText::tr("Recognition prefers the languages in this "
+                                                      "order; put the one you read most first.")
+                                         : problems.join(' '));
+        note->setProperty("warning", !problems.isEmpty());
+        note->setStyleSheet(problems.isEmpty()
+                                ? QString()
+                                : QString("color: %1;").arg(Design::errorColor().name()));
+        note->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    }
+
+  public:
+    // Opens the language pack list with the missing languages selected for download.
+    std::function<void()> download;
+    // Asks which models are installed again, after a download or a new model directory.
+    std::function<void()> refresh;
+    explicit OcrLanguagesField(const QString &value) {
+        setObjectName("ocrLanguages");
+        setAccessibleName(UiText::tr("OCR languages"));
+        auto *layout = new QVBoxLayout(this);
+        layout->setContentsMargins(6, 6, 6, 6);
+        layout->setSpacing(2);
+        rows = new QVBoxLayout;
+        rows->setSpacing(0);
+        layout->addLayout(rows);
+        note = label("", "ocrLanguagesNote");
+        note->setProperty("muted", true);
+        note->setWordWrap(true);
+        note->setContentsMargins(12, 4, 12, 6);
+        layout->addWidget(note);
+        setCodes(value.split('+', Qt::SkipEmptyParts));
+    }
+    QStringList codes() const { return chosen; }
+    void setCodes(QStringList codes) {
+        codes.removeDuplicates();
+        chosen = codes;
+        rebuild();
+    }
+    // The `packs` of a `packs_list`: which models are installed or can be downloaded.
+    void setPacks(const QJsonArray &list) {
+        packs.clear();
+        for (const auto &entry : list)
+            packs.insert(entry.toObject()["code"].toString(), entry.toObject());
+        listed = true;
+        rebuild();
+    }
+};
+
 // Child cards share the frozen screenshot's surface and stacking order on every compositor.
 // Snapshot surfaces name languages in the interface language. An automatic target is shown
 // as the language it resolves to, the preferred language from Settings: "Auto · English".
@@ -2929,6 +3168,8 @@ class Window : public GlassWindow {
     QPointer<QWidget> captureSelector;
     quint64 settingsRequest = 0;
     std::function<void(QJsonObject)> onModels, onPacks, onRuntimes;
+    // Settings → Text recognition: which chosen OCR models are installed (every packs_list).
+    std::function<void(const QJsonObject &)> onOcrStatus;
     void syncAutostart() {
         const auto &state = autostart->state();
         const bool busy = autostart->isBusy();
@@ -4182,7 +4423,7 @@ class Window : public GlassWindow {
             [this](QString error) { setStatus(error); });
 #endif
     }
-    void openPacks(QLineEdit *codes, QLineEdit *directory, QDialog *parent,
+    void openPacks(OcrLanguagesField *codes, QLineEdit *directory, QDialog *parent,
                    bool installedOnly = false) {
         auto *dialog = new GlassDialog(parent);
         dialog->setAttribute(Qt::WA_DeleteOnClose);
@@ -4244,11 +4485,13 @@ class Window : public GlassWindow {
         const auto id = ++settingsRequest;
         const auto downloadAll = std::make_shared<bool>(false);
         const QPointer<QDialog> guard(dialog);
-        const auto chosen = codes->text().split('+', Qt::SkipEmptyParts);
+        const auto chosen = codes->codes();
+        // Recognition priority: the languages chosen before, then each one in the order it is
+        // checked.
+        const auto order = std::make_shared<QStringList>(chosen);
         auto selectedCodes = [=] {
             QStringList selected;
-            // Preserve recognition priority for already selected languages.
-            for (const auto &code : chosen)
+            for (const auto &code : *order)
                 for (auto *check : *checks)
                     if (check->isChecked() && check->property("code").toString() == code)
                         selected << code;
@@ -4259,12 +4502,12 @@ class Window : public GlassWindow {
         };
         const auto pendingChoice = std::make_shared<QStringList>(chosen);
         auto filter = [=] {
-            const auto query = search->text().trimmed();
+            const auto query = Languages::fold(search->text());
             for (auto *check : *checks)
                 check->setVisible(
                     (!installedFilter->isChecked() || check->property("installed").toBool() ||
                      check->isChecked()) &&
-                    (query.isEmpty() || check->text().contains(query, Qt::CaseInsensitive)));
+                    (query.isEmpty() || check->property("search").toString().contains(query)));
             bulk->setVisible(!installedFilter->isChecked());
         };
         connect(search, &QLineEdit::textChanged, dialog, filter);
@@ -4318,8 +4561,10 @@ class Window : public GlassWindow {
                     const auto code = pack["code"].toString();
                     const bool installed = pack["installed"].toBool();
                     const bool downloadable = pack["downloadable"].toBool(true);
+                    const auto english = pack["name"].toString();
+                    const auto name = ocrLanguageName(code, english);
                     auto *check = new QCheckBox(
-                        pack["name"].toString() + " · " + code +
+                        (name == code ? code : name + " · " + code) +
                             (installed ? UiText::tr(" · Installed")
                              : !downloadable
                                  ? UiText::tr(" · Not found")
@@ -4328,6 +4573,9 @@ class Window : public GlassWindow {
                         listContents);
                     check->setMinimumHeight(30);
                     check->setProperty("code", code);
+                    // Found by its name here, its English name or its code.
+                    check->setProperty("search",
+                                       Languages::fold(name + ' ' + english + ' ' + code));
                     check->setProperty("installed", installed);
                     check->setProperty("downloadable", downloadable);
                     check->setToolTip(pack["path"].toString());
@@ -4335,7 +4583,12 @@ class Window : public GlassWindow {
                     listLayout->addWidget(check);
                     checks->append(check);
                     check->setChecked(pendingChoice->contains(code));
-                    connect(check, &QCheckBox::toggled, dialog, [update](bool) { update(); });
+                    connect(check, &QCheckBox::toggled, dialog, [update, order, code](bool on) {
+                        order->removeAll(code);
+                        if (on)
+                            order->append(code);
+                        update();
+                    });
                 }
                 update();
             } else if (type == "packs_progress")
@@ -4362,7 +4615,9 @@ class Window : public GlassWindow {
                           {"id", qint64(id)},
                           {"directory", directory->text()}});
                 } else {
-                    codes->setText(selectedCodes().join('+'));
+                    codes->setCodes(selectedCodes());
+                    if (codes->refresh)
+                        codes->refresh();
                     dialog->accept();
                 }
             }
@@ -4393,6 +4648,7 @@ class Window : public GlassWindow {
             }
             *downloadAll = true;
             *pendingChoice = chosen;
+            *order = chosen;
             list->setEnabled(false);
             apply->setEnabled(false);
             bulk->setEnabled(false);
@@ -4411,7 +4667,7 @@ class Window : public GlassWindow {
                         download.append(check->property("code").toString());
                 }
             if (!missing) {
-                codes->setText(selectedCodes().join('+'));
+                codes->setCodes(selectedCodes());
                 dialog->accept();
                 return;
             }
@@ -5108,8 +5364,7 @@ class Window : public GlassWindow {
                    config["ocr_engine"].toString("auto") == "tesseract" ? "tesseract" : "vision")));
         ocr->addRow(UiText::tr("Recognition"), ocrEngine);
         ocr->setRowVisible(ocrEngine, ocrEngine->count() > 1);
-        auto *ocrLang = new QLineEdit(config["ocr_languages"].toString());
-        ocrLang->setObjectName("ocrLanguages");
+        auto *ocrLang = new OcrLanguagesField(config["ocr_languages"].toString());
         ocr->addRow(UiText::tr("OCR languages"), ocrLang);
         auto *chooseOcr = button(UiText::tr("Choose installed languages…"));
         chooseOcr->setObjectName("chooseInstalledOcr");
@@ -5125,6 +5380,20 @@ class Window : public GlassWindow {
                 [=, this] { openPacks(ocrLang, data, dialog, true); });
         connect(packs, &QPushButton::clicked, dialog,
                 [=, this] { openPacks(ocrLang, data, dialog); });
+        ocrLang->download = [=, this] { openPacks(ocrLang, data, dialog); };
+        // Which chosen models are installed: every model list answers it, this request first.
+        ocrLang->refresh = [this, data, ocrEngine] {
+            if (ocrEngine->currentData().toString() != "vision")
+                send({{"type", "list_packs"},
+                      {"id", qint64(++settingsRequest)},
+                      {"directory", data->text().trimmed()}});
+        };
+        onOcrStatus = [field = QPointer<OcrLanguagesField>(ocrLang)](const QJsonObject &value) {
+            if (field)
+                field->setPacks(value["packs"].toArray());
+        };
+        connect(data, &QLineEdit::editingFinished, ocrLang, [ocrLang] { ocrLang->refresh(); });
+        ocrLang->refresh();
         auto *ocrHelp = label("", "muted");
         ocrHelp->setObjectName("ocrEngineHelp");
         ocrHelp->setWordWrap(true);
@@ -5292,7 +5561,7 @@ class Window : public GlassWindow {
             candidate["tap_window_ms"] = tapWindow->value();
             candidate["selection_delay_ms"] = settle->value();
             candidate["watch_clipboard"] = clipboard->isChecked();
-            candidate["ocr_languages"] = ocrLang->text().trimmed();
+            candidate["ocr_languages"] = ocrLang->codes().join(QLatin1Char('+'));
 #ifdef Q_OS_MACOS
             candidate["ocr_engine"] = ocrEngine->currentData().toString();
 #endif
@@ -6396,6 +6665,8 @@ class Window : public GlassWindow {
         } else if (type.startsWith("packs_")) {
             if (onPacks)
                 onPacks(value);
+            if (type == "packs_list" && onOcrStatus)
+                onOcrStatus(value);
         } else if (type == "show_window")
             toggleWindow();
         else if (type == "translate_clipboard")

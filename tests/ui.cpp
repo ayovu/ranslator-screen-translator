@@ -1048,7 +1048,9 @@ class UiTests : public QObject {
         window.receive({{"type", "packs_list"}, {"id", id}, {"packs", catalog}});
         messages.clear();
         named(picker, "Use selected")->click();
-        QCOMPARE(settings->findChild<QLineEdit *>("ocrLanguages")->text(),
+        QCOMPARE(dynamic_cast<OcrLanguagesField *>(settings->findChild<QWidget *>("ocrLanguages"))
+                     ->codes()
+                     .join(QLatin1Char('+')),
                  "rus+eng+ukr+private_model");
         for (const auto &message : messages)
             QVERIFY(message["type"] != "install_packs");
@@ -1086,7 +1088,10 @@ class UiTests : public QObject {
         QVERIFY(!checks.last()->isChecked());
         QVERIFY(named(picker, "Use selected")->isEnabled());
         picker->reject();
-        QCOMPARE(settings->findChild<QLineEdit *>("ocrLanguages")->text(), "missing_custom");
+        QCOMPARE(dynamic_cast<OcrLanguagesField *>(settings->findChild<QWidget *>("ocrLanguages"))
+                     ->codes()
+                     .join(QLatin1Char('+')),
+                 "missing_custom");
         settings->close();
     }
     void installed_ocr_select_all_saves_all_models_and_respects_search() {
@@ -1125,6 +1130,100 @@ class UiTests : public QObject {
         for (const auto &message : messages)
             QVERIFY(message["type"] != "install_packs");
         settings->close();
+    }
+    void ocr_language_names_follow_tesseract_codes() {
+        QCOMPARE(ocrLanguageName("deu"), QString("German"));
+        QCOMPARE(ocrLanguageName("rus", "Russian"), QString("Russian"));
+        QCOMPARE(ocrLanguageName("chi_sim"), QString("Chinese (Simplified)"));
+        QCOMPARE(ocrLanguageName("chi_tra_vert"), QString("Chinese (Traditional) (vertical)"));
+        QCOMPARE(ocrLanguageName("srp_latn"), QString("Serbian (Latin)"));
+        QCOMPARE(ocrLanguageName("frk"), QString("German (Fraktur)"));
+        QCOMPARE(ocrLanguageName("equ"), QString("Math equations"));
+        // Codes Ranslator cannot name keep the catalog's name, or the code itself.
+        QCOMPARE(ocrLanguageName("private_model"), QString("private_model"));
+        QCOMPARE(ocrLanguageName("xyz_custom", "Custom script"), QString("Custom script"));
+        QFile release("/etc/os-release");
+        if (release.open(QIODevice::ReadOnly) && release.readAll().contains("ID=arch") &&
+            qEnvironmentVariableIsEmpty("FLATPAK_ID"))
+            QVERIFY(ocrInstallHint({"lat"}).contains("sudo pacman -S tesseract-data-lat"));
+        QVERIFY(!ocrInstallHint({"lat"}).isEmpty());
+    }
+    // OCR languages are a list of named languages, not a "deu+chi_sim" text field: in recognition
+    // order, with each missing model flagged and a way to get it.
+    void ocr_languages_field_orders_names_and_flags_missing_models() {
+        auto config = defaults();
+        config["ocr_engine"] = "tesseract";
+        config["ocr_languages"] = "deu+chi_sim+lat";
+        Window window(config, true);
+        messages.clear();
+        named(&window, "Open settings")->click();
+        auto *settings = window.findChild<QDialog *>();
+        named(settings, "Text recognition")->click();
+        auto *field =
+            dynamic_cast<OcrLanguagesField *>(settings->findChild<QWidget *>("ocrLanguages"));
+        QVERIFY(field);
+        QCOMPARE(field->codes(), (QStringList{"deu", "chi_sim", "lat"}));
+        // Settings asks which models are installed.
+        QVERIFY(std::any_of(messages.begin(), messages.end(),
+                            [](const QJsonObject &m) { return m["type"] == "list_packs"; }));
+        QJsonArray packs{QJsonObject{{"code", "deu"}, {"name", "German"}, {"installed", true}},
+                         QJsonObject{{"code", "chi_sim"},
+                                     {"name", "Chinese (Simplified)"},
+                                     {"installed", false},
+                                     {"downloadable", true},
+                                     {"bytes", 1000}},
+                         QJsonObject{{"code", "eng"}, {"name", "English"}, {"installed", true}}};
+        window.receive({{"type", "packs_list"}, {"id", 99999}, {"packs", packs}});
+        const auto settle = [] {
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        };
+        settle();
+        const auto rowText = [field](const QString &code) {
+            QStringList texts;
+            for (auto *label :
+                 field->findChild<QWidget *>("ocrLanguage_" + code)->findChildren<QLabel *>())
+                texts << label->text();
+            return texts.join(' ');
+        };
+        QVERIFY2(rowText("deu").contains("German · deu"), qPrintable(rowText("deu")));
+        QVERIFY(rowText("deu").contains("Installed"));
+        QVERIFY(field->findChild<QPushButton *>("ocrDownload_chi_sim"));
+        QVERIFY(field->findChild<QLabel *>("ocrMissing_lat"));
+        const auto note = field->findChild<QLabel *>("ocrLanguagesNote")->text();
+        QVERIFY2(note.contains("Latin") && note.contains("Chinese (Simplified)"), qPrintable(note));
+        // The order is the recognition priority.
+        named(field, "Recognize Chinese (Simplified) earlier")->click();
+        settle();
+        QCOMPARE(field->codes(), (QStringList{"chi_sim", "deu", "lat"}));
+        named(field, "Remove Latin")->click();
+        settle();
+        QCOMPARE(field->codes(), (QStringList{"chi_sim", "deu"}));
+        QVERIFY(!field->findChild<QLabel *>("ocrMissing_lat"));
+        named(settings, "Save")->click();
+        QCOMPARE(sent["config"].toObject()["ocr_languages"].toString(), QString("chi_sim+deu"));
+        // Download opens the language packs with the missing language already selected.
+        field->findChild<QPushButton *>("ocrDownload_chi_sim")->click();
+        auto *packsDialog = settings->findChild<QDialog *>();
+        QVERIFY(packsDialog);
+        window.receive({{"type", "packs_list"}, {"id", sent["id"]}, {"packs", packs}});
+        QVERIFY(!packsDialog->findChild<QCheckBox *>("ocrInstalledOnly")->isChecked());
+        QVERIFY(named(packsDialog, "Download and use"));
+        // The list names languages in the interface language and finds them by name.
+        auto *search = packsDialog->findChild<QLineEdit *>("ocrLanguageSearch");
+        search->setText("chinese");
+        auto checks =
+            packsDialog->findChild<QScrollArea *>("ocrModelList")->findChildren<QCheckBox *>();
+        QCOMPARE(std::count_if(checks.begin(), checks.end(),
+                               [](auto *check) { return !check->isHidden(); }),
+                 1);
+        packsDialog->reject();
+        // The last language cannot be removed: Tesseract needs one.
+        named(field, "Remove Chinese (Simplified)")->click();
+        settle();
+        QVERIFY(!named(field, "Remove German")->isEnabled());
+        settings->close();
+        if (auto *box = settings->findChild<QMessageBox *>("unsavedSettings"))
+            box->button(QMessageBox::Discard)->click();
     }
     // Recognized words stay marked away from the pointer, quietly, so a page does not turn into
     // a grid of boxes; the pointer brings full outlines to the words near it.
