@@ -7647,8 +7647,43 @@ class UiTests : public QObject {
         Modes::Host host;
         host.send = [&sentByPage](QJsonObject message) { sentByPage.append(message); };
         Modes::setHost(host);
-        Modes::addSettings(
-            rows, QJsonObject{{"history", QJsonObject{{"enabled", true}, {"max_entries", 300}}}});
+        // History has its own Settings page; settings saved before its limits existed show the
+        // defaults.
+        const QJsonObject saved{{"history", QJsonObject{{"enabled", true}, {"max_entries", 300}}}};
+        Modes::addSettings(rows, saved);
+        QVERIFY(!page.findChild<QCheckBox *>("historyEnabled"));
+        History::addSettings(rows, saved);
+        QCOMPARE(sentByPage.size(), 1);
+        QCOMPARE(sentByPage.takeFirst()["type"].toString(), "history_usage");
+        QCOMPARE(page.findChild<QComboBox *>("historyKeepDays")->currentData().toInt(), 0);
+        QCOMPARE(page.findChild<QComboBox *>("historyMaxMegabytes")->currentData().toInt(), 100);
+        QCOMPARE(page.findChild<QSpinBox *>("historyMaxEntries")->value(), 300);
+        QVERIFY(page.findChild<QCheckBox *>("historySaveTranslations")->isChecked());
+        QVERIFY(page.findChild<QCheckBox *>("historySaveSearches")->isChecked());
+        // The usage line follows `history_usage`; a change asks for it again.
+        History::receive({{"type", "history_usage"},
+                          {"entries", 12},
+                          {"starred", 2},
+                          {"searches", 3},
+                          {"bytes", 2'500'000},
+                          {"max_bytes", 100'000'000},
+                          {"directory", "/tmp/ranslator-history-test"}});
+        const auto usage = page.findChild<QLabel *>("historyUsage")->text();
+        QVERIFY2(usage.contains("12") &&
+                     usage.contains(
+                         QLocale().formattedDataSize(2'500'000, 1, QLocale::DataSizeSIFormat)) &&
+                     usage.contains(
+                         QLocale().formattedDataSize(100'000'000, 0, QLocale::DataSizeSIFormat)),
+                 qPrintable(usage));
+        History::receive({{"type", "history_changed"}});
+        QCOMPARE(sentByPage.size(), 1);
+        QCOMPARE(sentByPage.takeFirst()["type"].toString(), "history_usage");
+        page.findChild<QComboBox *>("historyKeepDays")
+            ->setCurrentIndex(page.findChild<QComboBox *>("historyKeepDays")->findData(30));
+        page.findChild<QComboBox *>("historyMaxMegabytes")
+            ->setCurrentIndex(page.findChild<QComboBox *>("historyMaxMegabytes")->findData(250));
+        page.findChild<QSpinBox *>("historyMaxEntries")->setValue(1000);
+        page.findChild<QCheckBox *>("historySaveSearches")->setChecked(false);
         // Each mode has a switch in its heading row, named after the mode, instead of an
         // "Enable %1" sentence; the object names and saved keys stay the same.
         for (const auto &id : {"screen_translate", "visual_search", "dictate"}) {
@@ -7682,8 +7717,15 @@ class UiTests : public QObject {
         QJsonObject candidate;
         for (const auto &collect : collectors)
             collect(candidate);
-        QCOMPARE(candidate["history"].toObject()["enabled"].toBool(), false);
-        QCOMPARE(candidate["history"].toObject()["max_entries"].toInt(), 300);
+        const auto history = candidate["history"].toObject();
+        QCOMPARE(history["enabled"].toBool(), false);
+        QCOMPARE(history["max_entries"].toInt(), 1000);
+        QCOMPARE(history["keep_days"].toInt(), 30);
+        QCOMPARE(history["max_megabytes"].toInt(), 250);
+        QCOMPARE(history["save_translations"].toBool(), true);
+        QCOMPARE(history["save_searches"].toBool(), false);
+        // History off: what to keep and the limits wait until it is on again.
+        QVERIFY(!page.findChild<QComboBox *>("historyKeepDays")->isEnabled());
         const auto modes = candidate["modes"].toObject();
         QCOMPARE(modes["visual_search"].toObject()["enabled"].toBool(), false);
         QCOMPARE(modes["dictate"].toObject()["enabled"].toBool(), true);

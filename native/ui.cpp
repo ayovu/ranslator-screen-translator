@@ -4490,7 +4490,7 @@ class Window : public GlassWindow {
             nav->setProperty("quiet", true);
             // Text recognition reads text (scan); Snapshot, a tool, has its own glyph.
             nav->setProperty("glyph", QStringList{"language", "translate", "keyboard", "scan",
-                                                  "appearance", "power", "modes"}
+                                                  "appearance", "power", "modes", "history"}
                                           .value(index));
             nav->setMinimumHeight(42);
             nav->setCheckable(true);
@@ -5222,6 +5222,18 @@ class Window : public GlassWindow {
         };
         modeRows.collectors = modeCollectors.get();
         Modes::addSettings(modeRows, config);
+        auto *historyPage = page(UiText::tr("History"),
+                                 UiText::tr("What Ranslator keeps on this computer, and for how "
+                                            "long. Nothing in history leaves your device."));
+        auto historyRows = modeRows;
+        historyRows.addWidget = [historyPage](QWidget *widget) { historyPage->addRow(widget); };
+        historyRows.addField = [historyPage](const QString &title, QWidget *field) {
+            historyPage->addRow(title, field);
+        };
+        historyRows.setRowVisible = [historyPage](QWidget *field, bool visible) {
+            historyPage->setRowVisible(field, visible);
+        };
+        History::addSettings(historyRows, config);
         navigation->addStretch();
         auto *error = label("", "error");
         error->setWordWrap(true);

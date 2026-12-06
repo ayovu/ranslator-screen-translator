@@ -26,7 +26,8 @@ void toggle(QWidget *window);
 QWidget *panel(QWidget *window);
 // Rust → native messages whose type starts with "history_". Returns true when handled.
 bool receive(const QJsonObject &message);
-// "Keep translation history" and "Clear history" rows for Settings.
+// Settings → History: what is kept (translations, image searches), the age, count and disk
+// space limits, the space used (`history_usage`), Open folder and Clear history.
 void addSettings(const Modes::SettingsPage &page, const QJsonObject &config);
 // "Just now", "5 min ago", "Yesterday", or a date. Times are milliseconds since the epoch.
 QString relativeTime(qint64 time, qint64 now);
