@@ -12,11 +12,11 @@
 //!
 //! Image searches from Search area are kept beside the translations ([`Searches`]):
 //! `searches.jsonl` and their pictures in `searches/<id>.png`. `history_search {path, engine,
-//! url}` records one from a picture the native side wrote to the temporary directory (the file
-//! is moved into the history, or deleted when history is off); `history_list {kind: "searches"}`
-//! answers `history_items {kind: "searches", items: [{id, time, engine, url, image}]}` with
-//! `image` the stored picture's path, and `history_delete {id, kind: "searches"}` deletes one with
-//! its picture. `history_clear` deletes both histories and every stored picture.
+//! url, session}` records one from a picture the native side wrote to the temporary directory
+//! (the file is moved into the history, or deleted when history is off); `history_list {kind:
+//! "searches"}` answers `history_items {kind: "searches", items: [{id, time, engine, url,
+//! session, image}]}` with `image` the stored picture's path, and `history_delete {id, kind:
+//! "searches"}` deletes one with its picture. `history_clear` deletes both histories and every stored picture.
 //!
 //! Limits ([`Options`]): an age (`keep_days`), a count (`max_entries`) and the disk space of
 //! both lists and the pictures together (`max_megabytes`). [`enforce`] applies them at startup,
@@ -445,6 +445,9 @@ pub struct Search {
     /// and TinEye, whose results are searched again.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub url: String,
+    /// The Search area session (one overlay's results), so History reopens them together.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub session: String,
 }
 
 /// Image searches: `searches.jsonl` and a picture per search in `searches/<id>.png`, both
@@ -506,6 +509,18 @@ impl Searches {
         url: &str,
         picture: &Path,
     ) -> Result<bool> {
+        self.record_in(options, engine, url, "", picture)
+    }
+    /// [`Searches::record`] for a search of the Search area session `session` (kept when it
+    /// is a valid id).
+    pub fn record_in(
+        &self,
+        options: &Options,
+        engine: &str,
+        url: &str,
+        session: &str,
+        picture: &Path,
+    ) -> Result<bool> {
         if !options.enabled || !options.save_searches {
             let _ = fs::remove_file(picture);
             return Ok(false);
@@ -530,6 +545,11 @@ impl Searches {
             engine: engine.into(),
             url: if crate::modes::visual_search::reopenable(engine, url) {
                 url.into()
+            } else {
+                String::new()
+            },
+            session: if valid_id(session) {
+                session.into()
             } else {
                 String::new()
             },
@@ -858,12 +878,13 @@ pub fn handle(config: &Config, message: &Value) {
                 match picture {
                     Some(picture) if crate::modes::visual_search::ENGINES.contains(&engine) => {
                         let url = message["url"].as_str().unwrap_or("");
-                        match searches.record(&options, engine, url, &picture).and_then(
-                            |recorded| {
+                        let session = message["session"].as_str().unwrap_or("");
+                        match searches
+                            .record_in(&options, engine, url, session, &picture)
+                            .and_then(|recorded| {
                                 enforce(&options, store, searches)?;
                                 Ok(recorded)
-                            },
-                        ) {
+                            }) {
                             Ok(true) => Ok(json!({"type":"history_changed"})),
                             Ok(false) => return,
                             Err(e) => Err(e),
@@ -1057,6 +1078,26 @@ mod tests {
         assert_eq!(searches.list("", 10).unwrap().1, 0);
         assert!(!data.path().join("ranslator/searches").exists());
         assert!(!data.path().join("ranslator/searches.jsonl").exists());
+    }
+
+    #[test]
+    fn searches_keep_their_search_area_session() {
+        let data = tempfile::tempdir().unwrap();
+        let searches = Searches::beside(&data.path().join("history.jsonl"));
+        let options = Options::default();
+        let session = "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b";
+        for (index, id) in [session, session, "../not an id"].iter().enumerate() {
+            let path = picture(data.path(), &format!("visual-search-s{index}.png"));
+            assert!(searches.record_in(&options, "bing", "", id, &path).unwrap());
+        }
+        let path = picture(data.path(), "visual-search-none.png");
+        assert!(searches.record(&options, "yandex", "", &path).unwrap());
+        let (items, _) = searches.list("", 10).unwrap();
+        let sessions: Vec<&str> = items.iter().map(|item| item.session.as_str()).collect();
+        assert_eq!(sessions, ["", "", session, session]);
+        // Searches without a session are written as before, without the field.
+        let saved = std::fs::read_to_string(data.path().join("searches.jsonl")).unwrap();
+        assert_eq!(saved.matches("\"session\"").count(), 2);
     }
 
     #[test]

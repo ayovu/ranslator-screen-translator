@@ -2,15 +2,17 @@
 // Search area results inside the overlay, like Circle to Search on a phone. After Search image
 // the frozen screen and the selection stay; a panel in the overlay's glass material opens beside
 // the selection (a side panel on wide screens, a bottom sheet on narrow ones) and shows the
-// engine's own page. Every search, also of another area selected while the panel is open, becomes
-// a result chip with a thumbnail; switching keeps each page, and at most `livePages` pages stay
-// loaded. In builds with Qt WebEngine (RANSLATOR_WEBENGINE) the page runs in a web view with a
-// persistent profile of its own (<data>/ranslator/web): Google Lens and TinEye keep their results
-// with the client that uploaded the image, so the page uploads it itself; Bing and Yandex are
-// uploaded by the Rust core and their results URL loads in the panel. Links to other sites open
-// in the default browser. Each stage has a timeout, so the panel always ends in a page or in a
-// state that names the problem and offers Retry and another engine. Without WebEngine nothing
-// here shows and Search image opens the browser as before. See docs/design/visual-search.md.
+// engine's own page. The panel can be dragged by its header to the left, the right or the bottom,
+// and collapsed to a tab on its edge. Every search, also of another area selected while the panel
+// is open, becomes a result chip with a thumbnail in a row that scrolls; switching keeps each
+// page, and at most `livePages` pages stay loaded. In builds with Qt WebEngine
+// (RANSLATOR_WEBENGINE) the page runs in a web view with a persistent profile of its own
+// (<data>/ranslator/web): Google Lens and TinEye keep their results with the client that uploaded
+// the image, so the page uploads it itself; Bing and Yandex are uploaded by the Rust core and their
+// results URL loads in the panel. Links to other sites open in the default browser. Each stage has
+// a timeout, so the panel always ends in a page or in a state that names the problem and offers
+// Retry and another engine. Without WebEngine nothing here shows and Search image opens the browser
+// as before. See docs/design/visual-search.md.
 #include <QByteArray>
 #include <QImage>
 #include <QJsonObject>
@@ -97,15 +99,33 @@ QString phoneUserAgent(const QString &agent);
 // The engine's own page where a copied image is pasted with Ctrl+V (the browser flow; see
 // paste_url in src/modes/visual_search.rs).
 QUrl pasteUrl(const QString &engine);
-// Where the panel sits in an overlay of `overlay` size: a side panel when the overlay is wide
-// enough to keep the selection visible beside it, and `keep` (the overlay's toolbar at its most
-// compact) beside a panel of the smallest width; otherwise a bottom sheet. A side panel goes
-// to the right unless `selection` lies mostly in the right half.
+// The overlay's edge the panel sits on. Auto is the default: a side panel opposite the
+// selection on wide screens, a bottom sheet on narrow ones.
+enum class Dock { Auto, Left, Right, Bottom };
+// The edge chosen by dragging the panel's header or with its Move button, kept for this session
+// (not in the config). Auto until the user chooses.
+extern Dock dock;
+// Whether a panel fits on `edge` of an overlay of `overlay` size and still leaves `keep` (the
+// overlay's toolbar at its most compact) room beside it. The bottom always fits.
+bool fits(QSize overlay, Dock edge, QSize keep = {});
+// Where the panel sits in an overlay of `overlay` size. With Dock::Auto (or an edge that does
+// not fit): a side panel when the overlay is wide enough to keep the selection visible beside
+// it, and `keep` beside a panel of the smallest width; otherwise a bottom sheet. An automatic
+// side panel goes to the right unless `selection` lies mostly in the right half.
 struct Placement {
     QRect rect;
     bool side = true;
 };
-Placement placement(QSize overlay, const QRectF &selection, QSize keep = {});
+Placement placement(QSize overlay, const QRectF &selection, QSize keep = {},
+                    Dock edge = Dock::Auto);
+// The edge the panel's Move button goes to next: right → left → bottom → right, skipping
+// edges that do not fit.
+Dock nextDock(QSize overlay, Dock from, QSize keep = {});
+// The edge a header dragged to `point` snaps to: the bottom from the lower third of the middle,
+// otherwise the nearer side; only edges that fit.
+Dock dropDock(QSize overlay, QPointF point, QSize keep = {});
+// A collapsed panel: a slim tab on its edge of the overlay (`edge` Left, Right or Bottom).
+QRect tabRect(QSize overlay, Dock edge);
 // Sizes set by dragging the panel's handle, kept for this session as shares of the overlay: the
 // bottom sheet's height and the side panel's width. 0 is the default size.
 extern double sheetShare, sideShare;
@@ -123,9 +143,11 @@ QRect resizedRect(QSize overlay, const Placement &at, double share, QSize keep =
 // the panel's result chips and by History → Searches.
 QPixmap thumbnail(const QImage &image, int size, qreal ratio, qreal corner, bool dark);
 // Saves a search in History (Searches): a copy of `image` at most 512 px on its longer side
-// goes to the Rust core with the engine and the results URL where it can be reopened. Nothing
-// is sent while "Keep translation history" is off.
-void remember(const QImage &image, const QString &engine, const QUrl &url = {});
+// goes to the Rust core with the engine, the results URL where it can be reopened and the
+// `session` (the overlay's results, reopened together). Nothing is sent while "Keep translation
+// history" is off.
+void remember(const QImage &image, const QString &engine, const QUrl &url = {},
+              const QString &session = {});
 
 // The panel's web view. The real one wraps a QWebEngineView (search_view.cpp); tests inject a
 // fake. The panel sets the callbacks.
@@ -140,8 +162,11 @@ class View {
     // Runs `script` in a world of its own, isolated from the page's scripts.
     virtual void run(const QString &script, std::function<void(const QVariant &)> done) = 0;
     virtual QUrl url() const = 0;
-    virtual bool canGoBack() const = 0;
-    virtual void back() = 0;
+    // The page's session history: the URL of every entry and the current entry's index.
+    virtual QList<QUrl> historyUrls() const = 0;
+    virtual int historyIndex() const = 0;
+    // Goes to the history entry at `index` (Back, Forward, the result's first page).
+    virtual void goTo(int index) = 0;
     virtual void reload() = 0;
     // Forgets the pages before the current one, so Back stays with this search's engine.
     virtual void clearHistory() = 0;
@@ -171,8 +196,9 @@ bool available();
 extern int stageTimeout;
 // Pages kept loaded; choosing an older result loads it again.
 constexpr int livePages = 4;
-// Results kept as chips in one overlay; the oldest goes first.
-constexpr int maxResults = 12;
+// Results kept as chips in one overlay, for memory: beyond it the oldest goes, and the panel says
+// so.
+constexpr int maxResults = 50;
 
 // What the panel shows for the current result.
 enum class State {
@@ -191,8 +217,10 @@ class Panel : public QWidget {
     ~Panel() override;
     // Searches `image`, the overlay's selected `area`, with `engine` as a new result.
     void search(const QImage &image, const QString &engine, const QRectF &area);
-    // Reopens a saved search ({engine, url, image}: the History entry): its results URL where
-    // one is kept, otherwise its picture is searched again.
+    // Reopens a saved search ({id, engine, url, image, session}: the History entry): its results
+    // URL where one is kept, otherwise its picture is searched again. `session_items`, the
+    // History entries of the same session oldest first, come back as chips too; each loads
+    // when it is chosen.
     void reopen(const QJsonObject &saved);
     // Rust → native replies (visual_search_url, visual_search_error) to the panel's uploads.
     // Returns true when the message was the panel's.
@@ -206,12 +234,27 @@ class Panel : public QWidget {
     int count() const;
     State state() const;
     QString engine() const;
+    // The edge the panel is on (Left, Right or Bottom once placed).
+    Dock edge() const;
+    // Moves the panel to `edge` (remembered in `dock`); an edge that does not fit is ignored.
+    void moveTo(Dock edge);
+    // Collapses the panel to a tab on its edge, or expands it again. A collapsed panel leaves the
+    // frozen screen under it free to select.
+    void setCollapsed(bool collapsed);
+    bool isCollapsed() const;
+    // While the user draws a new selection: a panel over `area` collapses until the new search
+    // opens it again (or restoreRoom(), when no area was selected).
+    void makeRoom(const QRectF &area);
+    void restoreRoom();
+    // This overlay's session: saved with each search, so History reopens its results together.
+    QString session() const;
 
     // The current result changed: the overlay highlights its area (empty for a reopened one).
     std::function<void(const QRectF &area)> currentChanged;
     // The panel was shown or hidden.
     std::function<void()> visibilityChanged;
-    // A link or the results went to the browser: the overlay closes so the browser shows.
+    // A link or the results went to the browser: the overlay steps aside so the browser shows,
+    // and keeps its results to come back to.
     std::function<void()> leave;
     // The user chose another engine for the current result in the panel.
     std::function<void(const QString &engine)> engineChanged;
@@ -223,6 +266,7 @@ class Panel : public QWidget {
   protected:
     void paintEvent(QPaintEvent *) override;
     void resizeEvent(QResizeEvent *) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
   private:
     friend void releaseViews();

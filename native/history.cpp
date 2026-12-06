@@ -526,9 +526,19 @@ class HistoryPanel : public QFrame {
         }
     }
     void open(const QModelIndex &index) {
-        const auto entry = index.data(EntryRole).toJsonObject();
+        auto entry = index.data(EntryRole).toJsonObject();
         dismiss();
         if (isSearch(entry)) {
+            // The other searches of its Search area session come back with it, oldest first.
+            const auto session = entry["session"].toString();
+            QJsonArray together;
+            for (int row = model.rowCount() - 1; !session.isEmpty() && row >= 0; --row) {
+                const auto other = model.index(row, 0).data(EntryRole).toJsonObject();
+                if (isSearch(other) && other["session"].toString() == session)
+                    together.append(other);
+            }
+            if (together.size() > 1)
+                entry["session_items"] = together;
             VisualSearch::reopen(entry);
             return;
         }

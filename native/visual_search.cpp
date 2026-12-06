@@ -141,6 +141,10 @@ class Overlay final : public QWidget {
     OverlayBar *resultBar = nullptr;
     QLabel *resultStatus = nullptr;
     QPushButton *resultCopy = nullptr, *resultOpen = nullptr;
+    // The output the overlay froze, to show it there again after it stepped aside.
+    QPointer<QScreen> output;
+    // A result went to the browser: the overlay hides once the browser takes over.
+    bool leaving = false;
 
     QString hint() const {
         return UiText::tr("Circle or drag over what you want to search · Esc to cancel");
@@ -805,7 +809,7 @@ class Overlay final : public QWidget {
                 placeStatus();
                 update();
             };
-            panel->leave = [this] { this->close(); };
+            panel->leave = [this] { stepAside(); };
             panel->engineChanged = [this](const QString &id) {
                 // The toolbar's engine follows, so the next area is searched with it too.
                 engineBox->setCurrentIndex(qMax(0, engineBox->findData(id)));
@@ -824,6 +828,7 @@ class Overlay final : public QWidget {
 #endif
         }
 
+        output = screen ? screen : Capture::fallbackScreen();
         Capture::showOnScreen(this, screen ? screen : Capture::fallbackScreen(), true);
         if (size() != (screen ? screen : Capture::fallbackScreen())->geometry().size())
             resize((screen ? screen : Capture::fallbackScreen())->geometry().size());
@@ -965,6 +970,44 @@ class Overlay final : public QWidget {
         if (panel)
             panel->reopen(saved);
     }
+    // A result went to the browser, which was started while this window still had focus (on
+    // Wayland its activation token comes from the focused window). The overlay hides once the
+    // browser takes over, or shortly after, and keeps the frozen screen and the results: the
+    // Search area shortcut or the tray brings them back until a new Search area starts.
+    static constexpr int stepAsideDelay = 600;
+    void stepAside() {
+        if (leaving || !isVisible())
+            return;
+        leaving = true;
+        QTimer::singleShot(stepAsideDelay, this, [this] { conceal(); });
+    }
+    void conceal() {
+        if (!std::exchange(leaving, false))
+            return;
+        moreMenu->hide();
+        hide();
+        // Said once a run: how to come back.
+        static bool told = false;
+        if (std::exchange(told, true))
+            return;
+        const auto keys = Modes::shortcut("visual_search");
+        notify(keys.isEmpty()
+                   ? UiText::tr("Your search results are kept. Choose Back to search results in "
+                                "the tray menu to return to them.")
+                   : UiText::tr("Your search results are kept. Press %1 or choose Back to search "
+                                "results in the tray menu to return to them.")
+                         .arg(keys));
+    }
+    bool steppedAside() const { return !isVisible() && !leaving; }
+    void resume() {
+        leaving = false;
+        if (!isVisible())
+            Capture::showOnScreen(this, output ? output.data() : Capture::fallbackScreen(), true);
+        raise();
+        activateWindow();
+        setFocus();
+        setStatus(UiText::tr("Your earlier results. Close Search area for a new screenshot."));
+    }
     void receive(const QJsonObject &message) {
         if (panel && panel->receive(message))
             return;
@@ -1014,6 +1057,12 @@ class Overlay final : public QWidget {
     }
 
   protected:
+    bool event(QEvent *event) override {
+        // The browser took over: step aside now rather than at the timeout.
+        if (event->type() == QEvent::WindowDeactivate && leaving)
+            QTimer::singleShot(0, this, [this] { conceal(); });
+        return QWidget::event(event);
+    }
     void showEvent(QShowEvent *event) override {
         QWidget::showEvent(event);
         animate();
@@ -1150,6 +1199,10 @@ class Overlay final : public QWidget {
             if (stroke.isEmpty() || QLineF(stroke.last(), point).length() >= 1.5)
                 stroke << QPointF(qBound(0.0, point.x(), bounds.right()),
                                   qBound(0.0, point.y(), bounds.bottom()));
+            // A new area that reaches under the results panel: it collapses to its edge
+            // until the new search opens it again.
+            if (panelShown())
+                panel->makeRoom(strokeBounds());
         } else if (drag == Drag::Move) {
             QRectF moved = pressSelection.translated(point - pressPoint);
             moved.moveLeft(qBound(0.0, moved.left(), bounds.width() - moved.width()));
@@ -1185,10 +1238,13 @@ class Overlay final : public QWidget {
                 select(area);
             } else if (panelShown() && !pressSelection.isEmpty()) {
                 // A stray click beside the panel keeps the searched area.
+                panel->restoreRoom();
                 selection = pressSelection;
                 selected = true;
                 placeBar();
             } else {
+                if (panelShown())
+                    panel->restoreRoom();
                 animate();
             }
         }
@@ -1233,11 +1289,21 @@ QWidget *overlay() { return current; }
 
 void start() {
     if (current) {
-        current->raise();
-        current->activateWindow();
+        // Results that stepped aside for the browser come back as they were.
+        if (current->isVisible()) {
+            current->raise();
+            current->activateWindow();
+        } else {
+            current->resume();
+        }
         return;
     }
     Modes::host().capture("visual_search");
+}
+bool resumable() { return current && current->steppedAside(); }
+void resume() {
+    if (resumable())
+        current->resume();
 }
 void captured(const QImage &image, QScreen *screen, const QRect &selection) {
     const auto saved = std::exchange(pendingReopen, {});
@@ -1281,18 +1347,20 @@ void reopen(const QJsonObject &saved) {
             notify(UiText::tr("Could not open the browser."));
         return;
     }
-    if (current) {
+    if (current && current->isVisible()) {
         current->raise();
         current->activateWindow();
         current->reopen(saved);
         return;
     }
-    // The results open over a frozen screen, as after Search image.
+    // The results open over a frozen screen, as after Search image; results that stepped
+    // aside for the browser end there.
     pendingReopen = saved;
     Modes::host().capture("visual_search");
 }
 bool close() {
-    if (!current)
+    // Results that stepped aside for the browser stay until a new Search area starts.
+    if (!current || resumable())
         return false;
     const bool visible = current->isVisible();
     current->close();

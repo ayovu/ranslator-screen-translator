@@ -4,7 +4,10 @@
 #include "../native/visual_search.hpp"
 #include <QAccessible>
 #include <QFileInfo>
+#include <QMenu>
 #include <QScopeGuard>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QTranslator>
 #include <QtTest>
 
@@ -115,8 +118,11 @@ struct FakeSearchView final : SearchPanel::View {
     QList<SearchPanel::Request> posts;
     QStringList scripts, socs;
     QUrl current;
-    bool history = false;
-    int backs = 0, reloads = 0, historyCleared = 0, stops = 0;
+    // The session history: every page that arrived, and the current one.
+    QList<QUrl> entries;
+    int index = -1;
+    QList<int> visits;
+    int reloads = 0, historyCleared = 0, stops = 0;
     // The probe's findings for the current page; the fill script reports "filled".
     QJsonObject probe;
     FakeSearchView(QWidget *parent, Registry *owner) : registry(owner), page(new QWidget(parent)) {
@@ -160,12 +166,24 @@ struct FakeSearchView final : SearchPanel::View {
             done(answer);
     }
     QUrl url() const override { return current; }
-    bool canGoBack() const override { return history; }
-    void back() override { ++backs; }
+    QList<QUrl> historyUrls() const override { return entries; }
+    int historyIndex() const override { return index; }
+    // Goes to an entry, as Back and Forward do: the page is there again at once.
+    void goTo(int at) override {
+        visits << at;
+        index = at;
+        current = entries.value(at);
+        if (urlChanged)
+            urlChanged(current);
+        if (loadFinished)
+            loadFinished(true);
+    }
     void reload() override { ++reloads; }
     void clearHistory() override {
         ++historyCleared;
-        history = false;
+        if (index >= 0)
+            entries = {entries[index]};
+        index = entries.isEmpty() ? -1 : 0;
     }
     QStringList cookieDomains(const QString &name) const override {
         return name == "SOCS" ? socs : QStringList();
@@ -175,6 +193,10 @@ struct FakeSearchView final : SearchPanel::View {
     void arrive(const QUrl &url, const QJsonObject &found = {}, int status = 200) {
         current = url;
         probe = found;
+        // A new entry after the current one; the entries after it go, as in a browser.
+        entries = entries.mid(0, index + 1);
+        entries << url;
+        index = int(entries.size()) - 1;
         if (urlChanged)
             urlChanged(url);
         if (status >= 500 && serverError)
@@ -2432,6 +2454,8 @@ class UiTests : public QObject {
         QCOMPARE(entries.at(2)->objectName(), QString("trayMode_snapshot"));
         QCOMPARE(entries.at(3)->objectName(), QString("trayMode_screen_translate"));
         QCOMPARE(entries.at(4)->objectName(), QString("trayMode_visual_search"));
+        // Back to search results shows only while Search area results stepped aside.
+        QVERIFY(!tray->contextMenu()->findChild<QAction *>("trayResumeSearch")->isVisible());
         QVERIFY(entries.at(3)->text().startsWith("Translate screen\t"));
         QVERIFY(entries.at(3)->text().endsWith("Ctrl+Alt+E"));
         QVERIFY(entries.at(2)->text().endsWith("Ctrl+Alt+O"));
@@ -5509,7 +5533,8 @@ class UiTests : public QObject {
         // scales with it.
         QCOMPARE(QImage(host.sent.last()["path"].toString()).width(), 180);
         // Switching keeps each page: nothing loads again.
-        first->history = true;
+        // A link inside the first result's page: a second page of its results.
+        first->arrive(QUrl("https://www.google.com/search?vsrid=A&udm=26&start=10"));
         auto *chip = panel->findChild<QAbstractButton *>("searchPanelResult1");
         QVERIFY(chip && chip->isVisible());
         chip->click();
@@ -5522,8 +5547,12 @@ class UiTests : public QObject {
         // Back goes back in the current result's page.
         if (QGuiApplication::platformName() == "offscreen")
             QApplication::setActiveWindow(overlay);
-        panel->findChild<QPushButton *>("searchPanelBack")->click();
-        QCOMPARE(first->backs, 1);
+        auto *back = panel->findChild<QPushButton *>("searchPanelBack");
+        QVERIFY(back->isEnabled());
+        back->click();
+        QCOMPARE(first->url(), QUrl("https://www.google.com/search?vsrid=A&udm=26&lns_mode=un"));
+        // The first results page: Back stops here, before Google's upload and consent pages.
+        QVERIFY(!back->isEnabled());
         // Esc: the panel first, also from inside the page, then the overlay.
         QTest::keyClick(first->widget(), Qt::Key_Escape);
         QVERIFY(!panel->isVisible());
@@ -5588,7 +5617,7 @@ class UiTests : public QObject {
         QVERIFY(!grip->toolTip().isEmpty());
         // Along the sheet's top edge, above its controls.
         auto *engine = panel->findChild<QWidget *>("searchPanelEngine");
-        QVERIFY(grip->geometry().bottom() < engine->geometry().top());
+        QVERIFY(grip->geometry().bottom() < engine->mapTo(panel, QPoint()).y());
         QCOMPARE(body(), QRect(12, 228, 776, 360));
         QVERIFY(panel->keepFree);
         const QSize keep = panel->keepFree();
@@ -6054,12 +6083,27 @@ class UiTests : public QObject {
         QCOMPARE(host.sent.last()["engine"].toString(), "yandex");
         QCOMPARE(host.sent.last()["url"].toString(), yandex);
 
-        // Engine pages stay; other sites open in the browser, and the overlay closes.
+        // Engine pages stay; other sites open in the browser, and the overlay steps aside with
+        // its results: the Search area shortcut brings them back as they were.
         host.opened.clear();
         QVERIFY(page->navigationRequested(QUrl("https://yandex.com/images/search?text=x"), true));
+        QVERIFY(!VisualSearch::resumable());
         QVERIFY(!page->navigationRequested(QUrl("https://example.com/flag"), true));
         QCOMPARE(host.opened, QList<QUrl>{QUrl("https://example.com/flag")});
-        QTRY_VERIFY(!VisualSearch::overlay());
+        QTRY_VERIFY(!overlay->isVisible());
+        QCOMPARE(VisualSearch::overlay(), overlay);
+        QVERIFY(VisualSearch::resumable() && !VisualSearch::open());
+        QCOMPARE(views.registry.live.size(), SearchPanel::livePages);
+        // Another capture mode's screenshot leaves them for later, too.
+        QVERIFY(!Modes::closeOverlays());
+        QCOMPARE(VisualSearch::overlay(), overlay);
+        VisualSearch::start();
+        QVERIFY(overlay->isVisible() && panel->isVisible() && VisualSearch::open());
+        QVERIFY(!VisualSearch::resumable());
+        QCOMPARE(panel->count(), 5);
+        QCOMPARE(panel->engine(), "yandex");
+        QVERIFY(page->widget()->isVisible());
+        closeVisualSearch();
         QCOMPARE(views.registry.live.size(), 0);
 
         // Open in browser: Bing's results move to the browser as they are.
@@ -6074,7 +6118,7 @@ class UiTests : public QObject {
         QCOMPARE(browser->toolTip(), UiText::tr("Open these results in your browser"));
         browser->click();
         QCOMPARE(host.opened, QList<QUrl>{QUrl(results(7))});
-        QTRY_VERIFY(!VisualSearch::overlay());
+        QTRY_VERIFY(!overlay->isVisible());
 
         // Google's results cannot move: the image is copied for Google's own page.
         auto *google = openVisualSearch();
@@ -6092,7 +6136,422 @@ class UiTests : public QObject {
         QCOMPARE(QApplication::clipboard()->image().size(), QSize(200, 140));
         QVERIFY(host.statuses.last().contains("Google Lens") &&
                 host.statuses.last().contains("Ctrl+V"));
-        QTRY_VERIFY(!VisualSearch::overlay());
+        QTRY_VERIFY(!google->isVisible());
+        // A new Search area ends the results that stepped aside.
+        QPointer<QWidget> stepped = google;
+        openVisualSearch();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(!stepped && VisualSearch::overlay() && !VisualSearch::resumable());
+    }
+    // The chip row keeps every result of the session (up to 50) in a row that scrolls with
+    // the wheel, the touchpad and its arrows; the current chip is always in view, and a chip's
+    // close mark (or Delete) removes it.
+    void search_panel_chip_row_scrolls_and_closes_results() {
+        FakeSearchViews views;
+        VisualSearchHost host({{"engine", "bing"}});
+        auto *overlay = openVisualSearch();
+        auto *panel = panelOf(overlay);
+        const auto image = flagImage();
+        const auto area = [](int i) { return QRectF(10 + (i % 7) * 90, 10, 60, 60); };
+        for (int i = 0; i < 20; ++i)
+            panel->search(image, "bing", area(i));
+        QCOMPARE(panel->count(), 20);
+        auto *row = panel->findChild<QScrollArea *>("searchPanelResults");
+        auto *bar = row->horizontalScrollBar();
+        auto *earlier = panel->findChild<QPushButton *>("searchPanelResultsBack");
+        auto *later = panel->findChild<QPushButton *>("searchPanelResultsForward");
+        // Overflowing: the arrows show, and the newest (current) chip is in view.
+        QTRY_VERIFY(bar->maximum() > 0);
+        QTRY_COMPARE(bar->value(), bar->maximum());
+        QVERIFY(earlier->isVisible() && earlier->isEnabled());
+        QVERIFY(later->isVisible() && !later->isEnabled());
+        const auto inView = [row](QWidget *chip) {
+            const QRect at(chip->mapTo(row->viewport(), QPoint()), chip->size());
+            return row->viewport()->rect().contains(at);
+        };
+        QVERIFY(inView(panel->findChild<QAbstractButton *>("searchPanelResult20")));
+        // A wheel turn scrolls sideways by about a chip; a touchpad's sideways swipe by its
+        // pixels.
+        const auto wheel = [row](QPoint pixels, QPoint angle) {
+            const QPointF at(10, 10);
+            QWheelEvent event(at, row->viewport()->mapToGlobal(at), pixels, angle, Qt::NoButton,
+                              Qt::NoModifier, Qt::NoScrollPhase, false);
+            QApplication::sendEvent(row->viewport(), &event);
+        };
+        const int end = bar->value();
+        wheel({}, {0, 120});
+        QCOMPARE(bar->value(), end - 50);
+        QVERIFY(later->isEnabled());
+        wheel({30, 0}, {30, 0});
+        QCOMPARE(bar->value(), end - 80);
+        earlier->click();
+        QVERIFY(bar->value() < end - 80);
+        while (bar->value() > bar->minimum())
+            earlier->click();
+        QVERIFY(!earlier->isEnabled() && later->isEnabled());
+        later->click();
+        QVERIFY(bar->value() > bar->minimum());
+        // Choosing a chip scrolls it into view.
+        bar->setValue(bar->maximum());
+        auto *oldest = panel->findChild<QAbstractButton *>("searchPanelResult1");
+        QVERIFY(!inView(oldest));
+        oldest->click();
+        QVERIFY(oldest->isChecked());
+        QTRY_VERIFY(inView(oldest));
+
+        // Delete on a chip, or its close mark, removes it; the next newer one is current then.
+        QTest::keyClick(oldest, Qt::Key_Delete);
+        QTRY_COMPARE(panel->count(), 19);
+        QVERIFY(!panel->findChild<QAbstractButton *>("searchPanelResult1"));
+        auto *second = panel->findChild<QAbstractButton *>("searchPanelResult2");
+        QVERIFY(second->isChecked());
+        auto *third = panel->findChild<QAbstractButton *>("searchPanelResult3");
+        QTest::mouseClick(third, Qt::LeftButton, {}, QPoint(37, 8));
+        QTRY_COMPARE(panel->count(), 18);
+        QVERIFY(second->isChecked());
+        // A click beside the mark chooses the chip.
+        auto *fourth = panel->findChild<QAbstractButton *>("searchPanelResult4");
+        QTest::mouseClick(fourth, Qt::LeftButton, {}, QPoint(20, 30));
+        QVERIFY(fourth->isChecked() && !second->isChecked());
+        QCOMPARE(panel->count(), 18);
+
+        // All of the session stays up to 50 searches; then the oldest goes, and the panel
+        // says so.
+        auto *note = panel->findChild<QLabel *>("searchPanelNote");
+        QVERIFY(!note->isVisible());
+        for (int i = 0; panel->count() < SearchPanel::maxResults; ++i)
+            panel->search(image, "bing", area(i));
+        QVERIFY(!note->isVisible());
+        QVERIFY(panel->findChild<QAbstractButton *>("searchPanelResult2"));
+        panel->search(image, "bing", area(3));
+        QCOMPARE(panel->count(), SearchPanel::maxResults);
+        QVERIFY(!panel->findChild<QAbstractButton *>("searchPanelResult2"));
+        QVERIFY(note->isVisible() && note->text().contains("50"));
+        QCOMPARE(views.registry.live.size(), 0); // No reply yet: no page.
+
+        // Closing the last chip closes the panel.
+        closeVisualSearch();
+        overlay = openVisualSearch();
+        panel = panelOf(overlay);
+        panel->search(image, "bing", area(0));
+        QVERIFY(panel->isVisible());
+        QTest::keyClick(panel->findChild<QAbstractButton *>("searchPanelResult1"), Qt::Key_Delete);
+        QTRY_VERIFY(!panel->isVisible());
+        QCOMPARE(panel->count(), 0);
+    }
+    // Back never leaves the results: it stops at the result's first results page and steps
+    // over consent and robot check pages; Forward does the same the other way. Choosing the
+    // current chip again goes back to its first results page.
+    void search_panel_back_stays_with_the_results() {
+        FakeSearchViews views;
+        VisualSearchHost host({{"engine", "google"}});
+        auto *overlay = openVisualSearch();
+        auto *panel = panelOf(overlay);
+        drag(overlay, {{100, 40}, {300, 180}});
+        visualAction(overlay, "search")->click();
+        auto *page = views.view();
+        page->arrive(QUrl("https://www.google.com/"));
+        QTRY_COMPARE(page->posts.size(), 1);
+        const QUrl results("https://www.google.com/search?vsrid=A&udm=26&lns_mode=un");
+        const QUrl next("https://www.google.com/search?vsrid=A&udm=26&start=10");
+        page->arrive(results);
+        auto *back = panel->findChild<QPushButton *>("searchPanelBack");
+        auto *forward = panel->findChild<QPushButton *>("searchPanelForward");
+        QVERIFY(!back->isEnabled() && forward->isHidden());
+        page->arrive(QUrl("https://www.google.com/sorry/index?continue=x"));
+        page->arrive(next);
+        QCOMPARE(panel->state(), SearchPanel::State::Showing);
+        QVERIFY(back->isEnabled());
+        back->click();
+        QCOMPARE(page->url(), results);
+        QVERIFY(!back->isEnabled());
+        QVERIFY(forward->isVisible() && forward->isEnabled());
+        forward->click();
+        QCOMPARE(page->url(), next);
+        QVERIFY(forward->isHidden() && back->isEnabled());
+        // The current chip, chosen again: its first results page.
+        auto *chip = panel->findChild<QAbstractButton *>("searchPanelResult1");
+        chip->click();
+        QVERIFY(chip->isChecked());
+        QCOMPARE(page->url(), results);
+        // The page's own history.back() past it (or a mouse's Back button) comes back.
+        page->visits.clear();
+        page->goTo(0);
+        QCOMPARE(page->visits, (QList<int>{0, 1}));
+        QCOMPARE(page->url(), results);
+        QVERIFY(!back->isEnabled());
+    }
+    // The panel docks to the left, the right or the bottom: by dragging its header, with Move
+    // (which goes round the edges that fit) or opposite the selection by default; the choice
+    // stays for the session. Collapsed, it is a small tab at its edge and the screen under it
+    // can be selected; drawing under the open panel collapses it until the new result shows.
+    void search_panel_docks_to_an_edge_and_collapses() {
+        using SearchPanel::Dock;
+        const auto restore = qScopeGuard([] { SearchPanel::dock = Dock::Auto; });
+        SearchPanel::dock = Dock::Auto;
+        const QSize wide(1600, 1000), narrow(600, 1000);
+        QVERIFY(SearchPanel::fits(wide, Dock::Left) && SearchPanel::fits(wide, Dock::Right));
+        QVERIFY(!SearchPanel::fits(narrow, Dock::Left) && SearchPanel::fits(narrow, Dock::Bottom));
+        QCOMPARE(SearchPanel::placement(wide, {}, {}, Dock::Left).rect.left(), 12);
+        QVERIFY(SearchPanel::placement(wide, {}, {}, Dock::Left).side);
+        QCOMPARE(SearchPanel::placement(wide, {}, {}, Dock::Right).rect.right(), 1587);
+        QVERIFY(!SearchPanel::placement(wide, {}, {}, Dock::Bottom).side);
+        QVERIFY(!SearchPanel::placement(narrow, {}, {}, Dock::Left).side);
+        QCOMPARE(SearchPanel::nextDock(wide, Dock::Right), Dock::Left);
+        QCOMPARE(SearchPanel::nextDock(wide, Dock::Left), Dock::Bottom);
+        QCOMPARE(SearchPanel::nextDock(wide, Dock::Bottom), Dock::Right);
+        QCOMPARE(SearchPanel::nextDock(narrow, Dock::Bottom), Dock::Bottom);
+        QCOMPARE(SearchPanel::dropDock(wide, {100, 500}), Dock::Left);
+        QCOMPARE(SearchPanel::dropDock(wide, {1500, 500}), Dock::Right);
+        QCOMPARE(SearchPanel::dropDock(wide, {800, 900}), Dock::Bottom);
+        QCOMPARE(SearchPanel::dropDock(wide, {100, 900}), Dock::Left);
+        QCOMPARE(SearchPanel::dropDock(narrow, {50, 100}), Dock::Bottom);
+        QCOMPARE(SearchPanel::tabRect(wide, Dock::Left), QRect(12, 426, 56, 148));
+        QCOMPARE(SearchPanel::tabRect(wide, Dock::Right), QRect(1532, 426, 56, 148));
+        QCOMPARE(SearchPanel::tabRect(wide, Dock::Bottom), QRect(726, 932, 148, 56));
+
+        FakeSearchViews views;
+        VisualSearchHost host({{"engine", "bing"}});
+        auto *overlay = openVisualSearch(wide);
+        overlay->resize(wide);
+        auto *panel = panelOf(overlay);
+        const auto body = [panel] { return panel->geometry().adjusted(14, 14, -14, -14); };
+        // Opposite the selection by default.
+        drag(overlay, {{100, 100}, {300, 300}});
+        visualAction(overlay, "search")->click();
+        QCOMPARE(panel->edge(), Dock::Right);
+        QVERIFY(panel->freeArea().right() < body().left());
+        // Move goes round the edges; the tooltip names the next one.
+        auto *move = panel->findChild<QPushButton *>("searchPanelMove");
+        QCOMPARE(move->toolTip(), UiText::tr("Move to the left"));
+        move->click();
+        QCOMPARE(panel->edge(), Dock::Left);
+        QCOMPARE(SearchPanel::dock, Dock::Left);
+        QCOMPARE(body().left(), 12);
+        QVERIFY(panel->freeArea().left() > body().right());
+        QCOMPARE(move->toolTip(), UiText::tr("Move to the bottom"));
+        move->click();
+        QCOMPARE(panel->edge(), Dock::Bottom);
+        QVERIFY(panel->freeArea().bottom() < body().top());
+        // The header drags the panel; an outline shows where it will snap.
+        auto *header = panel->findChild<QWidget *>("searchPanelHeader");
+        auto *hint = overlay->findChild<QWidget *>("searchPanelDropHint");
+        const auto mouse = [header, overlay](QEvent::Type type, QPoint at,
+                                             Qt::MouseButtons buttons) {
+            const QPointF local = header->mapFrom(overlay, at);
+            QMouseEvent event(type, local, header->mapToGlobal(local),
+                              type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, buttons,
+                              Qt::NoModifier);
+            QApplication::sendEvent(header, &event);
+        };
+        const QPoint grab = header->mapTo(overlay, QPoint(header->width() / 2, 10));
+        mouse(QEvent::MouseButtonPress, grab, Qt::LeftButton);
+        mouse(QEvent::MouseMove, grab + QPoint(3, 0), Qt::LeftButton);
+        QVERIFY(!hint->isVisible()); // A click is not a drag.
+        mouse(QEvent::MouseMove, {1500, 500}, Qt::LeftButton);
+        QVERIFY(hint->isVisible());
+        QCOMPARE(hint->geometry().right(), 1587);
+        mouse(QEvent::MouseButtonRelease, {1500, 500}, Qt::NoButton);
+        QVERIFY(!hint->isVisible());
+        QCOMPARE(panel->edge(), Dock::Right);
+        QCOMPARE(SearchPanel::dock, Dock::Right);
+        QCOMPARE(body().right(), 1587);
+        // A drag whose release went elsewhere ends at the next move.
+        const QPoint again = header->mapTo(overlay, QPoint(header->width() / 2, 10));
+        mouse(QEvent::MouseButtonPress, again, Qt::LeftButton);
+        mouse(QEvent::MouseMove, {100, 500}, Qt::LeftButton);
+        QVERIFY(hint->isVisible());
+        mouse(QEvent::MouseMove, {120, 500}, Qt::NoButton);
+        QVERIFY(!hint->isVisible());
+        QCOMPARE(panel->edge(), Dock::Left);
+        QCOMPARE(body().left(), 12);
+
+        // Collapsed: a tab at its edge; the rest of the screen is free.
+        auto *collapse = panel->findChild<QPushButton *>("searchPanelCollapse");
+        collapse->click();
+        QVERIFY(panel->isCollapsed());
+        QCOMPARE(body(), SearchPanel::tabRect(overlay->size(), Dock::Left));
+        QCOMPARE(panel->freeArea().left(),
+                 SearchPanel::tabRect(overlay->size(), Dock::Left).right() + 9);
+        auto *tab = panel->findChild<QAbstractButton *>("searchPanelTab");
+        QVERIFY(tab->isVisible());
+        QVERIFY(!panel->findChild<QWidget *>("searchPanelContent")->isVisible());
+        tab->click();
+        QVERIFY(!panel->isCollapsed());
+        QCOMPARE(body().left(), 12);
+        // An area selected under the collapsed panel is searched; the panel opens again.
+        collapse->click();
+        drag(overlay, {{40, 300}, {400, 600}});
+        QCOMPARE(panel->count(), 2);
+        QVERIFY(!panel->isCollapsed());
+        QCOMPARE(panel->edge(), Dock::Left); // The edge the user chose stays.
+
+        // By default, drawing under the panel collapses it while the stroke lasts; the new
+        // result opens it again away from the new area.
+        SearchPanel::dock = Dock::Auto;
+        closeVisualSearch();
+        overlay = openVisualSearch(wide);
+        overlay->resize(wide);
+        panel = panelOf(overlay);
+        drag(overlay, {{100, 100}, {300, 300}});
+        visualAction(overlay, "search")->click();
+        QCOMPARE(panel->edge(), Dock::Right);
+        QTest::mousePress(overlay, Qt::LeftButton, {}, {900, 300});
+        QTest::mouseMove(overlay, {930, 400});
+        QVERIFY(!panel->isCollapsed());
+        QTest::mouseMove(overlay, {1400, 600});
+        QVERIFY(panel->isCollapsed());
+        QTest::mouseRelease(overlay, Qt::LeftButton, {}, {1400, 600});
+        QCOMPARE(panel->count(), 2);
+        QVERIFY(!panel->isCollapsed());
+        QCOMPARE(panel->edge(), Dock::Left);
+        // A stroke that selects nothing gives the room back.
+        QTest::mousePress(overlay, Qt::LeftButton, {}, {300, 500});
+        QTest::mouseMove(overlay, {302, 501});
+        QVERIFY(panel->isCollapsed());
+        QTest::mouseRelease(overlay, Qt::LeftButton, {}, {302, 501});
+        QVERIFY(!panel->isCollapsed());
+        QCOMPARE(panel->count(), 2);
+        QCOMPARE(panel->edge(), Dock::Left);
+    }
+    // Open in browser offers this result or all of them when two or more can move; the
+    // browser gets the focus (the overlay keeps it until then) and the results step aside,
+    // to come back with the Search area shortcut or the tray.
+    void search_panel_opens_one_or_all_results_in_the_browser() {
+        FakeSearchViews views;
+        VisualSearchHost host({{"engine", "bing"}});
+        auto *overlay = openVisualSearch();
+        auto *panel = panelOf(overlay);
+        const auto results = [](int n) {
+            return QString("https://www.bing.com/images/search?view=detailV2&insightsToken=o%1")
+                .arg(n);
+        };
+        const QList<QRect> areas{{100, 40, 200, 140}, {420, 30, 150, 120}, {20, 20, 60, 60}};
+        for (int i = 0; i < areas.size(); ++i) {
+            drag(overlay, {areas[i].topLeft(), areas[i].bottomRight()});
+            if (i == 0)
+                visualAction(overlay, "search")->click();
+            const auto upload = host.sent.last();
+            QVERIFY(Modes::receive({{"type", "visual_search_url"},
+                                    {"id", upload["id"]},
+                                    {"engine", "bing"},
+                                    {"url", results(i + 1)}}));
+            views.view()->arrive(QUrl(results(i + 1)));
+        }
+        QCOMPARE(panel->count(), 3);
+        auto *browser = panel->findChild<QPushButton *>("searchPanelBrowser");
+        QCOMPARE(browser->toolTip(), UiText::tr("Open this result or all results in your browser"));
+        browser->click();
+        auto *menu = panel->findChild<QMenu *>("searchPanelBrowserMenu");
+        QTRY_VERIFY(menu->isVisible());
+        auto *all = menu->findChild<QAction *>("searchPanelOpenAll");
+        QVERIFY(all && all->isEnabled());
+        QCOMPARE(all->text(), UiText::tr("Open all results (%1)").arg(3));
+        menu->hide();
+        host.opened.clear();
+        all->trigger();
+        QTRY_COMPARE(host.opened.size(), 3);
+        QCOMPARE(host.opened, (QList<QUrl>{QUrl(results(1)), QUrl(results(2)), QUrl(results(3))}));
+        QTRY_VERIFY(!overlay->isVisible());
+        QVERIFY(VisualSearch::resumable());
+        VisualSearch::resume();
+        QVERIFY(overlay->isVisible() && panel->isVisible());
+        QCOMPARE(panel->count(), 3);
+
+        // This one only.
+        browser->click();
+        QTRY_VERIFY(menu->isVisible());
+        menu->hide();
+        host.opened.clear();
+        menu->findChild<QAction *>("searchPanelOpenThis")->trigger();
+        QTRY_COMPARE(host.opened, QList<QUrl>{QUrl(results(3))});
+        QTRY_VERIFY(!overlay->isVisible());
+        VisualSearch::resume();
+
+        // No browser: the links are copied, and the results stay.
+        VisualSearch::openUrl = [](const QUrl &) { return false; };
+        browser->click();
+        QTRY_VERIFY(menu->isVisible());
+        menu->hide();
+        menu->findChild<QAction *>("searchPanelOpenAll")->trigger();
+        QTRY_VERIFY(QApplication::clipboard()->text().contains(results(2)));
+        QVERIFY(overlay->isVisible() && !VisualSearch::resumable());
+
+        // A single result that can move opens at once, without the menu.
+        closeVisualSearch();
+        host.opened.clear();
+        VisualSearch::openUrl = [&host](const QUrl &url) {
+            host.opened.append(url);
+            return true;
+        };
+        overlay = openVisualSearch();
+        panel = panelOf(overlay);
+        drag(overlay, {{100, 40}, {300, 180}});
+        visualAction(overlay, "search")->click();
+        const auto upload = host.sent.last();
+        Modes::receive({{"type", "visual_search_url"},
+                        {"id", upload["id"]},
+                        {"engine", "bing"},
+                        {"url", results(9)}});
+        views.view()->arrive(QUrl(results(9)));
+        panel->findChild<QPushButton *>("searchPanelBrowser")->click();
+        QCOMPARE(host.opened, QList<QUrl>{QUrl(results(9))});
+        QVERIFY(!panel->findChild<QMenu *>("searchPanelBrowserMenu")->isVisible());
+    }
+    // A saved search of a Search area session reopens with the session's other searches as
+    // chips, the chosen one current; the panel's own searches are saved with its session.
+    void search_panel_reopens_a_whole_session() {
+        QTemporaryDir directory;
+        const QString picture = directory.filePath("s.png");
+        QVERIFY(flagImage().save(picture));
+        const QString bing = "https://www.bing.com/images/search?view=detailV2&insightsToken=R";
+        FakeSearchViews views;
+        VisualSearchHost host({{"engine", "bing"}});
+        auto *overlay = openVisualSearch();
+        auto *panel = panelOf(overlay);
+        drag(overlay, {{100, 40}, {300, 180}});
+        visualAction(overlay, "search")->click();
+        const auto upload = host.sent.last();
+        Modes::receive({{"type", "visual_search_url"},
+                        {"id", upload["id"]},
+                        {"engine", "bing"},
+                        {"url", bing}});
+        views.view()->arrive(QUrl(bing));
+        const QString session = panel->session();
+        QVERIFY(!session.isEmpty());
+        QCOMPARE(host.sent.last()["type"].toString(), "history_search");
+        QCOMPARE(host.sent.last()["session"].toString(), session);
+        closeVisualSearch();
+
+        const QJsonArray items{
+            QJsonObject{{"id", "a"},
+                        {"engine", "bing"},
+                        {"url", bing + "1"},
+                        {"image", picture},
+                        {"session", "S1"}},
+            QJsonObject{{"id", "b"}, {"engine", "google"}, {"image", picture}, {"session", "S1"}},
+            QJsonObject{{"id", "c"},
+                        {"engine", "bing"},
+                        {"url", bing + "3"},
+                        {"image", picture},
+                        {"session", "S1"}}};
+        overlay = openVisualSearch();
+        panel = panelOf(overlay);
+        const int sent = host.sent.size();
+        auto chosen = items[2].toObject();
+        chosen["session_items"] = items;
+        VisualSearch::reopen(chosen);
+        QCOMPARE(panel->count(), 3);
+        QCOMPARE(panel->session(), QString("S1"));
+        QVERIFY(panel->findChild<QAbstractButton *>("searchPanelResult3")->isChecked());
+        QCOMPARE(views.view()->loads, QList<QUrl>{QUrl(bing + "3")});
+        QCOMPARE(host.sent.size(), sent); // Nothing uploaded, nothing saved again.
+        // The others load when chosen: Bing's from its results URL, Google's anew.
+        panel->findChild<QAbstractButton *>("searchPanelResult1")->click();
+        QCOMPARE(views.view()->loads, QList<QUrl>{QUrl(bing + "1")});
+        panel->findChild<QAbstractButton *>("searchPanelResult2")->click();
+        QCOMPARE(views.view()->loads, QList<QUrl>{QUrl("https://www.google.com/")});
+        QCOMPARE(panel->engine(), "google");
     }
     // Searches are saved only while "Keep translation history" is on; a saved one reopens in
     // the panel (its results URL for Bing and Yandex, otherwise a new search), or in the
@@ -8122,6 +8581,43 @@ class UiTests : public QObject {
         VisualSearch::openUrl = previous;
         QVERIFY(!panel->isVisible());
         QCOMPARE(opened, QList<QUrl>{QUrl(bing)});
+
+        // With the results panel, a search of a Search area session reopens with the
+        // session's other searches, oldest first, the chosen one current.
+        FakeSearchViews views;
+        const auto previousHost = Modes::host();
+        const auto restoreHost = qScopeGuard([&previousHost] { Modes::setHost(previousHost); });
+        auto host = previousHost;
+        QStringList captures;
+        host.capture = [&captures](QString purpose) { captures << purpose; };
+        Modes::setHost(host);
+        QJsonArray session;
+        for (const auto &value : searches) {
+            auto item = value.toObject();
+            item["session"] = "S";
+            session.append(item);
+        }
+        session.append(QJsonObject{{"id", "s3"},
+                                   {"time", double(now - 9000 * 1000)},
+                                   {"engine", "yandex"},
+                                   {"image", picture}});
+        History::toggle(&window);
+        QVERIFY(panel->isVisible());
+        if (!filter->isChecked())
+            filter->click();
+        reply(session);
+        QCOMPARE(list->model()->rowCount(), 3);
+        const QRect newest = list->visualRect(list->model()->index(0, 0));
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, newest.center() + QPoint(-60, 10));
+        QCOMPARE(captures, QStringList{"visual_search"});
+        VisualSearch::captured(visualSearchScreen({800, 600}), nullptr);
+        auto *results = panelOf(VisualSearch::overlay());
+        QVERIFY(results && results->isVisible());
+        QCOMPARE(results->count(), 2);
+        QCOMPARE(results->session(), QString("S"));
+        QCOMPARE(results->engine(), "bing");
+        QVERIFY(results->findChild<QAbstractButton *>("searchPanelResult2")->isChecked());
+        closeVisualSearch();
     }
     // The header's names are never clipped: where they do not fit, as in Russian at the
     // window's usual width, the filter chips show only their icons.

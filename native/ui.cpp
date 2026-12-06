@@ -6503,6 +6503,15 @@ class Window : public GlassWindow {
         trayEntry("snapshot", UiText::tr("Snapshot"), "snapshot");
         trayEntry("screen_translate", Modes::title("screen_translate"), "screen");
         trayEntry("visual_search", Modes::title("visual_search"), "search-area");
+        // Search area results that stepped aside when one of them went to the browser.
+        auto *resumeSearch = menu->addAction(UiText::tr("Back to search results"), this,
+                                             [] { VisualSearch::resume(); });
+        resumeSearch->setObjectName("trayResumeSearch");
+        connect(menu, &QMenu::aboutToShow, resumeSearch, [resumeSearch] {
+            resumeSearch->setIcon(Design::icon("search-area"));
+            resumeSearch->setVisible(VisualSearch::resumable());
+        });
+        resumeSearch->setVisible(false);
         trayEntry("dictate", Modes::title("dictate"), "mic");
         menu->addSeparator();
         onceAction = trayEntry("once", onceTitle(), "select");
