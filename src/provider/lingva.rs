@@ -67,7 +67,7 @@ pub fn parse(value: &Value) -> Result<(String, Option<String>)> {
 
 pub(crate) fn translate(
     config: &Config,
-    agent: &ureq::Agent,
+    timeout: u64,
     text: &str,
     source: Option<&str>,
     target: &str,
@@ -90,7 +90,7 @@ pub(crate) fn translate(
         );
         let response = http::send_with(
             cancel,
-            || agent.get(&url).call(),
+            || http::get(&url, timeout).call(),
             |error| failure(base, error),
         )?;
         let (text, language) = parse(&http::read_json(NAME, response)?)?;

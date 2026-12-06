@@ -103,9 +103,14 @@ The WAV lives in the session's temporary directory and is deleted after transcri
   Settings edits it as one line split with quote-aware rules and stores the array. `{language}`
   is the code exactly as configured.
 - **auto**: voxtype → whisper-cpp with a model → custom (if set).
-- Discovery runs the probes through `host::run`, which puts the directory of the program it
-  runs first on `PATH`; probing through `/bin/sh` therefore finds `/usr/bin` programs before
-  earlier `PATH` entries.
+- Discovery and execution resolve names the same way (`host::find_programs`, `SEARCH_PATH`
+  in [host.rs](../../src/host.rs)): the session's `PATH`, with per-user and package-manager
+  directories it lacks (`~/.local/bin`, `~/.cargo/bin`, Bun, nvm, Homebrew, Nix…) put in
+  front, so `~/.local/bin/voxtype` wins over `/usr/bin/voxtype` as in the user's terminal;
+  directories `PATH` already lists keep their order. `host::run` puts the directory of an
+  absolute program first on `PATH` (so a CLI finds its siblings), but not for the helper
+  `/bin/sh`: that used to put `/bin` (= `/usr/bin` on merged-`/usr` systems) before every
+  `PATH` entry and made the system copy win every lookup.
 
 Every command runs through `host::run` (desktop search path, Flatpak host spawning,
 process-group kill on cancel/timeout, 4 MiB output cap). Before running, the recording is

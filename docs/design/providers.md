@@ -127,7 +127,14 @@ detected source language (Google code, e.g. `zh-CN`).
   free it sooner.
 - **Retries**: one retry after 300 ms for HTTP 500/502/503 and connection
   reset/abort/EOF. Timeouts are not retried. Cancellation is checked before
-  every request, between chunks, between retries and between chain steps.
+  every request, between chunks, between retries and between chain steps. Ollama chat
+  requests use `"stream": true` and check it between streamed pieces: a cancelled request
+  closes its connection, which makes Ollama stop generating.
+- **Connections**: every HTTP request (providers, model lists, warm-up, unloading) goes
+  through one shared `ureq::Agent` ([http.rs](../../src/provider/http.rs)) that keeps idle
+  connections for 60 s and allows 10 s to connect; each request sets its own overall
+  timeout. A replaced translation does not wait for an earlier request still in flight (at
+  most three per provider run at once); its late answer is discarded.
 - **Chunk joining**: each chunk's leading/trailing whitespace is kept from the
   source, so paragraph breaks survive chunked translation.
 - **Config**: new `formality` and `email` fields (top level and `ProviderProfile`); serde

@@ -164,6 +164,119 @@ fn ollama_failure_and_partial_completion_are_not_successful_translations() {
     }
 }
 
+/// Serves one Ollama chat as a stream: `pieces` as NDJSON lines in chunks, then waits `stall`
+/// before ending the stream. Returns the base URL and the chat request.
+fn ollama_stream(pieces: Vec<Value>, stall: Duration) -> (String, std::thread::JoinHandle<Value>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let worker = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut input = Vec::new();
+        let request: Value = loop {
+            let mut bytes = [0; 4096];
+            let length = stream.read(&mut bytes).unwrap();
+            assert!(length > 0, "Request ended before its body");
+            input.extend_from_slice(&bytes[..length]);
+            if let Some(end) = input.windows(4).position(|part| part == b"\r\n\r\n") {
+                let header = String::from_utf8_lossy(&input[..end]).to_lowercase();
+                let length = header
+                    .lines()
+                    .find_map(|line| line.strip_prefix("content-length:"))
+                    .unwrap()
+                    .trim()
+                    .parse::<usize>()
+                    .unwrap();
+                if input.len() >= end + 4 + length {
+                    break serde_json::from_slice(&input[end + 4..end + 4 + length]).unwrap();
+                }
+            }
+        };
+        let _ = stream.write_all(
+            b"HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nTransfer-Encoding: chunked\r\n\r\n",
+        );
+        for piece in pieces {
+            let line = format!("{piece}\n");
+            let _ = write!(stream, "{:x}\r\n{line}\r\n", line.len());
+        }
+        std::thread::sleep(stall);
+        let _ = stream.write_all(b"0\r\n\r\n");
+        request
+    });
+    (base, worker)
+}
+
+/// The translation of a streamed chat, the request and how long the translation took.
+fn streamed(
+    pieces: Vec<Value>,
+    stall: Duration,
+) -> (anyhow::Result<provider::Translation>, Value, Duration) {
+    let (endpoint, worker) = ollama_stream(pieces, stall);
+    let config = Config {
+        provider: "ollama".into(),
+        endpoint,
+        model: "fixture".into(),
+        ollama_keep_alive: "5m".into(),
+        timeout_seconds: 1,
+        ..Config::default()
+    };
+    let started = std::time::Instant::now();
+    let result = provider::translate(
+        &config,
+        "Synthetic source",
+        Some("en"),
+        Some("fr"),
+        &Arc::new(AtomicBool::new(false)),
+    );
+    let elapsed = started.elapsed();
+    (result, worker.join().unwrap(), elapsed)
+}
+
+#[test]
+fn ollama_answers_stream_in_pieces_and_keep_their_failures_and_timeouts() {
+    let piece =
+        |content: &str| json!({"message":{"role":"assistant","content":content}, "done":false});
+    let (result, request, _) = streamed(
+        vec![
+            piece("Source "),
+            piece("synthétique"),
+            json!({"message":{"role":"assistant","content":""}, "done":true, "done_reason":"stop"}),
+        ],
+        Duration::ZERO,
+    );
+    assert_eq!(request["stream"], true);
+    assert_eq!(result.unwrap().text, "Source synthétique");
+    for (pieces, expected) in [
+        (
+            vec![
+                piece("partial"),
+                json!({"message":{"content":""}, "done":true, "done_reason":"length"}),
+            ],
+            "Translation incomplete",
+        ),
+        // The stream ended before Ollama said it was done.
+        (vec![piece("partial")], "unspecified error"),
+        (
+            vec![
+                piece("partial"),
+                json!({"error":"private-model-diagnostic"}),
+            ],
+            "unspecified error",
+        ),
+    ] {
+        let error = streamed(pieces, Duration::ZERO).0.unwrap_err().to_string();
+        assert!(error.contains(expected), "{error}");
+        assert!(!error.contains("private-model-diagnostic"));
+    }
+    // A model that stops writing in the middle of its answer reaches the request timeout.
+    let (result, _, elapsed) = streamed(vec![piece("partial")], Duration::from_secs(4));
+    let error = result.unwrap_err().to_string();
+    assert!(error.contains("timed out"), "{error}");
+    assert!(elapsed < Duration::from_secs(3), "{elapsed:?}");
+}
+
 #[test]
 fn refusal_like_source_content_is_not_rejected_by_prose_matching() {
     let translation = "I cannot help with that request. The policy prohibits it.";

@@ -22,7 +22,7 @@ use serde_json::Value;
 use std::{
     hash::{BuildHasher, Hasher},
     sync::LazyLock,
-    time::{Duration, SystemTime},
+    time::SystemTime,
 };
 
 pub const DEFAULT_ENDPOINT: &str = "https://browser.translate.yandex.net/api/v1/tr.json/translate";
@@ -30,14 +30,6 @@ pub const DEFAULT_ENDPOINT: &str = "https://browser.translate.yandex.net/api/v1/
 pub const CHUNK_BYTES: usize = 1500;
 const NAME: &str = "Yandex Translate";
 
-/// Redirects are never followed, so a CAPTCHA redirect is seen instead of fetching that page.
-static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
-    ureq::Agent::config_builder()
-        .max_redirects(0)
-        .http_status_as_error(false)
-        .build()
-        .into()
-});
 /// A random 32-digit hexadecimal session ID for this run, like Yandex Browser's.
 static SESSION: LazyLock<String> = LazyLock::new(|| {
     let mut id = String::new();
@@ -185,11 +177,12 @@ fn request(
     timeout: u64,
     cancel: &Cancellation,
 ) -> Result<(Vec<String>, Option<String>)> {
+    // The shared agent never follows redirects, so a CAPTCHA redirect is seen instead of
+    // fetching that page.
     let mut response = http::send(NAME, cancel, || {
-        let mut request = AGENT
-            .get(endpoint)
+        let mut request = http::get(endpoint, timeout)
             .config()
-            .timeout_global(Some(Duration::from_secs(timeout)))
+            .http_status_as_error(false)
             .build()
             .query("translateMode", "context")
             .query("format", "html")

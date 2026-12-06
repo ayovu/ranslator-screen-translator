@@ -37,6 +37,13 @@ pub struct Request {
     pub target: String,
 }
 
+/// Cards worked on at once.
+const WORKERS: usize = 2;
+/// Closed cards whose work may still be running beside them: a translation request already
+/// sent cannot be stopped, but new cards must not wait for answers nobody will see. CLI and
+/// OCR processes of closed cards are stopped at once, so they rarely count here for long.
+const STOPPING: usize = 2;
+
 #[derive(Default)]
 pub struct Queue {
     pending: VecDeque<(Config, Request)>,
@@ -62,7 +69,12 @@ impl Queue {
 
     pub fn take_next(&mut self) -> Option<(Config, Request, Cancellation)> {
         // Bound both CLI processes and network work; new regions never replace older ones.
-        if self.active.len() >= 2 {
+        let stopping = self
+            .active
+            .values()
+            .filter(|cancel| cancel.load(Ordering::Relaxed))
+            .count();
+        if self.active.len() - stopping >= WORKERS || self.active.len() >= WORKERS + STOPPING {
             return None;
         }
         let (config, request) = self.pending.pop_front()?;
@@ -223,12 +235,35 @@ mod tests {
         assert!(queue.accepts(&second.key));
         queue.cancel("a", None);
         queue.enqueue(&Config::default(), request("b", 1)).unwrap();
-        // A cancelled process still occupies its slot until it actually stops.
-        assert!(queue.take_next().is_none());
-        queue.finish(&first.key);
+        // Closed cards' work may still be running, but a new card does not wait for it.
         let (_, next, _) = queue.take_next().unwrap();
         assert_eq!(next.key.session, "b");
         assert!(!queue.accepts(&second.key));
+        queue.finish(&first.key);
+        assert!(!queue.accepts(&first.key));
+    }
+
+    #[test]
+    fn closed_cards_do_not_hold_up_new_ones_but_their_unfinished_work_is_bounded() {
+        let mut queue = Queue::default();
+        for id in 1..=5 {
+            queue.enqueue(&Config::default(), request("a", id)).unwrap();
+        }
+        let mut closed = Vec::new();
+        for _ in 0..2 {
+            let (_, one, _) = queue.take_next().unwrap();
+            let (_, two, _) = queue.take_next().unwrap();
+            // Two cards at work: the next one waits.
+            assert!(queue.take_next().is_none());
+            queue.cancel("a", Some(one.key.id));
+            queue.cancel("a", Some(two.key.id));
+            closed.extend([one.key, two.key]);
+        }
+        // Four closed cards still waiting for answers: the fifth waits for one of them.
+        assert!(queue.take_next().is_none());
+        queue.finish(&closed[0]);
+        let (_, next, _) = queue.take_next().unwrap();
+        assert_eq!(next.key.id, 5);
     }
 
     #[test]

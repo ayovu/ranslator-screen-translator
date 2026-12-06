@@ -1,17 +1,64 @@
-//! Shared request handling for online services: one quick retry for transient failures,
-//! cancellation checks, bounded JSON bodies, and errors that never echo URLs, server
-//! bodies or credentials.
+//! Shared request handling for online services and model runtimes: one connection pool,
+//! one quick retry for transient failures, cancellation checks, bounded JSON bodies, and
+//! errors that never echo URLs, server bodies or credentials.
 use crate::process::{self, Cancellation};
 use anyhow::{Result, bail};
 use serde_json::Value;
 use std::{
     io::ErrorKind,
-    sync::{Mutex, atomic::Ordering},
+    sync::{LazyLock, Mutex, atomic::Ordering},
     thread,
     time::{Duration, Instant},
 };
 
 pub(crate) type Response = ureq::http::Response<ureq::Body>;
+
+/// The longest wait for a connection, TLS handshake included. A local runtime that is not
+/// running refuses at once; a remote service that has not accepted a connection by then is
+/// unreachable, and waiting for the provider's whole timeout would only delay the error (or
+/// Automatic mode's next engine). Each request's overall limit is its provider's timeout.
+pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long an idle connection stays open for the next request.
+const IDLE_CONNECTION: Duration = Duration::from_secs(60);
+
+/// One agent for every request to a translation service or model runtime, so a translation,
+/// the next one while typing and its dictionary lookup reuse the TCP and TLS connection instead
+/// of opening a new one each time. Redirects are never followed: a service's redirect is a
+/// block page (Google's `/sorry/`, Yandex's CAPTCHA) or a misconfigured endpoint, and must not
+/// carry text or keys elsewhere. Error statuses are errors unless a request turns that off to
+/// read a service's explanation from the body.
+static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
+    ureq::Agent::config_builder()
+        .max_redirects(0)
+        .timeout_connect(Some(CONNECT_TIMEOUT))
+        .max_idle_age(IDLE_CONNECTION)
+        .build()
+        .into()
+});
+
+/// A GET request on the shared agent that gives up after `timeout_seconds` in total.
+pub(crate) fn get(
+    url: &str,
+    timeout_seconds: u64,
+) -> ureq::RequestBuilder<ureq::typestate::WithoutBody> {
+    AGENT
+        .get(url)
+        .config()
+        .timeout_global(Some(Duration::from_secs(timeout_seconds)))
+        .build()
+}
+
+/// A POST request on the shared agent that gives up after `timeout_seconds` in total.
+pub(crate) fn post(
+    url: &str,
+    timeout_seconds: u64,
+) -> ureq::RequestBuilder<ureq::typestate::WithBody> {
+    AGENT
+        .post(url)
+        .config()
+        .timeout_global(Some(Duration::from_secs(timeout_seconds)))
+        .build()
+}
 
 pub(crate) const SUGGESTION: &str =
     "Choose Automatic or another provider in Settings → Translation.";

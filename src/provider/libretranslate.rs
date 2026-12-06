@@ -59,7 +59,7 @@ pub fn parse(value: &Value) -> Result<(String, Option<String>)> {
 
 pub(crate) fn translate(
     config: &Config,
-    agent: &ureq::Agent,
+    timeout: u64,
     text: &str,
     source: Option<&str>,
     target: &str,
@@ -74,8 +74,7 @@ pub(crate) fn translate(
         body["api_key"] = json!(key);
     }
     let response = http::send(NAME, cancel, || {
-        let request = agent
-            .post(&url)
+        let request = http::post(&url, timeout)
             .config()
             .http_status_as_error(false)
             .build();
