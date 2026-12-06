@@ -34,6 +34,11 @@ pub enum Event {
 }
 /// How long typed text must stay unchanged before its dictionary entry is looked up.
 const DICTIONARY_TYPING_PAUSE_MS: u64 = 700;
+/// Most translation workers one provider may have running: the current request and replaced
+/// ones still waiting for an HTTP answer that cannot be interrupted. A new request starts at
+/// once below this; above it, it waits for the oldest to finish or reach its timeout, so a
+/// slow service never collects an unbounded number of abandoned requests.
+const TRANSLATION_WORKERS: usize = 3;
 /// A local model is being loaded in the background; see [`warm_up`].
 static WARMING: AtomicBool = AtomicBool::new(false);
 
@@ -92,15 +97,35 @@ enum Work {
     },
     Ocr(String),
 }
+/// The newest job of one kind (translation or OCR) and the workers still running. Only the
+/// newest job's result is shown: a new job cancels the previous one at once, and a replaced
+/// worker's late result is discarded by its generation.
 struct Jobs {
     generation: u64,
-    active: bool,
     cancel: Cancellation,
     pending: Option<(u64, Config, Work)>,
+    /// Running workers: generation and lane. A replaced worker stays here, cancelled, until it
+    /// returns; a process stops at once, an HTTP request when its answer or timeout arrives.
+    running: Vec<(u64, String)>,
+    /// Most running workers per lane before a new job waits for one to return.
+    per_lane: usize,
     tx: Sender<Event>,
     ocr: bool,
 }
 impl Jobs {
+    fn new(tx: Sender<Event>, ocr: bool) -> Self {
+        Self {
+            generation: 0,
+            cancel: Arc::new(AtomicBool::new(false)),
+            pending: None,
+            running: Vec::new(),
+            // Tesseract stops as soon as it is cancelled, and parallel OCR runs would compete
+            // for the processor; translations start without waiting for a replaced request.
+            per_lane: if ocr { 1 } else { TRANSLATION_WORKERS },
+            tx,
+            ocr,
+        }
+    }
     fn stop(&mut self) {
         self.generation += 1;
         self.cancel.store(true, Ordering::Relaxed);
@@ -109,19 +134,44 @@ impl Jobs {
     fn submit(&mut self, config: &Config, work: Work) {
         self.stop();
         self.pending = Some((self.generation, config.clone(), work));
-        crate::emit(
-            json!({"type":"busy", "text": if self.active {"Waiting for previous request to stop…"} else {"Working…"}}),
-        );
         self.dispatch();
+        crate::emit(json!({"type":"busy", "text": if self.pending.is_some() {
+            "Waiting for previous request to stop…"
+        } else {
+            "Working…"
+        }}));
+    }
+    /// Workers that share a lane share a service: a translation provider (the Automatic
+    /// engine it starts with), or Tesseract.
+    fn lane(config: &Config, work: &Work) -> String {
+        match work {
+            Work::Translation { .. } => config.provider.clone(),
+            Work::Ocr(_) => "ocr".into(),
+        }
+    }
+    /// A worker returned. Returns whether its result belongs to the newest job.
+    fn finish(&mut self, id: u64) -> bool {
+        if let Some(index) = self.running.iter().position(|(running, _)| *running == id) {
+            self.running.remove(index);
+        }
+        id == self.generation
     }
     fn dispatch(&mut self) {
-        if self.active {
-            return;
-        }
         let Some((id, config, work)) = self.pending.take() else {
             return;
         };
-        self.active = true;
+        let lane = Self::lane(&config, &work);
+        if self
+            .running
+            .iter()
+            .filter(|(_, running)| *running == lane)
+            .count()
+            >= self.per_lane
+        {
+            self.pending = Some((id, config, work));
+            return;
+        }
+        self.running.push((id, lane));
         self.cancel = Arc::new(AtomicBool::new(false));
         let cancel = self.cancel.clone();
         let tx = self.tx.clone();
@@ -449,22 +499,8 @@ fn new_app(config: Config, tx: Sender<Event>) -> App {
         taps: Default::default(),
         shortcut_recording: false,
         shortcut_resume_at: None,
-        jobs: Jobs {
-            generation: 0,
-            active: false,
-            cancel: Arc::new(AtomicBool::new(false)),
-            pending: None,
-            tx: tx.clone(),
-            ocr: false,
-        },
-        ocr_jobs: Jobs {
-            generation: 0,
-            active: false,
-            cancel: Arc::new(AtomicBool::new(false)),
-            pending: None,
-            tx: tx.clone(),
-            ocr: true,
-        },
+        jobs: Jobs::new(tx.clone(), false),
+        ocr_jobs: Jobs::new(tx.clone(), true),
         tx: tx.clone(),
         regions: Default::default(),
         snapshot_session: None,
@@ -728,16 +764,16 @@ pub fn run(config: Config, tx: Sender<Event>, rx: Receiver<Event>) {
                 Event::Capability(message) => {
                     crate::emit(json!({"type":"capability", "text":message}))
                 }
+                // Only the newest request's result reaches the interface; a replaced worker's
+                // late result only frees its place for a waiting request.
                 Event::Completed(id, value) => {
-                    app.jobs.active = false;
-                    if id == app.jobs.generation {
+                    if app.jobs.finish(id) {
                         crate::emit(value);
                     }
                     app.jobs.dispatch();
                 }
                 Event::OcrCompleted(id, value) => {
-                    app.ocr_jobs.active = false;
-                    if id == app.ocr_jobs.generation {
+                    if app.ocr_jobs.finish(id) {
                         crate::emit(value);
                     }
                     app.ocr_jobs.dispatch();
@@ -993,6 +1029,297 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(1));
         let cancel: Cancellation = Arc::new(AtomicBool::new(false));
         assert!(settle(&cancel, Duration::from_millis(30)));
+    }
+
+    /// Reads one HTTP request from `stream`: its head and body.
+    fn read_request(stream: &mut std::net::TcpStream) -> (String, String) {
+        use std::io::Read;
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut input = Vec::new();
+        let mut bytes = [0; 8192];
+        loop {
+            let length = stream.read(&mut bytes).unwrap_or(0);
+            if length == 0 {
+                break;
+            }
+            input.extend_from_slice(&bytes[..length]);
+            if let Some(end) = input.windows(4).position(|part| part == b"\r\n\r\n") {
+                let head = String::from_utf8_lossy(&input[..end]).to_lowercase();
+                let length = head
+                    .lines()
+                    .find_map(|line| line.strip_prefix("content-length:"))
+                    .map_or(0, |value| value.trim().parse::<usize>().unwrap());
+                if input.len() >= end + 4 + length {
+                    let body = String::from_utf8_lossy(&input[end + 4..end + 4 + length]);
+                    return (head, body.into_owned());
+                }
+            }
+        }
+        (String::from_utf8_lossy(&input).into_owned(), String::new())
+    }
+
+    /// A LibreTranslate server on 127.0.0.1 that answers every request on its own thread.
+    /// Requests whose text contains "slow" are reported on the returned channel and answered
+    /// only after `release` receives a message (or 10 s); others are answered at once.
+    fn slow_libretranslate() -> (String, Receiver<String>, Sender<()>) {
+        use std::io::Write;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let (arrived, arrivals) = mpsc::channel();
+        let (release, released) = mpsc::channel::<()>();
+        let released = Arc::new(std::sync::Mutex::new(released));
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let (arrived, released) = (arrived.clone(), released.clone());
+                std::thread::spawn(move || {
+                    let (_, body) = read_request(&mut stream);
+                    let text = serde_json::from_str::<Value>(&body).unwrap()["q"]
+                        .as_str()
+                        .unwrap()
+                        .to_owned();
+                    if text.contains("slow") {
+                        let _ = arrived.send(text.clone());
+                        let _ = released
+                            .lock()
+                            .unwrap()
+                            .recv_timeout(Duration::from_secs(10));
+                    }
+                    let answer = json!({"translatedText": format!("Translated: {text}")});
+                    let answer = answer.to_string();
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                        answer.len()
+                    );
+                });
+            }
+        });
+        (base, arrivals, release)
+    }
+
+    fn libretranslate_config(base: &str) -> Config {
+        let mut config = Config {
+            provider: "libretranslate".into(),
+            endpoint: base.into(),
+            timeout_seconds: 20,
+            ..Config::default()
+        };
+        // Nothing may reach a real dictionary service.
+        config.dictionary.enabled = false;
+        config
+            .service_endpoints
+            .insert("google".into(), "http://127.0.0.1:9".into());
+        config
+    }
+
+    fn translation(text: &str, request_id: &str) -> Work {
+        Work::Translation {
+            text: text.into(),
+            source: "en".into(),
+            target: "de".into(),
+            request_id: request_id.into(),
+        }
+    }
+
+    /// Waits for the next completed translation and handles it as the controller does:
+    /// returns its generation, its reply and whether the reply was shown.
+    fn completed(app: &mut App, rx: &Receiver<Event>, wait: Duration) -> (u64, Value, bool) {
+        loop {
+            match rx.recv_timeout(wait).expect("a translation result") {
+                Event::Completed(id, value) => {
+                    let shown = app.jobs.finish(id);
+                    app.jobs.dispatch();
+                    return (id, value, shown);
+                }
+                _ => continue,
+            }
+        }
+    }
+
+    #[test]
+    fn a_new_translation_does_not_wait_for_a_replaced_hanging_request() {
+        let (base, arrivals, release) = slow_libretranslate();
+        let config = libretranslate_config(&base);
+        let (tx, rx) = mpsc::channel();
+        let mut app = new_app(config.clone(), tx);
+        app.resolved = config.clone();
+        app.jobs
+            .submit(&config, translation("A slow first request", "window-1"));
+        let first = app.jobs.generation;
+        // The first request is on the server, which holds its answer.
+        arrivals.recv_timeout(Duration::from_secs(5)).unwrap();
+        let started = Instant::now();
+        app.jobs
+            .submit(&config, translation("The second request", "window-2"));
+        let second = app.jobs.generation;
+        assert!(
+            app.jobs.pending.is_none(),
+            "the second request must start at once"
+        );
+        let (id, reply, shown) = completed(&mut app, &rx, Duration::from_secs(5));
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "the second translation waited {:?} for the first",
+            started.elapsed()
+        );
+        assert_eq!((id, shown), (second, true));
+        assert_eq!(reply["text"], "Translated: The second request");
+        assert_eq!(reply["request_id"], "window-2");
+        // The first request's answer arrives late and is not shown as the translation.
+        release.send(()).unwrap();
+        let (id, reply, shown) = completed(&mut app, &rx, Duration::from_secs(5));
+        assert_eq!(id, first);
+        assert_eq!(reply["text"], "Translated: A slow first request");
+        assert!(!shown, "a replaced request's late answer must be discarded");
+        assert!(app.jobs.running.is_empty());
+    }
+
+    #[test]
+    fn replaced_requests_are_capped_per_provider() {
+        let (base, arrivals, release) = slow_libretranslate();
+        let config = libretranslate_config(&base);
+        let (tx, rx) = mpsc::channel();
+        let mut app = new_app(config.clone(), tx);
+        for index in 0..TRANSLATION_WORKERS {
+            app.jobs.submit(
+                &config,
+                translation(&format!("slow request {index}"), "window"),
+            );
+            arrivals.recv_timeout(Duration::from_secs(5)).unwrap();
+        }
+        assert_eq!(app.jobs.running.len(), TRANSLATION_WORKERS);
+        // Another provider is not held up by them.
+        let other = Config {
+            provider: "cli".into(),
+            cli_program: "/bin/cat".into(),
+            ..Config::default()
+        };
+        app.jobs
+            .submit(&other, translation("Local command text", "window-cli"));
+        assert!(app.jobs.pending.is_none());
+        let (_, reply, shown) = completed(&mut app, &rx, Duration::from_secs(5));
+        assert!(shown);
+        assert_eq!(reply["text"], "Local command text");
+        // Every worker of this provider waits for an answer: a new request waits for one.
+        app.jobs
+            .submit(&config, translation("slow request waiting", "window-last"));
+        let last = app.jobs.generation;
+        assert!(app.jobs.pending.is_some());
+        assert!(arrivals.recv_timeout(Duration::from_millis(300)).is_err());
+        // It starts as soon as one of them returns.
+        release.send(()).unwrap();
+        let (_, _, shown) = completed(&mut app, &rx, Duration::from_secs(5));
+        assert!(!shown);
+        assert_eq!(
+            arrivals.recv_timeout(Duration::from_secs(5)).unwrap(),
+            "slow request waiting"
+        );
+        for _ in 0..TRANSLATION_WORKERS {
+            let _ = release.send(());
+        }
+        let mut shown_last = false;
+        while !app.jobs.running.is_empty() {
+            let (id, reply, shown) = completed(&mut app, &rx, Duration::from_secs(5));
+            if shown {
+                assert_eq!(id, last);
+                assert_eq!(reply["request_id"], "window-last");
+                shown_last = true;
+            }
+        }
+        assert!(shown_last);
+    }
+
+    /// An Ollama server on 127.0.0.1 that, like a model loaded once, serves one chat at a time.
+    /// A chat whose text contains "long" streams a word every 50 ms for 10 s, unless the client
+    /// leaves; the returned channel reports when it started and when the client left.
+    fn sequential_ollama() -> (String, Receiver<&'static str>) {
+        use std::io::Write;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let (events, received) = mpsc::channel();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let (_, body) = read_request(&mut stream);
+                let request: Value = serde_json::from_str(&body).unwrap();
+                assert_eq!(request["stream"], true);
+                let text = request["messages"][1]["content"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned();
+                let head = "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nTransfer-Encoding: chunked\r\n\r\n";
+                if stream.write_all(head.as_bytes()).is_err() {
+                    continue;
+                }
+                let piece = |content: &str, done: bool| {
+                    let line = format!(
+                        "{}\n",
+                        json!({"message":{"role":"assistant","content":content}, "done":done})
+                    );
+                    format!("{:x}\r\n{line}\r\n", line.len())
+                };
+                if text.contains("long") {
+                    let _ = events.send("long started");
+                    let deadline = Instant::now() + Duration::from_secs(10);
+                    while Instant::now() < deadline {
+                        if stream.write_all(piece("word ", false).as_bytes()).is_err() {
+                            let _ = events.send("client left");
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                } else {
+                    let _ = stream.write_all(piece("Kurz", false).as_bytes());
+                    let _ = stream.write_all(piece(" übersetzt", true).as_bytes());
+                    let _ = stream.write_all(b"0\r\n\r\n");
+                }
+            }
+        });
+        (base, received)
+    }
+
+    #[test]
+    fn a_replaced_ollama_request_frees_a_model_that_serves_one_request_at_a_time() {
+        let (base, events) = sequential_ollama();
+        let mut config = Config {
+            provider: "ollama".into(),
+            endpoint: base,
+            model: "fixture".into(),
+            ollama_keep_alive: "5m".into(),
+            ..Config::default()
+        };
+        config.dictionary.enabled = false;
+        let (tx, rx) = mpsc::channel();
+        let mut app = new_app(config.clone(), tx);
+        app.jobs
+            .submit(&config, translation("A long first passage", "window-1"));
+        assert_eq!(
+            events.recv_timeout(Duration::from_secs(5)).unwrap(),
+            "long started"
+        );
+        let started = Instant::now();
+        app.jobs
+            .submit(&config, translation("Short text", "window-2"));
+        let second = app.jobs.generation;
+        let mut shown = None;
+        while shown.is_none() {
+            let (id, reply, current) = completed(&mut app, &rx, Duration::from_secs(5));
+            if current {
+                assert_eq!(id, second);
+                shown = Some(reply);
+            }
+        }
+        // The server answered the second request only after the first client left.
+        assert_eq!(events.try_recv().unwrap(), "client left");
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "the short text waited {:?} for the replaced passage",
+            started.elapsed()
+        );
+        assert_eq!(shown.unwrap()["text"], "Kurz übersetzt");
     }
 
     #[test]

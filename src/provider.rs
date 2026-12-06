@@ -8,7 +8,6 @@ use serde_json::{Value, json};
 use std::{
     collections::VecDeque,
     sync::{Mutex, atomic::Ordering},
-    time::Duration,
 };
 
 pub mod chunk;
@@ -41,6 +40,8 @@ const AUTOMATIC_ONLINE: [&str; 3] = ["google", "yandex", "mymemory"];
 /// Automatic mode does not wait a full custom timeout on each online fallback.
 const AUTOMATIC_ONLINE_TIMEOUT: u64 = 30;
 const DEFAULT_OLLAMA: &str = "http://127.0.0.1:11434";
+/// Seconds a model list may take, including Automatic mode's look for a local model.
+const MODEL_LIST_TIMEOUT: u64 = 5;
 /// Added to a local model's error in Automatic mode, which never moves that text online.
 const AUTOMATIC_LOCAL_HINT: &str =
     "Choose Google, Yandex or MyMemory in Settings → Translation to use an online service.";
@@ -86,13 +87,6 @@ pub fn validate_endpoint(endpoint: &str) -> Result<()> {
         bail!("Put credentials in the API key field, not the URL.");
     }
     Ok(())
-}
-fn agent(timeout: u64) -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(timeout)))
-        .max_redirects(0)
-        .build()
-        .into()
 }
 fn request_error(error: ureq::Error) -> anyhow::Error {
     let message = match error {
@@ -216,32 +210,90 @@ fn llm_text(value: &Value, ollama: bool) -> Result<String> {
         .ok_or_else(|| model_failure("unknown"))
 }
 
-fn post(
-    agent: &ureq::Agent,
+/// Sends `body` to an LLM runtime's `url`. Errors never include URLs, server bodies or
+/// credentials.
+fn send_json(
     url: &str,
     key: &str,
     body: &Value,
+    timeout: u64,
     cancel: &Cancellation,
-) -> Result<Value> {
+) -> Result<http::Response> {
     validate_endpoint(url)?;
-    // Do not include URLs, server bodies or credentials in errors shown by the UI.
-    let mut response = http::send_with(
+    http::send_with(
         cancel,
         || {
-            let mut request = agent.post(url);
+            let mut request = http::post(url, timeout);
             if !key.is_empty() {
                 request = request.header("Authorization", &format!("Bearer {key}"));
             }
             request.send_json(body)
         },
         request_error,
-    )?;
-    response
+    )
+}
+fn invalid_response() -> anyhow::Error {
+    anyhow::anyhow!(
+        "Provider returned an invalid or oversized response. Check the endpoint and retry, or choose another provider."
+    )
+}
+fn post(url: &str, key: &str, body: &Value, timeout: u64, cancel: &Cancellation) -> Result<Value> {
+    send_json(url, key, body, timeout, cancel)?
         .body_mut()
         .with_config()
         .limit(process::OUTPUT_LIMIT)
         .read_json()
-        .map_err(|_| anyhow::anyhow!("Provider returned an invalid or oversized response. Check the endpoint and retry, or choose another provider."))
+        .map_err(|_| invalid_response())
+}
+
+/// An Ollama chat whose answer is streamed (`"stream": true` in `body`), returned as the one
+/// answer [`llm_text`] reads. Cancellation is checked after every streamed piece, and returning
+/// early closes the connection; Ollama then stops generating for the client that left. A
+/// replaced translation therefore frees the local model, which may serve one request at a
+/// time, instead of keeping it busy until an answer nobody will see is complete.
+fn ollama_chat(
+    url: &str,
+    key: &str,
+    body: &Value,
+    timeout: u64,
+    cancel: &Cancellation,
+) -> Result<Value> {
+    let response = send_json(url, key, body, timeout, cancel)?;
+    let reader = std::io::BufReader::new(
+        response
+            .into_body()
+            .into_with_config()
+            .limit(process::OUTPUT_LIMIT)
+            .reader(),
+    );
+    let mut text = String::new();
+    let mut last = None;
+    for piece in serde_json::Deserializer::from_reader(reader).into_iter::<Value>() {
+        if cancel.load(Ordering::Relaxed) {
+            bail!("Operation cancelled.");
+        }
+        // The answer streams in while the model writes it, so the request's timeout can expire
+        // here rather than before the response, and says so as it would there.
+        let piece = piece.map_err(|error| {
+            match error
+                .is_io()
+                .then(|| ureq::Error::from(std::io::Error::from(error)))
+            {
+                Some(timeout @ ureq::Error::Timeout(_)) => request_error(timeout),
+                _ => invalid_response(),
+            }
+        })?;
+        if piece.get("error").is_some_and(|error| !error.is_null()) {
+            return Ok(piece);
+        }
+        if let Some(part) = piece["message"]["content"].as_str() {
+            text.push_str(part);
+        }
+        last = Some(piece);
+    }
+    let mut answer = last.filter(Value::is_object).ok_or_else(invalid_response)?;
+    answer["message"]["content"] = json!(text);
+    Ok(answer)
 }
 pub fn models(config: &Config) -> Result<Vec<String>> {
     if config.provider == "cli" {
@@ -258,11 +310,10 @@ pub fn models(config: &Config) -> Result<Vec<String>> {
         config.endpoint.trim_end_matches('/')
     };
     validate_endpoint(base)?;
-    let http = agent(5);
-    let mut request = http.get(format!(
-        "{base}{}",
-        if ollama { "/api/tags" } else { "/models" }
-    ));
+    let mut request = http::get(
+        &format!("{base}{}", if ollama { "/api/tags" } else { "/models" }),
+        MODEL_LIST_TIMEOUT,
+    );
     // Automatic mode only probes the local runtime, never forwarding a saved remote key.
     let key = if config.provider == "auto" {
         String::new()
@@ -363,19 +414,17 @@ pub fn warm_up(resolved: &Config) -> Result<bool> {
         return Ok(false);
     };
     validate_endpoint(&base)?;
-    let running: Option<Value> =
-        agent(5)
-            .get(format!("{base}/api/ps"))
-            .call()
-            .ok()
-            .and_then(|mut response| {
-                response
-                    .body_mut()
-                    .with_config()
-                    .limit(1_000_000)
-                    .read_json()
-                    .ok()
-            });
+    let running: Option<Value> = http::get(&format!("{base}/api/ps"), MODEL_LIST_TIMEOUT)
+        .call()
+        .ok()
+        .and_then(|mut response| {
+            response
+                .body_mut()
+                .with_config()
+                .limit(1_000_000)
+                .read_json()
+                .ok()
+        });
     let latest = format!("{model}:latest");
     let is_model = |name: &Value| name == model.as_str() || name == latest.as_str();
     if running
@@ -393,10 +442,10 @@ pub fn warm_up(resolved: &Config) -> Result<bool> {
     loaded(&base, &model, resolved);
     let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     post(
-        &agent(resolved.timeout_seconds),
         &format!("{base}/api/generate"),
         &resolved.key(),
         &json!({"model": model, "keep_alive": keep_alive(resolved)}),
+        resolved.timeout_seconds,
         &cancel,
     )?;
     Ok(true)
@@ -409,10 +458,10 @@ pub fn unload_models() {
     let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     for (base, model) in kept {
         let _ = post(
-            &agent(3),
             &format!("{base}/api/generate"),
             "",
             &json!({"model": model, "keep_alive": 0}),
+            3,
             &cancel,
         );
     }
@@ -759,7 +808,6 @@ fn fetch(
     } else {
         config.timeout_seconds
     };
-    let agent = agent(timeout);
     // An explicit source corrects ambiguous short text; a local guess must not constrain the LLM.
     let prompt = translation_prompt(source_override, target);
     let fetched = match config.provider.as_str() {
@@ -780,7 +828,8 @@ fn fetch(
             } else {
                 config.model.clone()
             };
-            let mut body = json!({"model": model, "messages":[{"role":"system", "content":&prompt}, {"role":"user", "content":text}], "stream": false});
+            // Ollama streams its answer, so a replaced request can stop it (`ollama_chat`).
+            let mut body = json!({"model": model, "messages":[{"role":"system", "content":&prompt}, {"role":"user", "content":text}], "stream": ollama});
             if ollama {
                 body["options"] = json!({"temperature":0.1, "num_predict":4096});
                 // Reasoning models (qwen3, deepseek-r1…) otherwise spend the whole token budget
@@ -792,20 +841,23 @@ fn fetch(
             } else {
                 body["temperature"] = json!(0.1);
             }
-            let value = post(
-                &agent,
-                &format!(
-                    "{base}{}",
-                    if ollama {
-                        "/api/chat"
-                    } else {
-                        "/chat/completions"
-                    }
-                ),
-                &config.key(),
-                &body,
-                cancel,
-            )?;
+            let value = if ollama {
+                ollama_chat(
+                    &format!("{base}/api/chat"),
+                    &config.key(),
+                    &body,
+                    timeout,
+                    cancel,
+                )?
+            } else {
+                post(
+                    &format!("{base}/chat/completions"),
+                    &config.key(),
+                    &body,
+                    timeout,
+                    cancel,
+                )?
+            };
             Fetched {
                 text: llm_text(&value, ollama)?,
                 detected: None,
@@ -813,13 +865,13 @@ fn fetch(
         }
         "google" => google::translate(config, text, explicit_source, target, cancel)?,
         "yandex" => yandex::translate(config, text, explicit_source, target, cancel)?,
-        "deepl" => deepl::translate(config, &agent, text, explicit_source, target, cancel)?,
-        "lingva" => lingva::translate(config, &agent, text, explicit_source, target, cancel)?,
+        "deepl" => deepl::translate(config, timeout, text, explicit_source, target, cancel)?,
+        "lingva" => lingva::translate(config, timeout, text, explicit_source, target, cancel)?,
         "libretranslate" => {
-            libretranslate::translate(config, &agent, text, explicit_source, target, cancel)?
+            libretranslate::translate(config, timeout, text, explicit_source, target, cancel)?
         }
         // MyMemory rejects `auto`; it receives the explicit or locally detected source.
-        "mymemory" => mymemory::translate(config, &agent, text, source, target, cancel)?,
+        "mymemory" => mymemory::translate(config, timeout, text, source, target, cancel)?,
         "cli" => Fetched {
             // Like the LLM prompt, a local command gets only a source the user chose.
             text: crate::runtimes::translate(

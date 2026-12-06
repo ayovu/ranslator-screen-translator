@@ -140,7 +140,7 @@ pub fn parse_with_language(value: &Value) -> Result<(String, Option<String>)> {
 
 pub(crate) fn translate(
     config: &Config,
-    agent: &ureq::Agent,
+    timeout: u64,
     text: &str,
     source: Option<&str>,
     target: &str,
@@ -174,8 +174,7 @@ pub(crate) fn translate(
         let response = http::send_with(
             cancel,
             || {
-                let mut request = agent
-                    .get(endpoint)
+                let mut request = http::get(endpoint, timeout)
                     .config()
                     .http_status_as_error(false)
                     .build()

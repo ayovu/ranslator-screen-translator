@@ -17,7 +17,7 @@ use crate::{
 };
 use anyhow::{Context, Result};
 use serde_json::Value;
-use std::{sync::LazyLock, time::Duration};
+use std::time::Duration;
 
 pub const DEFAULT_ENDPOINT: &str = "https://translate.googleapis.com/translate_a/single";
 /// Characters per request, below the service's ~5000 limit.
@@ -26,16 +26,6 @@ const NAME: &str = "Google Translate";
 /// How long Automatic mode and dictionary lookups skip an endpoint that reported a block.
 pub const BLOCK_PAUSE: Duration = http::BLOCK_PAUSE;
 
-/// One agent for every Google request, so repeated translations and dictionary lookups reuse
-/// the TLS connection. Timeouts are set per request; redirects are never followed, so a
-/// `/sorry/` redirect is seen instead of fetching the CAPTCHA page.
-static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
-    ureq::Agent::config_builder()
-        .max_redirects(0)
-        .http_status_as_error(false)
-        .build()
-        .into()
-});
 pub(crate) fn blocked() -> anyhow::Error {
     anyhow::anyhow!(
         "Google is temporarily limiting requests from your network (\"unusual traffic\"). Try again later, or choose another provider."
@@ -69,11 +59,13 @@ pub(crate) fn request(
     timeout: u64,
     cancel: &Cancellation,
 ) -> Result<Value> {
+    // The shared agent reuses the TLS connection for the next translation and dictionary
+    // lookup, and never follows redirects, so a `/sorry/` redirect is seen instead of fetching
+    // the CAPTCHA page.
     let mut response = http::send(NAME, cancel, || {
-        let mut request = AGENT
-            .post(endpoint)
+        let mut request = http::post(endpoint, timeout)
             .config()
-            .timeout_global(Some(Duration::from_secs(timeout)))
+            .http_status_as_error(false)
             .build()
             .query("client", "gtx");
         for (key, value) in query {
