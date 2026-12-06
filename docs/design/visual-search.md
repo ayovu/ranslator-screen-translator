@@ -51,12 +51,16 @@ Android, **Search image** keeps the overlay open: the frozen screen, the selecti
 and the action bar stay, and a results panel in the overlay's glass material opens
 beside the selection (`SearchPanel::Panel`, `native/search_panel.cpp`).
 
-- **Placement** (`SearchPanel::placement()`). On a wide overlay (at least 1100 px and
-  at least as wide as tall) it is a side panel, 40 % of the width (400–680 px), 12 px
-  from the edge. It sits on the right unless the selection's centre is in the right
-  half. On a narrower overlay it is a bottom sheet, 60 % of the height. The side is
-  chosen when the panel opens. The selection's toolbar moves into the part the panel
-  leaves free (`Panel::freeArea()`).
+- **Placement** (`SearchPanel::placement()`). On a wide overlay (at least 1100 px,
+  at least as wide as tall, and wide enough for the selection's toolbar at its most
+  compact beside a panel of 30 %) it is a side panel, 40 % of the width (400–680 px),
+  12 px from the edge. It sits on the right unless the selection's centre is in the
+  right half. On a narrower overlay it is a bottom sheet, 60 % of the height. The side
+  is chosen when the panel opens. The selection's toolbar moves into the part the panel
+  leaves free (`Panel::freeArea()`); the panel never covers it. Where the default size
+  would (a side panel at 1280 px, a sheet on a very short screen), the panel opens
+  smaller. On a screen narrower than the compact toolbar (Russian at 800 px), **Search
+  text** and **Translate** show only their icons.
 - **Resizing.** The handle (the sheet's top edge, the side panel's inner edge, with a
   resize cursor) changes the height to 30–90 % of the overlay, or the width to
   30–70 %, always leaving room for the toolbar at its most compact; the outer edge

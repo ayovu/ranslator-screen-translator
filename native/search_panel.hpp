@@ -97,13 +97,14 @@ QString phoneUserAgent(const QString &agent);
 // paste_url in src/modes/visual_search.rs).
 QUrl pasteUrl(const QString &engine);
 // Where the panel sits in an overlay of `overlay` size: a side panel when the overlay is wide
-// enough to keep the selection visible beside it, otherwise a bottom sheet. A side panel goes
+// enough to keep the selection visible beside it, and `keep` (the overlay's toolbar at its most
+// compact) beside a panel of the smallest width; otherwise a bottom sheet. A side panel goes
 // to the right unless `selection` lies mostly in the right half.
 struct Placement {
     QRect rect;
     bool side = true;
 };
-Placement placement(QSize overlay, const QRectF &selection);
+Placement placement(QSize overlay, const QRectF &selection, QSize keep = {});
 // Sizes set by dragging the panel's handle, kept for this session as shares of the overlay: the
 // bottom sheet's height and the side panel's width. 0 is the default size.
 extern double sheetShare, sideShare;
@@ -114,7 +115,7 @@ constexpr double minSheet = 0.3, maxSheet = 0.9, minSide = 0.3, maxSide = 0.7;
 double largestShare(QSize overlay, bool side, QSize keep = {});
 // `at` with `share` of the overlay (its height for a bottom sheet, its width for a side panel),
 // within the ranges above and leaving `keep` free; the edge along the overlay's border stays.
-// 0 keeps `at` as it is.
+// 0 keeps the default size of `at`, made smaller where it would not leave `keep` free.
 QRect resizedRect(QSize overlay, const Placement &at, double share, QSize keep = {});
 // Saves a search in History (Searches): a copy of `image` at most 512 px on its longer side
 // goes to the Rust core with the engine and the results URL where it can be reopened. Nothing

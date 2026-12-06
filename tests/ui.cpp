@@ -5256,6 +5256,81 @@ class UiTests : public QObject {
         overlay->resize(800, 600);
         QCOMPARE(body(), QRect(12, 108, 776, 480));
     }
+    // On a short or not very wide screen the panel never covers the toolbar: a side panel leaves
+    // the toolbar at its most compact room beside it, also at its default width, or the panel
+    // becomes a bottom sheet; a sheet at its largest leaves a row above it. In English and in
+    // Russian, whose toolbar is wider.
+    void search_panel_never_covers_the_toolbar_on_short_screens() {
+        using SearchPanel::placement;
+        using SearchPanel::resizedRect;
+        // 1100 px are too few for a side panel of 30 % and a 776 px toolbar; 1280 px are enough,
+        // and the panel's default 40 % becomes narrower to leave the toolbar its room.
+        QVERIFY(placement({1100, 600}, {}).side);
+        QVERIFY(!placement({1100, 600}, {}, {776, 44}).side);
+        const auto at = placement({1280, 600}, {}, {776, 44});
+        QVERIFY(at.side);
+        QCOMPARE(at.rect, QRect(756, 12, 512, 576));
+        QCOMPARE(resizedRect({1280, 600}, at, 0, {776, 44}), QRect(800, 12, 468, 576));
+        QCOMPARE(resizedRect({1280, 600}, at, 0.9, {776, 44}), QRect(800, 12, 468, 576));
+        QCOMPARE(resizedRect({1280, 600}, at, 0, {}), at.rect);
+        // A sheet's default size leaves the row too, on a screen too short for its 300 px.
+        const auto low = placement({900, 300}, {}, {776, 44});
+        QVERIFY(!low.side);
+        QCOMPARE(resizedRect({900, 300}, low, 0, {776, 44}), QRect(12, 68, 876, 220));
+        FakeSearchViews views;
+        VisualSearchHost host({{"engine", "bing"}});
+        const auto reset = qScopeGuard([] {
+            SearchPanel::sheetShare = SearchPanel::sideShare = 0;
+            closeVisualSearch();
+        });
+        for (const QString &qm : {QString(), QString(":/i18n/ranslator_ru.qm")}) {
+            QTranslator catalog;
+            if (!qm.isEmpty()) {
+                if (!catalog.load(qm)) {
+                    qWarning("No Russian catalog in this build; English only.");
+                    continue;
+                }
+                QCoreApplication::installTranslator(&catalog);
+            }
+            const auto restore =
+                qScopeGuard([&catalog] { QCoreApplication::removeTranslator(&catalog); });
+            for (const QSize size : {QSize(900, 600), QSize(1280, 600), QSize(1100, 600),
+                                     QSize(1366, 768), QSize(800, 480), QSize(1280, 400)}) {
+                SearchPanel::sheetShare = SearchPanel::sideShare = 0;
+                auto *overlay = openVisualSearch();
+                overlay->resize(size);
+                drag(overlay, {{100, 40}, {300, 180}});
+                visualAction(overlay, "search")->click();
+                auto *panel = panelOf(overlay);
+                QVERIFY(panel && panel->isVisible());
+                auto *bar = overlay->findChild<QWidget *>("visualSearchBar");
+                auto *grip = panel->findChild<QWidget *>("searchPanelGrip");
+                QVERIFY(bar && grip);
+                const bool sheet = grip->cursor().shape() == Qt::SizeVerCursor;
+                const auto clear = [&](const char *step) {
+                    const QRect body = panel->geometry().adjusted(14, 14, -14, -14);
+                    const QString where = QString("%1x%2 %3 %4")
+                                              .arg(size.width())
+                                              .arg(size.height())
+                                              .arg(QString(step), qm.isEmpty() ? "en" : "ru");
+                    QVERIFY2(bar->isVisible(), qPrintable(where));
+                    QVERIFY2(QRect(QPoint(), size).contains(bar->geometry()), qPrintable(where));
+                    QVERIFY2(QRect(QPoint(), size).contains(body), qPrintable(where));
+                    QVERIFY2(!bar->geometry().intersects(body), qPrintable(where));
+                };
+                clear("default");
+                QTest::mouseDClick(grip, Qt::LeftButton, {}, grip->rect().center());
+                clear("double-click");
+                const QPoint from = grip->rect().center();
+                drag(grip, {from, from + (sheet ? QPoint(0, -2000) : QPoint(-2000, 0))});
+                clear("largest");
+                drag(grip, {grip->rect().center(),
+                            grip->rect().center() + (sheet ? QPoint(0, 2000) : QPoint(2000, 0))});
+                clear("smallest");
+                closeVisualSearch();
+            }
+        }
+    }
     void search_panel_ends_every_stage_in_a_page_or_a_named_state() {
         using SearchPanel::State;
         FakeSearchViews views(true, 60);

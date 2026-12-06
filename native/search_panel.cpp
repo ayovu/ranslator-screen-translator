@@ -267,12 +267,25 @@ QUrl pasteUrl(const QString &engine) {
     return QUrl("https://www.google.com/?olud");
 }
 
-Placement placement(QSize overlay, const QRectF &selection) {
+namespace {
+// The share of the overlay a panel may take and still leave `keep` (the toolbar) room beside it,
+// before the limits: the panel's 12 px margin, the free part's 8 px gap and the toolbar's 8 px
+// on both sides. Negative when the toolbar is wider (or taller) than the overlay.
+double roomShare(QSize overlay, bool side, QSize keep) {
+    const int extent = side ? overlay.width() : overlay.height();
+    const int room = side ? keep.width() : keep.height();
+    return (extent - 36 - room) / double(extent);
+}
+} // namespace
+
+Placement placement(QSize overlay, const QRectF &selection, QSize keep) {
     constexpr int margin = 12;
     Placement result;
     // Beside the selection when the screen is wide enough for both, as on a tablet in
-    // landscape; under it, as a bottom sheet, on narrow or portrait screens.
-    result.side = overlay.width() >= 1100 && overlay.width() >= overlay.height();
+    // landscape; under it, as a bottom sheet, on narrow or portrait screens. A side panel of the
+    // smallest width must also leave the toolbar room beside it: a sheet leaves it a full row.
+    result.side = overlay.width() >= 1100 && overlay.width() >= overlay.height() &&
+                  (keep.width() <= 0 || roomShare(overlay, true, keep) >= minSide);
     if (result.side) {
         // Engines lay their results out for at least about 600 px.
         const int width = std::clamp(int(overlay.width() * 0.4), 400, 680);
@@ -296,25 +309,28 @@ double largestShare(QSize overlay, bool side, QSize keep) {
     const double least = side ? minSide : minSheet, most = side ? maxSide : maxSheet;
     if (extent <= 0 || room <= 0)
         return most;
-    // The panel's 12 px margin, the free part's 8 px gap and the toolbar's 8 px on both sides.
-    return std::clamp((extent - 36 - room) / double(extent), least, most);
+    return std::clamp(roomShare(overlay, side, keep), least, most);
 }
 
 QRect resizedRect(QSize overlay, const Placement &at, double share, QSize keep) {
-    if (share <= 0 || at.rect.isEmpty())
+    const int extent = at.side ? overlay.width() : overlay.height();
+    if (at.rect.isEmpty() || extent <= 0)
         return at.rect;
+    const double largest = largestShare(overlay, at.side, keep);
+    // A size set by hand stays within the limits. The default size only becomes smaller, where
+    // it would cover the toolbar's room (a side panel on a screen not much wider than 1100 px).
+    const int size =
+        share > 0
+            ? qRound(extent * std::clamp(share, at.side ? minSide : minSheet, largest))
+            : std::min(at.side ? at.rect.width() : at.rect.height(), qRound(extent * largest));
     QRect rect = at.rect;
     if (at.side) {
-        const int width =
-            qRound(overlay.width() * std::clamp(share, minSide, largestShare(overlay, true, keep)));
         if (rect.center().x() < overlay.width() / 2)
-            rect.setWidth(width);
+            rect.setWidth(size);
         else
-            rect.setLeft(rect.right() + 1 - width);
+            rect.setLeft(rect.right() + 1 - size);
     } else {
-        rect.setTop(rect.bottom() + 1 -
-                    qRound(overlay.height() *
-                           std::clamp(share, minSheet, largestShare(overlay, false, keep))));
+        rect.setTop(rect.bottom() + 1 - size);
     }
     return rect;
 }
@@ -1537,19 +1553,20 @@ void Panel::place() {
     if (!d->overlay)
         return;
     const QSize size = d->overlay->size();
+    // The toolbar at its most compact keeps its room beside or above the panel.
+    const QSize keep = keepFree ? keepFree() : QSize();
     // The side is chosen when the panel opens; it does not jump with each new selection.
     if (!d->placed) {
         d->placed = true;
-        const auto at = placement(size, d->current ? d->current->area : QRectF());
+        const auto at = placement(size, d->current ? d->current->area : QRectF(), keep);
         d->left = at.side && at.rect.center().x() < size.width() / 2;
     }
     // A selection in the right half puts a side panel on the left.
     const auto at =
-        placement(size, d->left ? QRectF(size.width() - 2, 0, 1, 1) : QRectF(1, 0, 1, 1));
+        placement(size, d->left ? QRectF(size.width() - 2, 0, 1, 1) : QRectF(1, 0, 1, 1), keep);
     d->side = at.side;
     const QRect before = d->body;
-    d->body =
-        resizedRect(size, at, at.side ? sideShare : sheetShare, keepFree ? keepFree() : QSize());
+    d->body = resizedRect(size, at, at.side ? sideShare : sheetShare, keep);
     setGeometry(d->body.adjusted(-shadow, -shadow, shadow, shadow));
     // The handle covers the panel's inner edge, outside the controls: the top edge of a sheet,
     // the edge of a side panel that faces the screen.

@@ -113,6 +113,9 @@ class Overlay final : public QWidget {
     OverlayBar *bar = nullptr;
     OverlayHint *status = nullptr;
     QPushButton *searchButton = nullptr, *moreButton = nullptr;
+    // Search text and Translate: on a screen narrower than the compact toolbar they show only
+    // their icons.
+    QList<QPushButton *> textActions;
     QMenu *moreMenu = nullptr;
     QAction *saveAction = nullptr, *pasteAction = nullptr;
     // The results panel (builds with WebEngine); it stays hidden until the first search.
@@ -253,7 +256,10 @@ class Overlay final : public QWidget {
             return;
         }
         const QRect area = freeArea().adjusted(8, 8, -8, -8);
+        labelTextActions(true);
         Design::fitSegments(modes, bar, area.width());
+        if (bar->sizeHint().width() > area.width())
+            labelTextActions(false);
         bar->adjustSize();
         bar->resize(bar->sizeHint());
         // The panel opened over a toolbar the user had moved: it comes back beside the selection.
@@ -276,6 +282,23 @@ class Overlay final : public QWidget {
         bar->show();
         bar->raise();
         placeStatus();
+    }
+    // Names Search text and Translate on the toolbar, or shows only their icons (their
+    // accessible names and tooltips stay).
+    void labelTextActions(bool named) {
+        for (auto *button : textActions) {
+            const QString label = button->property("label").toString();
+            if (button->text().isEmpty() != named)
+                continue;
+            button->setText(named ? label : QString());
+            const QFontMetrics metrics(button->font());
+            button->setFixedSize(named ? metrics.horizontalAdvance(label) + 48
+                                       : Design::overlayControl,
+                                 Design::overlayControl);
+        }
+        if (bar->layout())
+            bar->layout()->activate();
+        bar->adjustSize();
     }
     // The glow runs while the user works with the selection or a request is in flight, and
     // rests a few seconds after the last interaction so an idle overlay does not keep waking
@@ -539,6 +562,9 @@ class Overlay final : public QWidget {
         row->addWidget(moreButton);
         row->addWidget(close);
         actions = {searchButton, engineBox, text, translate, copy, moreButton};
+        textActions = {text, translate};
+        for (auto *button : textActions)
+            button->setProperty("label", button->text());
         bar->moved = [this] {
             userMovedBar = true;
             placeStatus();
