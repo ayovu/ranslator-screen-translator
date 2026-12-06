@@ -2223,7 +2223,9 @@ class SnapshotView : public QWidget {
     }
     void showError(const QString &text) {
         notify(UiText::tr("%1 · Select an area to retry").arg(text), 0, true);
-        ready = false;
+        // Words read before stay choosable when reading an area or translating fails; only
+        // without any is the next selection read as an area.
+        ready = !words.isEmpty();
         reading = false;
         pending = false;
         submitted = false;

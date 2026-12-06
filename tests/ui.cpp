@@ -2064,6 +2064,23 @@ class UiTests : public QObject {
             QCOMPARE(sent["text"].toString(), horizontal ? "Wide" : "Tall");
             view->close();
         }
+        {
+            // A line beside the words is read on its own. When that read (or a translation)
+            // fails, the words read before can still be chosen: the next line across them is
+            // not read again as a thin strip.
+            int reads = 0;
+            auto *view = new SnapshotView(image, false, [&](QImage, QPoint) { ++reads; });
+            view->setWords(words);
+            flat(view, {60, 500}, {300, 500});
+            QCOMPARE(reads, 1);
+            view->showError("No readable text found.");
+            sent = {};
+            flat(view, {415, 260}, {415, 460});
+            QCOMPARE(reads, 1);
+            QCOMPARE(sent["type"].toString(), "ocr_selected");
+            QCOMPARE(sent["text"].toString(), "Tall");
+            view->close();
+        }
         for (const bool horizontal : {true, false}) {
             QList<QImage> crops;
             QList<QPoint> offsets;
