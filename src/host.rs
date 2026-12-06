@@ -14,9 +14,26 @@ pub fn sandboxed() -> bool {
     cfg!(target_os = "linux") && Path::new("/.flatpak-info").exists()
 }
 
-// A desktop session's PATH often omits npm, Bun and other per-user installs.
-// Never source shell startup files: those may be interactive or execute commands.
+// Which program a name means, for every host program looked up or run by name (CLI runtimes,
+// Voxtype, whisper.cpp, ffmpeg); discovery and execution resolve names the same way:
+//
+// 1. An absolute path from the settings (a CLI runtime's executable, the custom dictation
+//    command) is used as it is. Ranslator installs no programs of its own, so no location
+//    managed by the application comes before the user's.
+// 2. Otherwise the first match in the session's PATH, where the per-user and package-manager
+//    directories below that the session's PATH lacks come first, in this order. A desktop
+//    session's PATH often omits them, while the profile of the user's shell puts them in front
+//    of the system directories (~/.local/bin in distribution profiles, ~/.cargo/bin, Bun, nvm,
+//    Homebrew and Nix in their installers' snippets). A program the user installed for
+//    themselves therefore wins over the distribution's copy, as it does in their terminal,
+//    instead of /usr/bin always winning. A directory the PATH already lists keeps its place:
+//    a PATH that puts /usr/bin before ~/.local/bin on purpose is respected.
+//
+// Never source shell startup files to learn the real order: those may be interactive or
+// execute commands. Versions are not compared either: that would start every copy found, and
+// the PATH order is the user's own choice.
 const SEARCH_PATH: &str = r#"
+prefix=
 for directory in "$HOME/.local/bin" "$HOME/.npm-global/bin" "$HOME/.opencode/bin" \
     "$HOME/.bun/bin" "$HOME/.cargo/bin" "$HOME/.volta/bin" "$HOME/.asdf/shims" \
     "$HOME/.local/share/mise/shims" "$HOME/.nix-profile/bin" \
@@ -24,13 +41,25 @@ for directory in "$HOME/.local/bin" "$HOME/.npm-global/bin" "$HOME/.opencode/bin
     /opt/local/bin /run/current-system/sw/bin /nix/var/nix/profiles/default/bin \
     "$HOME"/.nvm/versions/node/*/bin "$HOME"/.fnm/node-versions/*/installation/bin \
     "$HOME"/.local/share/fnm/node-versions/*/installation/bin; do
-    if [ -d "$directory" ]; then PATH="${PATH:+$PATH:}$directory"; fi
+    case ":$PATH::$prefix" in
+        *":$directory:"* | *":$directory/:"*) continue ;;
+    esac
+    if [ -d "$directory" ]; then prefix="$prefix$directory:"; fi
 done
+# Never an empty entry, which would search the working directory.
+if [ -n "$prefix" ]; then PATH="${prefix%:}${PATH:+:$PATH}"; fi
 export PATH
 "#;
 
+/// The shell that runs Ranslator's own helper scripts, such as the program lookup.
+const HELPER_SHELL: &str = "/bin/sh";
+
+// An absolute executable's own directory goes first, so a CLI finds the programs installed
+// beside it (npm's node). The helper shell is not such a program: putting /bin first would make
+// every lookup it runs find /bin/voxtype (/usr/bin on merged-/usr systems) before the user's.
 const EXECUTABLE_PATH: &str = r#"
 case "$1" in
+    /bin/sh) ;;
     /*) PATH="${1%/*}:$PATH"; export PATH ;;
 esac
 "#;
@@ -54,6 +83,7 @@ else
     cd "$HOME" || finish 125
 fi
 case "$1" in
+    /bin/sh) ;;
     /*) PATH="${1%/*}:$PATH"; export PATH ;;
 esac
 exec 3<&0
@@ -266,15 +296,26 @@ fn run_flatpak(
     bail!("Flatpak host commands are only available on Linux")
 }
 
+/// The absolute path each name runs as with [`run`] (see `SEARCH_PATH` for the order), or
+/// `None` when it is not installed.
 pub fn find_programs(names: &[&str]) -> Result<Vec<Option<PathBuf>>> {
+    find_programs_with(names, &[])
+}
+
+/// [`find_programs`] with `environment` set for the lookup (tests use their own HOME and PATH).
+fn find_programs_with(
+    names: &[&str],
+    environment: &[(&str, &std::ffi::OsStr)],
+) -> Result<Vec<Option<PathBuf>>> {
     if names.is_empty() {
         return Ok(vec![]);
     }
     let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let mut command = Command::new("/bin/sh");
+    let mut command = Command::new(HELPER_SHELL);
     command
         .args(["-c", "for name do path=$(command -v \"$name\" 2>/dev/null) || path=; printf '%s\\0' \"$path\"; done", "ranslator-discovery"])
-        .args(names);
+        .args(names)
+        .envs(environment.iter().copied());
     let output = run(&mut command, vec![], Duration::from_secs(4), &cancel)?;
     let output = output
         .strip_suffix(&[0])
@@ -378,6 +419,180 @@ mod tests {
         );
         assert_eq!(change(&changes, "QT_PLUGIN_PATH"), Some(&None));
         assert_eq!(change(&changes, "QT_QPA_PLATFORMTHEME"), None);
+    }
+
+    /// A home and a system directory, each with an executable `name` that prints where it is.
+    #[cfg(unix)]
+    struct Installs {
+        _root: tempfile::TempDir,
+        home: PathBuf,
+        user: PathBuf,
+        system: PathBuf,
+    }
+    #[cfg(unix)]
+    impl Installs {
+        fn new(names: &[&str]) -> Self {
+            use std::os::unix::fs::PermissionsExt;
+            let root = tempfile::tempdir().unwrap();
+            let home = root.path().join("home");
+            let user = home.join(".local/bin");
+            let system = root.path().join("usr/bin");
+            for directory in [&user, &system] {
+                std::fs::create_dir_all(directory).unwrap();
+                for name in names {
+                    let program = directory.join(name);
+                    std::fs::write(
+                        &program,
+                        format!("#!/bin/sh\nprintf '%s' '{}'\n", program.display()),
+                    )
+                    .unwrap();
+                    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))
+                        .unwrap();
+                }
+            }
+            Self {
+                _root: root,
+                home,
+                user,
+                system,
+            }
+        }
+        fn path(&self, directories: &[&Path]) -> OsString {
+            std::env::join_paths(directories).unwrap()
+        }
+        fn find(&self, name: &str, path: &OsString) -> Option<PathBuf> {
+            find_programs_with(
+                &[name],
+                &[("HOME", self.home.as_os_str()), ("PATH", path.as_os_str())],
+            )
+            .unwrap()
+            .remove(0)
+        }
+        /// What running `name` through [`run`] starts.
+        fn run(&self, name: &str, path: &OsString) -> String {
+            let mut command = Command::new(name);
+            command.env("HOME", &self.home).env("PATH", path);
+            let output = run(
+                &mut command,
+                vec![],
+                Duration::from_secs(5),
+                &Default::default(),
+            )
+            .unwrap();
+            String::from_utf8(output).unwrap()
+        }
+        /// The PATH a host program receives.
+        fn effective_path(&self, path: &OsString) -> Vec<String> {
+            let mut command = Command::new(HELPER_SHELL);
+            command
+                .args(["-c", "printf '%s' \"$PATH\""])
+                .env("HOME", &self.home)
+                .env("PATH", path);
+            let output = run(
+                &mut command,
+                vec![],
+                Duration::from_secs(5),
+                &Default::default(),
+            )
+            .unwrap();
+            String::from_utf8(output)
+                .unwrap()
+                .split(':')
+                .map(str::to_owned)
+                .collect()
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_users_own_install_wins_over_the_systems_when_the_session_path_lacks_it() {
+        let tool = "ranslator-fixture-voxtype";
+        let installs = Installs::new(&[tool]);
+        // A desktop session's PATH without ~/.local/bin, unlike the user's terminal.
+        let path = installs.path(&[&installs.system]);
+        let found = installs.find(tool, &path).unwrap();
+        assert_eq!(found, installs.user.join(tool));
+        // Running the name starts the program discovery reported.
+        assert_eq!(installs.run(tool, &path), found.to_string_lossy());
+        let order = installs.effective_path(&path);
+        let position = |directory: &Path| {
+            order
+                .iter()
+                .position(|entry| Path::new(entry) == directory)
+                .unwrap()
+        };
+        assert!(position(&installs.user) < position(&installs.system));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_session_path_order_is_kept_when_it_lists_both_directories() {
+        let tool = "ranslator-fixture-voxtype";
+        let installs = Installs::new(&[tool]);
+        let user_first = installs.path(&[&installs.user, &installs.system]);
+        assert_eq!(
+            installs.find(tool, &user_first).unwrap(),
+            installs.user.join(tool)
+        );
+        // Someone who put the system directory first on purpose keeps it first.
+        let system_first = installs.path(&[&installs.system, &installs.user]);
+        let found = installs.find(tool, &system_first).unwrap();
+        assert_eq!(found, installs.system.join(tool));
+        assert_eq!(installs.run(tool, &system_first), found.to_string_lossy());
+        let order = installs.effective_path(&system_first);
+        let user = installs.user.to_string_lossy();
+        assert_eq!(
+            order.iter().filter(|entry| **entry == user).count(),
+            1,
+            "{order:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_lookup_shell_does_not_put_bin_before_the_users_path() {
+        // /bin/sh runs the lookup; /bin must not come first because of that. A user's own `sh`
+        // stands for any program that /bin (or /usr/bin, its target on merged-/usr systems)
+        // also has.
+        let installs = Installs::new(&["sh"]);
+        let path = installs.path(&[&installs.user, &installs.system]);
+        assert_eq!(
+            installs.find("sh", &path).unwrap(),
+            installs.user.join("sh")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_extended_path_never_has_an_empty_entry() {
+        let installs = Installs::new(&[]);
+        for path in [
+            OsString::new(),
+            installs.path(&[&installs.system]),
+            installs.path(&[&installs.user, &installs.system]),
+        ] {
+            let order = installs.effective_path(&path);
+            assert!(
+                order.iter().all(|entry| !entry.is_empty()),
+                "{path:?} became {order:?}"
+            );
+        }
+        // Missing directories are not added.
+        let empty_home = tempfile::tempdir().unwrap();
+        let mut command = Command::new(HELPER_SHELL);
+        command
+            .args(["-c", "printf '%s' \"$PATH\""])
+            .env("HOME", empty_home.path())
+            .env("PATH", &installs.system);
+        let output = run(
+            &mut command,
+            vec![],
+            Duration::from_secs(5),
+            &Default::default(),
+        )
+        .unwrap();
+        let output = String::from_utf8(output).unwrap();
+        assert!(!output.contains(&*empty_home.path().to_string_lossy()));
     }
 
     #[test]
