@@ -769,12 +769,15 @@ pub fn run(config: Config, tx: Sender<Event>, rx: Receiver<Event>) {
                                 app.snapshot_session = None;
                                 app.ocr_jobs.stop();
                             }
+                            app.dispatch_regions();
                         }
                         "snapshot_cancel_region" => {
                             app.regions.cancel(
                                 value["session"].as_str().unwrap_or(""),
                                 value["id"].as_u64(),
                             );
+                            // A closed card's slot goes to the next card at once.
+                            app.dispatch_regions();
                         }
                         "snapshot_request" => {
                             if let Ok(request) = serde_json::from_value::<snapshot::Request>(value)
