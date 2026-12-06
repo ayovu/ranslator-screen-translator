@@ -7323,6 +7323,76 @@ class UiTests : public QObject {
         QVERIFY(QImage(region["path"].toString()).size() == QSize(224, 174));
         QVERIFY(view->findChild<QWidget *>("snapshotCard1"));
     }
+    // Switching between Search area and Snapshot again and again keeps the selected area to
+    // the pixel, also on scaled screens.
+    void search_and_snapshot_round_trips_keep_the_area() {
+        const auto config = defaults();
+        Window window(config, true);
+        for (const qreal ratio : {1.0, 1.25, 1.5}) {
+            QImage screen = visualSearchScreen(QSize(qRound(800 * ratio), qRound(600 * ratio)));
+            screen.setDevicePixelRatio(ratio);
+            messages.clear();
+            VisualSearch::captured(screen, QGuiApplication::primaryScreen());
+            auto *search = VisualSearch::overlay();
+            QVERIFY(search);
+            search->resize(800, 600);
+            drag(search, {{101, 103}, {297, 251}});
+            QList<QJsonArray> rects;
+            for (int trip = 0; trip < 6; ++trip) {
+                for (auto *button : search->findChild<QWidget *>("visualSearchModes")
+                                        ->findChildren<QPushButton *>())
+                    if (button->property("overlayMode") == "snapshot")
+                        button->click();
+                QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+                QVERIFY(!VisualSearch::overlay());
+                SnapshotView *view = nullptr;
+                for (auto *widget : QApplication::topLevelWidgets())
+                    if (auto *found = dynamic_cast<SnapshotView *>(widget);
+                        found && found->isVisible())
+                        view = found;
+                QVERIFY(view);
+                QJsonObject request;
+                for (const auto &message : messages)
+                    if (message["type"] == "snapshot_request")
+                        request = message;
+                const auto rect = request["rect"].toArray();
+                QCOMPARE(rect.size(), 4);
+                rects << rect;
+                // The card's text arrives (its words are tighter than the area): the area that
+                // goes back is still the one that came.
+                view->receiveRegion({{"session", request["session"]},
+                                     {"id", request["id"]},
+                                     {"phase", "source"},
+                                     {"text", "Synthetic"},
+                                     {"words", QJsonArray{QJsonObject{
+                                                   {"x", rect[0].toDouble() + 20},
+                                                   {"y", rect[1].toDouble() + 20},
+                                                   {"width", 40},
+                                                   {"height", 12},
+                                                   {"line", "1"},
+                                                   {"text", "Synthetic"}}}}});
+                messages.clear();
+                view->findChild<QPushButton *>("snapshotVisualSearch")->click();
+                QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+                search = VisualSearch::overlay();
+                QVERIFY(search);
+                QVERIFY(search->findChild<QWidget *>("visualSearchBar")->isVisible());
+            }
+            for (int trip = 1; trip < rects.size(); ++trip)
+                QCOMPARE(rects[trip], rects.first());
+            const QSize size(rects.first()[2].toInt(), rects.first()[3].toInt());
+            QVERIFY2(qAbs(size.width() - qRound(196 * ratio)) <= 1 &&
+                         qAbs(size.height() - qRound(148 * ratio)) <= 1,
+                     qPrintable(QString("%1x%2 at %3")
+                                    .arg(size.width())
+                                    .arg(size.height())
+                                    .arg(ratio)));
+            // Search area's own crop is that area too.
+            visualAction(search, "copy")->click();
+            QCOMPARE(QApplication::clipboard()->image().size(), size);
+            closeVisualSearch();
+        }
+    }
     // Each block shows whether it was translated, skipped or failed; the bar sums them up and
     // retries only the failed blocks.
     void screen_translate_shows_block_status_and_retries_failed_blocks() {

@@ -1329,6 +1329,8 @@ class SnapshotView : public QWidget {
         int requestId = 0;
         // The target is the remembered one, not chosen in this session or on this card.
         bool rememberedTarget = false;
+        // The exact area another mode handed over (image pixels): it goes back unchanged.
+        QRect carried;
     };
     QMap<int, Region> regions;
     std::shared_ptr<SnapshotSession> sharedSession;
@@ -1529,6 +1531,11 @@ class SnapshotView : public QWidget {
         for (const int i : chosen)
             if (i >= 0 && i < words.size())
                 bounds |= rawWordRect(words[i].toObject());
+        // An area that came from another mode returns as it was, so switching back and forth
+        // never grows it.
+        if (bounds.isEmpty() && regions.contains(activeCard) &&
+            !regions[activeCard].carried.isEmpty())
+            return regions[activeCard].carried;
         if (bounds.isEmpty() && regions.contains(activeCard))
             bounds = regions[activeCard].bounds;
         if (bounds.isEmpty())
@@ -2146,6 +2153,8 @@ class SnapshotView : public QWidget {
                    {"offset", QJsonArray{crop.x(), crop.y()}},
                    {"rect", QJsonArray{raw.x(), raw.y(), raw.width(), raw.height()}},
                    {"click", false}});
+        if (regions.contains(activeCard))
+            regions[activeCard].carried = raw;
     }
     void receiveRegion(const QJsonObject &value) {
         if (value["session"].toString() != session)
