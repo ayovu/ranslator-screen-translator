@@ -2474,6 +2474,8 @@ class QuickPopup : public GlassWindow {
         // The pickers below state the route: "Auto · ZH → Auto · English".
         translatedRoute(source, value);
         caption->setText(UiText::tr("TRANSLATION"));
+        // Automatic mode used another engine: which one, and why.
+        caption->setToolTip(value["notice"].toString());
         if (languageValue(target) == "auto") {
             const QSignalBlocker blocker(target);
             target->setItemText(0, Languages::automaticTarget(value["target"].toString()));
@@ -3387,13 +3389,14 @@ class Window : public GlassWindow {
         if (provider == "auto")
             return UiText::tr("Automatic mode translates on this computer with Ollama when it is "
                               "installed. Otherwise the text you translate is sent to Google "
-                              "Translate or MyMemory.");
+                              "Translate, Yandex Translate or MyMemory.");
         if (provider == "ollama")
             return UiText::tr("Translations stay on this computer with Ollama.");
         if (provider == "cli")
             return UiText::tr("Translations run through your local command, which may contact "
                               "its own online service.");
         const QHash<QString, QString> names{{"google", "Google Translate"},
+                                            {"yandex", "Yandex Translate"},
                                             {"deepl", "DeepL"},
                                             {"lingva", "Lingva"},
                                             {"mymemory", "MyMemory"}};
@@ -4626,9 +4629,11 @@ class Window : public GlassWindow {
         auto *provider = new GlassComboBox;
         provider->setObjectName("providerSelect");
         for (auto item : QList<QPair<QString, QString>>{
-                 {UiText::tr("Automatic · local Ollama, otherwise Google, then MyMemory"), "auto"},
+                 {UiText::tr("Automatic · local Ollama, otherwise Google, Yandex, then MyMemory"),
+                  "auto"},
                  {UiText::tr("Ollama · local models"), "ollama"},
                  {UiText::tr("Google Translate · free online, no account"), "google"},
+                 {UiText::tr("Yandex Translate · free online, no account"), "yandex"},
                  {UiText::tr("DeepL · API key (Free or Pro)"), "deepl"},
                  {UiText::tr("Compatible LLM API"), "compatible"},
                  {"LibreTranslate", "libretranslate"},
@@ -4838,14 +4843,20 @@ class Window : public GlassWindow {
                           "Uses a local Ollama model when one is installed; your text then "
                           "stays on this device, and its errors are shown instead of trying "
                           "online services. Without a local model, selected text is sent online "
-                          "to Google Translate, then MyMemory. The widget shows which provider "
-                          "answered.")
+                          "to Google Translate, then Yandex Translate, then MyMemory; an engine "
+                          "that blocks your network is skipped for a few minutes. The widget "
+                          "shows which provider answered.")
                 : id == "ollama"
                     ? UiText::tr("Models run on your Ollama server. Use localhost to keep your "
                                  "words on this device.")
                 : id == "google"
                     ? UiText::tr("Selected text is sent to Google without an account; Google's "
                                  "terms and privacy policy apply. Long text is sent in parts. "
+                                 "Screenshots are processed on your device.")
+                : id == "yandex"
+                    ? UiText::tr("Selected text is sent to Yandex without an account, through the "
+                                 "service Yandex Browser uses to translate pages; Yandex's terms "
+                                 "and privacy policy apply. Long text is sent in parts. "
                                  "Screenshots are processed on your device.")
                 : id == "deepl"
                     ? UiText::tr("Selected text is sent to DeepL with your API key. Keys ending "
@@ -6559,7 +6570,11 @@ class Window : public GlassWindow {
             const auto answered = value["provider"].toString();
             if (!answered.isEmpty() && !providerLabel->text().startsWith(answered))
                 providerLabel->setText(answered);
-            setStatus(UiText::tr("Ready · Change the target language to translate again."));
+            // "Google Translate is limiting requests from this network — used Yandex …"
+            const auto notice = value["notice"].toString();
+            setStatus(notice.isEmpty()
+                          ? UiText::tr("Ready · Change the target language to translate again.")
+                          : notice);
         } else if (type == "error") {
             if (value.contains("request_id") &&
                 value["request_id"].toString() != translationRequest)

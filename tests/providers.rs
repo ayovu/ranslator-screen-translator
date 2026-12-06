@@ -3,7 +3,7 @@
 use ranslator::{
     config::Config,
     language,
-    provider::{self, chunk, deepl, google, libretranslate, lingva, mymemory},
+    provider::{self, chunk, deepl, google, libretranslate, lingva, mymemory, yandex},
 };
 use serde_json::{Value, json};
 use std::{
@@ -522,34 +522,41 @@ fn automatic_mode_moves_past_a_blocked_google_and_then_leaves_it_alone() {
             google_reply("x", "en"),
         ),
     ]);
-    let reply = |text: &str| {
-        (
-            200,
-            json!({"responseStatus":200,"responseData":{"translatedText":text}}).to_string(),
-        )
-    };
-    let (memory, memory_log) = serve(vec![reply("Привет всем"), reply("Доброе утро")]);
+    let (yandex, yandex_log) = serve(vec![
+        (200, yandex_reply(&["Привет всем"], "en-ru")),
+        (200, yandex_reply(&["Доброе утро"], "en-ru")),
+    ]);
+    let (memory, memory_log) = serve(vec![(200, "{}".into())]);
     let config = with_services(
         &[
             ("ollama", &dead),
             ("google", &google),
+            ("yandex", &yandex),
             ("mymemory", &memory),
         ],
         "auto",
     );
+    let resolved = provider::resolve_auto(&config);
     let result = provider::translate(&config, "Hello everyone", None, None, &never()).unwrap();
     assert_eq!(
         (result.provider.as_str(), result.text.as_str()),
-        ("mymemory", "Привет всем")
+        ("yandex", "Привет всем")
+    );
+    // The status line says which engine translated, and why.
+    assert_eq!(
+        provider::fallback_notice(&resolved, &result.provider).as_deref(),
+        Some("Google Translate is limiting requests from this network — used Yandex Translate.")
     );
     // While the block lasts, Automatic mode goes straight to the next engine.
     let result = provider::translate(&config, "Good morning", None, None, &never()).unwrap();
     assert_eq!(
         (result.provider.as_str(), result.text.as_str()),
-        ("mymemory", "Доброе утро")
+        ("yandex", "Доброе утро")
     );
     assert_eq!(google_log.lock().unwrap().len(), 1);
-    assert_eq!(memory_log.lock().unwrap().len(), 2);
+    assert_eq!(yandex_log.lock().unwrap().len(), 2);
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(memory_log.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -837,11 +844,13 @@ fn automatic_mode_with_a_local_model_never_falls_back_online() {
     // Ollama lists a model, then fails the chat request. The text must stay on the device.
     let (ollama, ollama_log) = serve(vec![(200, ollama_tags()), (404, "{}".into())]);
     let (google, google_log) = serve(vec![(200, google_reply("Привет", "en"))]);
+    let (yandex, yandex_log) = serve(vec![(200, yandex_reply(&["Привет"], "en-ru"))]);
     let (memory, memory_log) = serve(vec![(200, "{}".into())]);
     let config = with_services(
         &[
             ("ollama", &ollama),
             ("google", &google),
+            ("yandex", &yandex),
             ("mymemory", &memory),
         ],
         "auto",
@@ -855,22 +864,24 @@ fn automatic_mode_with_a_local_model_never_falls_back_online() {
     assert!(error.starts_with("Ollama: "), "{error}");
     assert!(
         error.ends_with(
-            "Choose Google or MyMemory in Settings → Translation to use an online service."
+            "Choose Google, Yandex or MyMemory in Settings → Translation to use an online service."
         ),
         "{error}"
     );
     assert_eq!(ollama_log.lock().unwrap().len(), 2);
     std::thread::sleep(Duration::from_millis(100));
     assert!(google_log.lock().unwrap().is_empty());
+    assert!(yandex_log.lock().unwrap().is_empty());
     assert!(memory_log.lock().unwrap().is_empty());
 }
 
 #[test]
-fn automatic_mode_uses_google_then_mymemory_without_ollama() {
+fn automatic_mode_uses_google_then_yandex_then_mymemory_without_ollama() {
     let closed = TcpListener::bind("127.0.0.1:0").unwrap();
     let dead = format!("http://{}", closed.local_addr().unwrap());
     drop(closed);
     let (google, _) = serve(vec![(429, "{}".into())]);
+    // Yandex is unreachable (closed port): Automatic mode moves on to MyMemory.
     let (memory, memory_log) = serve(vec![(
         200,
         json!({"responseStatus":200,"responseData":{"translatedText":"Привет всем"}}).to_string(),
@@ -879,6 +890,7 @@ fn automatic_mode_uses_google_then_mymemory_without_ollama() {
         &[
             ("ollama", &dead),
             ("google", &google),
+            ("yandex", &dead),
             ("mymemory", &memory),
         ],
         "auto",
@@ -892,6 +904,11 @@ fn automatic_mode_uses_google_then_mymemory_without_ollama() {
     let result = provider::translate(&config, "Hello everyone", None, None, &never()).unwrap();
     assert_eq!(result.provider, "mymemory");
     assert_eq!(result.text, "Привет всем");
+    // A rate limit without Google's block page is a failure, not a block of the network.
+    assert_eq!(
+        provider::fallback_notice(&resolved, &result.provider).as_deref(),
+        Some("Google Translate could not translate this — used MyMemory.")
+    );
     let requests = memory_log.lock().unwrap();
     assert!(!requests[0].line.contains("private-key"));
     assert!(query_value(&requests[0].line, "de").is_none());
@@ -903,11 +920,13 @@ fn automatic_mode_reports_every_failure_when_the_chain_is_exhausted() {
     let dead = format!("http://{}", closed.local_addr().unwrap());
     drop(closed);
     let (google, _) = serve(vec![(429, "{}".into())]);
+    let (yandex, _) = serve(vec![(429, "{}".into())]);
     let (memory, _) = serve(vec![(429, "{}".into())]);
     let config = with_services(
         &[
             ("ollama", &dead),
             ("google", &google),
+            ("yandex", &yandex),
             ("mymemory", &memory),
         ],
         "auto",
@@ -920,7 +939,9 @@ fn automatic_mode_reports_every_failure_when_the_chain_is_exhausted() {
         "{error}"
     );
     assert!(
-        error.contains("Google Translate:") && error.contains("MyMemory:"),
+        error.contains("Google Translate:")
+            && error.contains("Yandex Translate:")
+            && error.contains("MyMemory:"),
         "{error}"
     );
 }
@@ -1086,4 +1107,198 @@ fn mymemory_rejects_more_than_the_daily_quota_without_a_request() {
     assert!(error.contains("5000 characters"), "{error}");
     std::thread::sleep(Duration::from_millis(50));
     assert!(log.lock().unwrap().is_empty());
+}
+
+// ---------- Yandex Translate ----------
+
+fn yandex_reply(texts: &[&str], lang: &str) -> String {
+    json!({"code":200, "lang":lang, "text":texts}).to_string()
+}
+
+/// Every value of `key` in the request line's query, decoded, in order.
+fn query_values(line: &str, key: &str) -> Vec<String> {
+    let Some(query) = line
+        .split(' ')
+        .nth(1)
+        .and_then(|target| target.split_once('?'))
+    else {
+        return vec![];
+    };
+    query
+        .1
+        .split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .filter(|(name, _)| *name == key)
+        .map(|(_, value)| decode(value))
+        .collect()
+}
+
+#[test]
+fn yandex_escapes_html_and_reads_the_detected_language() {
+    assert_eq!(yandex::escape("3 < 5 & 6 > 2"), "3 &lt; 5 &amp; 6 &gt; 2");
+    assert_eq!(
+        yandex::unescape("3 &lt; 5 &amp; &quot;6&quot; &#39;x&#x27; &gt; 2 &unknown; AT&T"),
+        "3 < 5 & \"6\" 'x' > 2 &unknown; AT&T"
+    );
+    let (texts, detected) = yandex::parse(
+        &json!({"code":200,"lang":"ru-en","text":["Hi &amp; bye"]}),
+        1,
+    )
+    .unwrap();
+    assert_eq!(texts, ["Hi & bye"]);
+    assert_eq!(detected.as_deref(), Some("ru"));
+    // A different number of answers than lines sent cannot be matched to the lines.
+    assert!(yandex::parse(&json!({"code":200,"text":["a"]}), 2).is_err());
+    assert!(yandex::parse(&json!({"code":200,"text":[" "]}), 1).is_err());
+    assert_eq!(yandex::code("zh-CN"), "zh");
+    assert_eq!(yandex::code("English"), "en");
+}
+
+#[test]
+fn yandex_block_is_recognised() {
+    let captcha = Some("https://translate.yandex.net/showcaptcha?cc=1&retpath=x");
+    assert!(yandex::is_block(302, captcha, ""));
+    assert!(yandex::is_block(403, None, "{\"code\":403}"));
+    assert!(yandex::is_block(429, None, ""));
+    assert!(yandex::is_block(200, None, "<html>SmartCaptcha</html>"));
+    assert!(yandex::is_block(
+        200,
+        None,
+        "{\"code\":402,\"message\":\"blocked\"}"
+    ));
+    assert!(!yandex::is_block(302, Some("https://example.org/"), ""));
+    assert!(!yandex::is_block(
+        200,
+        None,
+        &yandex_reply(&["captcha"], "en-ru")
+    ));
+    assert!(!yandex::is_block(
+        200,
+        None,
+        "{\"code\":501,\"message\":\"The specified translation direction is not supported\"}"
+    ));
+}
+
+#[test]
+fn yandex_sends_each_line_as_its_own_text_and_keeps_line_breaks() {
+    let (base, log) = serve(vec![(
+        200,
+        yandex_reply(
+            &["Привет &lt;мир&gt; &amp; ты.", "Вторая строка", "Третья"],
+            "en-ru",
+        ),
+    )]);
+    let config = with_services(&[("yandex", &base)], "yandex");
+    let text = "Hello <world> & you.\n\n  Second line\nThird";
+    let result = provider::translate(&config, text, None, None, &never()).unwrap();
+    assert_eq!(result.text, "Привет <мир> & ты.\n\n  Вторая строка\nТретья");
+    assert_eq!(
+        (result.source.as_str(), result.target.as_str()),
+        ("en", "ru")
+    );
+    assert_eq!(result.provider, "yandex");
+    let requests = log.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    let line = &requests[0].line;
+    assert!(line.starts_with("GET /?"), "{line}");
+    assert_eq!(
+        query_values(line, "text"),
+        ["Hello &lt;world&gt; &amp; you.", "Second line", "Third"]
+    );
+    // Only the target: Yandex detects the source and reports it in `lang`.
+    assert_eq!(query_value(line, "lang").as_deref(), Some("ru"));
+    assert_eq!(query_value(line, "format").as_deref(), Some("html"));
+    assert_eq!(query_value(line, "srv").as_deref(), Some("yabrowser"));
+    let id = query_value(line, "id").unwrap();
+    let session = id.strip_suffix("-0-0").unwrap();
+    assert!(
+        session.len() == 32 && session.chars().all(|c| c.is_ascii_hexdigit()),
+        "{id}"
+    );
+}
+
+#[test]
+fn yandex_splits_long_text_into_short_requests_with_the_chosen_source() {
+    let sentence = "Это предложение для проверки длинного текста. ";
+    let text = sentence.repeat(40);
+    assert!(text.len() > yandex::CHUNK_BYTES * 2);
+    let replies = (0..4)
+        .map(|_| (200, yandex_reply(&["Part."], "ru-en")))
+        .collect();
+    let (base, log) = serve(replies);
+    let config = with_services(&[("yandex", &base)], "yandex");
+    let result = provider::translate(&config, &text, Some("ru"), Some("en"), &never()).unwrap();
+    let requests = log.lock().unwrap();
+    assert!((3..=4).contains(&requests.len()), "{}", requests.len());
+    assert_eq!(result.text.matches("Part.").count(), requests.len());
+    for request in requests.iter() {
+        assert_eq!(query_value(&request.line, "lang").as_deref(), Some("ru-en"));
+        let sent: usize = query_values(&request.line, "text")
+            .iter()
+            .map(String::len)
+            .sum();
+        assert!(sent <= yandex::CHUNK_BYTES, "{sent}");
+    }
+}
+
+#[test]
+fn yandex_captcha_is_reported_as_a_block_without_falling_back() {
+    let (base, log) = serve_with_headers(vec![
+        (
+            302,
+            "Location: https://translate.yandex.net/showcaptcha?retpath=x\r\n".into(),
+            String::new(),
+        ),
+        (
+            200,
+            "Content-Type: application/json\r\n".into(),
+            yandex_reply(&["x"], "en-ru"),
+        ),
+    ]);
+    let (memory, memory_log) = serve(vec![(200, "{}".into())]);
+    let config = with_services(&[("yandex", &base), ("mymemory", &memory)], "yandex");
+    let error = provider::translate(&config, "Hello there", None, None, &never())
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        error,
+        "Yandex Translate is temporarily limiting requests from your network. Try again later, or choose another provider."
+    );
+    // Chosen explicitly, Yandex is still asked next time, so Retry shows when the block ends.
+    let result = provider::translate(&config, "Hello again", None, None, &never()).unwrap();
+    assert_eq!(result.text, "x");
+    assert_eq!(log.lock().unwrap().len(), 2);
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(memory_log.lock().unwrap().is_empty());
+}
+
+#[test]
+fn yandex_refusals_in_the_body_are_specific() {
+    let (base, _) = serve(vec![
+        (
+            200,
+            json!({"code":501,"message":"The specified translation direction is not supported"})
+                .to_string(),
+        ),
+        (
+            413,
+            json!({"code":413,"message":"The text size exceeds the maximum"}).to_string(),
+        ),
+    ]);
+    let config = with_services(&[("yandex", &base)], "yandex");
+    let error = provider::translate(&config, "Hello there", None, Some("xx"), &never())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("does not support this language pair"),
+        "{error}"
+    );
+    let error = provider::translate(&config, "Hello world", None, None, &never())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("Yandex Translate rejected the request size"),
+        "{error}"
+    );
+    assert!(!error.contains("exceeds the maximum"), "{error}");
 }

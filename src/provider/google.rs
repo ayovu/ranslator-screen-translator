@@ -17,17 +17,14 @@ use crate::{
 };
 use anyhow::{Context, Result};
 use serde_json::Value;
-use std::{
-    sync::{LazyLock, Mutex},
-    time::{Duration, Instant},
-};
+use std::{sync::LazyLock, time::Duration};
 
 pub const DEFAULT_ENDPOINT: &str = "https://translate.googleapis.com/translate_a/single";
 /// Characters per request, below the service's ~5000 limit.
 pub const CHUNK_CHARS: usize = 4500;
 const NAME: &str = "Google Translate";
 /// How long Automatic mode and dictionary lookups skip an endpoint that reported a block.
-pub const BLOCK_PAUSE: Duration = Duration::from_secs(5 * 60);
+pub const BLOCK_PAUSE: Duration = http::BLOCK_PAUSE;
 
 /// One agent for every Google request, so repeated translations and dictionary lookups reuse
 /// the TLS connection. Timeouts are set per request; redirects are never followed, so a
@@ -39,9 +36,6 @@ static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
         .build()
         .into()
 });
-/// Endpoints that recently answered with a block, and when.
-static BLOCKED: Mutex<Vec<(String, Instant)>> = Mutex::new(Vec::new());
-
 pub(crate) fn blocked() -> anyhow::Error {
     anyhow::anyhow!(
         "Google is temporarily limiting requests from your network (\"unusual traffic\"). Try again later, or choose another provider."
@@ -63,17 +57,7 @@ pub fn is_block(status: u16, location: Option<&str>, body: &str) -> bool {
 
 /// Whether `endpoint` reported a block less than [`BLOCK_PAUSE`] ago.
 pub fn recently_blocked(endpoint: &str) -> bool {
-    let mut blocked = BLOCKED.lock().unwrap_or_else(|poison| poison.into_inner());
-    blocked.retain(|(_, since)| since.elapsed() < BLOCK_PAUSE);
-    blocked.iter().any(|(url, _)| url == endpoint)
-}
-
-fn set_blocked(endpoint: &str, now: bool) {
-    let mut blocked = BLOCKED.lock().unwrap_or_else(|poison| poison.into_inner());
-    blocked.retain(|(url, _)| url != endpoint);
-    if now {
-        blocked.push((endpoint.into(), Instant::now()));
-    }
+    http::recently_blocked(endpoint)
 }
 
 /// Sends `text` in a form body to a `translate_a/single` endpoint with the `client=gtx`
@@ -117,11 +101,11 @@ pub(crate) fn request(
     if status < 300
         && let Ok(value) = serde_json::from_str(&body)
     {
-        set_blocked(endpoint, false);
+        http::set_blocked(endpoint, false);
         return Ok(value);
     }
     if is_block(status, location.as_deref(), &body) {
-        set_blocked(endpoint, true);
+        http::set_blocked(endpoint, true);
         return Err(blocked());
     }
     if status >= 400 {

@@ -18,27 +18,32 @@ pub(crate) mod http;
 pub mod libretranslate;
 pub mod lingva;
 pub mod mymemory;
+pub mod yandex;
 
 /// Provider IDs saved in settings. These are protocol strings and are never translated.
-pub const PROVIDERS: [&str; 9] = [
+pub const PROVIDERS: [&str; 10] = [
     "auto",
     "ollama",
     "compatible",
     "google",
+    "yandex",
     "deepl",
     "lingva",
     "libretranslate",
     "mymemory",
     "cli",
 ];
-/// Engines Automatic mode tries, in order, when no local Ollama model is available.
-const AUTOMATIC_ONLINE: [&str; 2] = ["google", "mymemory"];
+/// Engines Automatic mode tries, in order, when no local Ollama model is available. Google and
+/// Yandex block shared networks (VPNs) now and then, independently of each other; a block makes
+/// Automatic mode skip that engine for a while (`http::BLOCK_PAUSE`). MyMemory's anonymous daily
+/// quota is small, so it comes last.
+const AUTOMATIC_ONLINE: [&str; 3] = ["google", "yandex", "mymemory"];
 /// Automatic mode does not wait a full custom timeout on each online fallback.
 const AUTOMATIC_ONLINE_TIMEOUT: u64 = 30;
 const DEFAULT_OLLAMA: &str = "http://127.0.0.1:11434";
 /// Added to a local model's error in Automatic mode, which never moves that text online.
 const AUTOMATIC_LOCAL_HINT: &str =
-    "Choose Google or MyMemory in Settings → Translation to use an online service.";
+    "Choose Google, Yandex or MyMemory in Settings → Translation to use an online service.";
 
 #[derive(Clone, Debug)]
 pub struct Translation {
@@ -61,6 +66,7 @@ pub fn display_name(provider: &str) -> &str {
         "ollama" => "Ollama",
         "compatible" => "Compatible LLM API",
         "google" => "Google Translate",
+        "yandex" => "Yandex Translate",
         "deepl" => "DeepL",
         "lingva" => "Lingva",
         "libretranslate" => "LibreTranslate",
@@ -361,6 +367,44 @@ fn chain(resolved: &Config) -> Vec<Config> {
     }
     engines
 }
+/// Whether the keyless engine `id` recently said it is blocking this network.
+fn blocking(config: &Config, id: &str) -> bool {
+    let default = match id {
+        "google" => google::DEFAULT_ENDPOINT,
+        "yandex" => yandex::DEFAULT_ENDPOINT,
+        _ => return false,
+    };
+    http::recently_blocked(
+        config
+            .service_endpoints
+            .get(id)
+            .map_or(default, String::as_str),
+    )
+}
+
+/// Why Automatic mode's translation came from `answered` instead of its first online engine,
+/// for the status line: "Google Translate is limiting requests from this network — used Yandex
+/// Translate." `None` when the first engine answered, or for a local model or a chosen provider.
+pub fn fallback_notice(resolved: &Config, answered: &str) -> Option<String> {
+    let first = resolved.provider.as_str();
+    if !resolved.automatic || first == "ollama" || answered.is_empty() || answered == first {
+        return None;
+    }
+    Some(if blocking(resolved, first) {
+        format!(
+            "{} is limiting requests from this network — used {}.",
+            display_name(first),
+            display_name(answered)
+        )
+    } else {
+        format!(
+            "{} could not translate this — used {}.",
+            display_name(first),
+            display_name(answered)
+        )
+    })
+}
+
 /// Translates into `target` as a preference rather than a demand: a target remembered from an
 /// earlier choice is pointless for text already in that language, which then follows the usual
 /// preferred/fallback rule instead. A confident local guess avoids a wasted request; otherwise
@@ -461,7 +505,7 @@ fn cache_key(
 ) -> Option<String> {
     if !matches!(
         config.provider.as_str(),
-        "google" | "deepl" | "lingva" | "mymemory" | "libretranslate"
+        "google" | "yandex" | "deepl" | "lingva" | "mymemory" | "libretranslate"
     ) {
         return None;
     }
@@ -653,6 +697,7 @@ fn fetch(
             }
         }
         "google" => google::translate(config, text, explicit_source, target, cancel)?,
+        "yandex" => yandex::translate(config, text, explicit_source, target, cancel)?,
         "deepl" => deepl::translate(config, &agent, text, explicit_source, target, cancel)?,
         "lingva" => lingva::translate(config, &agent, text, explicit_source, target, cancel)?,
         "libretranslate" => {

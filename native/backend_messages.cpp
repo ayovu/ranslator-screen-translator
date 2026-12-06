@@ -97,5 +97,8 @@ QJsonObject BackendMessages::translate(QJsonObject message) {
         message.insert("text", translate(message.value("text").toString()));
     if (message.value("error").isString())
         message.insert("error", translate(message.value("error").toString()));
+    // Why Automatic mode used another engine for this translation.
+    if (message.value("notice").isString())
+        message.insert("notice", translate(message.value("notice").toString()));
     return message;
 }

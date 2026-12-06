@@ -120,7 +120,14 @@ impl Jobs {
                     // A request replaced by a newer one (typing, a new selection) is not history.
                     .inspect(|r| if !cancel.load(Ordering::Relaxed) { history::record(&config, history::origin(&request_id), &text, (&source, &target), r) })
                     .inspect(|r| lookup = dictionary::Request::new(&config, &text, r, &request_id))
-                    .map(|r| json!({"type":"translation", "text":r.text, "source":r.source, "target":r.target, "provider":r.provider})),
+                    .map(|r| {
+                        let mut value = json!({"type":"translation", "text":r.text, "source":r.source, "target":r.target, "provider":r.provider});
+                        // Automatic mode used a fallback: say which engine and why.
+                        if let Some(notice) = provider::fallback_notice(&config, &r.provider) {
+                            value["notice"] = json!(notice);
+                        }
+                        value
+                    }),
                 Work::Ocr(path) => ocr::recognize(&config, std::path::Path::new(&path), &cancel).map(|words| json!({"type":"ocr", "path":path, "words":words})),
             };
             let mut value =
