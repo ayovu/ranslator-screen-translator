@@ -15,6 +15,7 @@
 #include <QImage>
 #include <QJsonObject>
 #include <QList>
+#include <QPixmap>
 #include <QRect>
 #include <QSize>
 #include <QString>
@@ -117,6 +118,10 @@ double largestShare(QSize overlay, bool side, QSize keep = {});
 // within the ranges above and leaving `keep` free; the edge along the overlay's border stays.
 // 0 keeps the default size of `at`, made smaller where it would not leave `keep` free.
 QRect resizedRect(QSize overlay, const Placement &at, double share, QSize keep = {});
+// A square thumbnail of a searched area, `size` px wide with round corners: the whole picture,
+// fitted and centred on a subtle backdrop for the `dark` or light theme, never cropped. Used by
+// the panel's result chips and by History → Searches.
+QPixmap thumbnail(const QImage &image, int size, qreal ratio, qreal corner, bool dark);
 // Saves a search in History (Searches): a copy of `image` at most 512 px on its longer side
 // goes to the Rust core with the engine and the results URL where it can be reopened. Nothing
 // is sent while "Keep translation history" is off.

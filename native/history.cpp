@@ -172,28 +172,14 @@ class EntryDelegate : public QStyledItemDelegate {
     HistoryView *view;
     mutable QHash<QString, QPixmap> thumbnails;
 
+    // The whole searched area, fitted into the square (SearchPanel::thumbnail), as its result
+    // chip in the panel shows it.
     QPixmap thumbnail(const QString &path, int size, qreal ratio) const {
-        const QString key = path + '@' + QString::number(ratio);
+        const bool dark = Design::theme().dark;
+        const QString key = path + '@' + QString::number(ratio) + (dark ? "d" : "l");
         if (auto found = thumbnails.find(key); found != thumbnails.end())
             return *found;
-        QPixmap tile(QSize(size, size) * ratio);
-        tile.setDevicePixelRatio(ratio);
-        tile.fill(Qt::transparent);
-        const QImage image(path);
-        if (!image.isNull()) {
-            QPainter p(&tile);
-            p.setRenderHint(QPainter::Antialiasing);
-            p.setRenderHint(QPainter::SmoothPixmapTransform);
-            QPainterPath clip;
-            clip.addRoundedRect(QRectF(0, 0, size, size), 10, 10);
-            p.setClipPath(clip);
-            const auto fitted =
-                image.scaled(QSize(size, size) * ratio, Qt::KeepAspectRatioByExpanding,
-                             Qt::SmoothTransformation);
-            p.drawImage(QRectF(0, 0, size, size), fitted,
-                        QRectF((fitted.width() - size * ratio) / 2,
-                               (fitted.height() - size * ratio) / 2, size * ratio, size * ratio));
-        }
+        const QPixmap tile = SearchPanel::thumbnail(QImage(path), size, ratio, 10, dark);
         if (thumbnails.size() > 300)
             thumbnails.clear();
         thumbnails.insert(key, tile);

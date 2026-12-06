@@ -5331,6 +5331,113 @@ class UiTests : public QObject {
             }
         }
     }
+    // A search's thumbnail shows its whole area, letterboxed on a quiet backdrop: a wide area
+    // keeps both ends, in the panel's result chips and in History → Searches.
+    void search_thumbnails_show_the_whole_area() {
+        // Red at the left end, green at the right one, blue between.
+        QImage wide(600, 100, QImage::Format_RGB32);
+        wide.fill(QColor(0, 0, 255));
+        {
+            QPainter p(&wide);
+            p.fillRect(0, 0, 80, 100, QColor(255, 0, 0));
+            p.fillRect(520, 0, 80, 100, QColor(0, 255, 0));
+        }
+        const auto close = [](QColor seen, QColor wanted) {
+            return qAbs(seen.red() - wanted.red()) < 60 &&
+                   qAbs(seen.green() - wanted.green()) < 60 &&
+                   qAbs(seen.blue() - wanted.blue()) < 60;
+        };
+        for (const bool dark : {false, true}) {
+            const QImage tile = SearchPanel::thumbnail(wide, 40, 1, 10, dark)
+                                    .toImage()
+                                    .convertToFormat(QImage::Format_ARGB32);
+            QCOMPARE(tile.size(), QSize(40, 40));
+            QVERIFY(close(tile.pixelColor(2, 20), Qt::red));
+            QVERIFY(close(tile.pixelColor(37, 20), Qt::green));
+            QVERIFY(close(tile.pixelColor(20, 20), Qt::blue));
+            // Above and below the picture: the backdrop, faint but not empty.
+            for (const QPoint point : {QPoint(20, 4), QPoint(20, 35)}) {
+                const QColor backdrop = tile.pixelColor(point);
+                QVERIFY(backdrop.alpha() > 0 && backdrop.alpha() < 60);
+            }
+        }
+        // A tall area keeps its top and bottom.
+        const QImage tall =
+            SearchPanel::thumbnail(wide.transformed(QTransform().rotate(90)), 40, 2, 10, false)
+                .toImage();
+        QCOMPARE(tall.size(), QSize(80, 80));
+        QVERIFY(close(tall.pixelColor(40, 3), Qt::red));
+        QVERIFY(close(tall.pixelColor(40, 76), Qt::green));
+        QVERIFY(tall.pixelColor(6, 40).alpha() < 60);
+        // The result chip of a wide area in the panel.
+        {
+            FakeSearchViews views;
+            VisualSearchHost host({{"engine", "bing"}});
+            QImage screen(800, 600, QImage::Format_RGB32);
+            screen.fill(Qt::white);
+            {
+                QPainter p(&screen);
+                p.drawImage(100, 40, wide);
+            }
+            VisualSearch::captured(screen, nullptr);
+            auto *overlay = VisualSearch::overlay();
+            QVERIFY(overlay);
+            overlay->resize(800, 600);
+            drag(overlay, {{100, 40}, {700, 140}});
+            visualAction(overlay, "search")->click();
+            auto *chip = panelOf(overlay)->findChild<QWidget *>("searchPanelResult1");
+            QVERIFY(chip && chip->isVisible());
+            const QImage shown = chip->grab().toImage();
+            const qreal ratio = shown.devicePixelRatio();
+            const auto at = [&shown, ratio](int x, int y) {
+                return shown.pixelColor(qRound(x * ratio), qRound(y * ratio));
+            };
+            // The chip's 40 px picture starts 3 px in; the area is 6 to 7 px tall, centred.
+            QVERIFY(close(at(6, 23), Qt::red));
+            QVERIFY(close(at(39, 23), Qt::green));
+            QVERIFY(close(at(23, 23), Qt::blue));
+            QVERIFY(!close(at(23, 10), Qt::blue));
+            closeVisualSearch();
+        }
+        // The same picture in History → Searches.
+        Window window(defaults(), true);
+        window.resize(564, 720);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        History::toggle(&window);
+        auto *panel = History::panel(&window);
+        QVERIFY(panel && panel->isVisible());
+        panel->findChild<QPushButton *>("historySearchesOnly")->click();
+        QTemporaryDir directory;
+        const QString picture = directory.filePath("wide.png");
+        QVERIFY(wide.save(picture));
+        History::receive(
+            {{"type", "history_items"},
+             {"kind", "searches"},
+             {"items", QJsonArray{QJsonObject{{"id", "w"},
+                                              {"time", double(QDateTime::currentMSecsSinceEpoch())},
+                                              {"engine", "bing"},
+                                              {"url", "https://www.bing.com/images/search?q=w"},
+                                              {"image", picture}}}},
+             {"query", ""},
+             {"pinned", false},
+             {"total", 1},
+             {"enabled", true}});
+        auto *list = panel->findChild<QListView *>("historyList");
+        QCOMPARE(list->model()->rowCount(), 1);
+        const QRect row = list->visualRect(list->model()->index(0, 0));
+        const QImage shown = list->viewport()->grab().toImage();
+        const qreal ratio = shown.devicePixelRatio();
+        // Along the row's middle, through the thumbnail at its left: both ends of the area.
+        bool red = false, green = false;
+        for (int x = row.left(); x < row.left() + row.height(); ++x) {
+            const QColor seen =
+                shown.pixelColor(qRound(x * ratio), qRound(row.center().y() * ratio));
+            red = red || close(seen, Qt::red);
+            green = green || close(seen, Qt::green);
+        }
+        QVERIFY(red && green);
+    }
     void search_panel_ends_every_stage_in_a_page_or_a_named_state() {
         using SearchPanel::State;
         FakeSearchViews views(true, 60);

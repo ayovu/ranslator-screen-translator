@@ -358,6 +358,31 @@ void remember(const QImage &image, const QString &engine, const QUrl &url) {
                {"url", movable(engine) ? url.toString(QUrl::FullyEncoded) : QString()}});
 }
 
+QPixmap thumbnail(const QImage &image, int size, qreal ratio, qreal corner, bool dark) {
+    QPixmap tile(QSize(size, size) * ratio);
+    tile.setDevicePixelRatio(ratio);
+    tile.fill(Qt::transparent);
+    QPainter p(&tile);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setRenderHint(QPainter::SmoothPixmapTransform);
+    QPainterPath clip;
+    const QRectF box(0, 0, size, size);
+    clip.addRoundedRect(box, corner, corner);
+    p.setClipPath(clip);
+    // A wide or tall area keeps its edges: it is letterboxed on a quiet backdrop, as a photo
+    // viewer shows it, instead of cut to a square ("I To" of "Eiffel Tower").
+    p.fillRect(box, dark ? QColor(255, 255, 255, 22) : QColor(0, 0, 0, 14));
+    if (!image.isNull()) {
+        const auto fitted =
+            image.scaled(QSize(size, size) * ratio, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        const QSizeF shown = QSizeF(fitted.size()) / ratio;
+        p.drawImage(QRectF((size - shown.width()) / 2, (size - shown.height()) / 2, shown.width(),
+                           shown.height()),
+                    fitted);
+    }
+    return tile;
+}
+
 bool available() { return static_cast<bool>(createView); }
 
 namespace {
@@ -384,27 +409,6 @@ enum class Stage {
     Showing,
     Failed
 };
-
-QPixmap roundedThumbnail(const QImage &image, int size, qreal ratio, qreal corner) {
-    QPixmap tile(QSize(size, size) * ratio);
-    tile.setDevicePixelRatio(ratio);
-    tile.fill(Qt::transparent);
-    if (image.isNull())
-        return tile;
-    QPainter p(&tile);
-    p.setRenderHint(QPainter::Antialiasing);
-    p.setRenderHint(QPainter::SmoothPixmapTransform);
-    QPainterPath clip;
-    const QRectF box(0, 0, size, size);
-    clip.addRoundedRect(box, corner, corner);
-    p.setClipPath(clip);
-    const auto fitted = image.scaled(QSize(size, size) * ratio, Qt::KeepAspectRatioByExpanding,
-                                     Qt::SmoothTransformation);
-    const QRectF source((fitted.width() - size * ratio) / 2, (fitted.height() - size * ratio) / 2,
-                        size * ratio, size * ratio);
-    p.drawImage(box, fitted, source);
-    return tile;
-}
 
 // A result as a round-cornered thumbnail. The current one has an accent ring; a small dot says
 // that it is loading (accent), waits for the user (amber) or failed (red).
@@ -907,7 +911,8 @@ struct Panel::Private {
         });
         r->chip = new ResultChip(chipRow);
         r->chip->setObjectName(QString("searchPanelResult%1").arg(r->number));
-        r->chip->thumb = roundedThumbnail(image, chipSize, q->devicePixelRatioF(), 10);
+        r->chip->thumb =
+            thumbnail(image, chipSize, q->devicePixelRatioF(), 10, Design::theme().dark);
         chipLayout->insertWidget(chipLayout->count() - 1, r->chip);
         QObject::connect(r->chip, &QAbstractButton::clicked, q, [this, r] { select(r); });
         results.push_back(std::move(owned));

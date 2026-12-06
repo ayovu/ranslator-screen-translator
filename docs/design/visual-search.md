@@ -69,7 +69,8 @@ beside the selection (`SearchPanel::Panel`, `native/search_panel.cpp`).
   session (`SearchPanel::sheetShare`, `sideShare`), not in the config.
 - **Header.** An engine switcher that searches the current result again, **Back**
   (`Alt+Left`), **Reload**, **Open in browser** and **Close**.
-- **Several results.** Every search becomes a chip with a thumbnail of its area,
+- **Several results.** Every search becomes a chip with a thumbnail of its whole area
+  (fitted on a quiet backdrop, never cropped, as in History → Searches),
   including a new area selected while the panel is open (it is searched at once).
   Choosing a chip shows its page and highlights its area on the frozen screen. A dot on
   the chip marks a search that is loading, waiting for the user, or failed. Pages are
