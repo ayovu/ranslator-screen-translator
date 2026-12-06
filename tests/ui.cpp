@@ -6025,26 +6025,26 @@ class UiTests : public QObject {
         QCOMPARE(panel->state(), State::Check);
         QTest::qWait(200);
         QCOMPARE(panel->state(), State::Check);
-        // Try another engine: Bing, uploaded by the Rust core; the toolbar follows.
+        // Try another engine: Yandex, uploaded by the Rust core; the toolbar follows.
         panel->findChild<QPushButton *>("searchPanelHintOther")->click();
         auto *menu = panel->findChild<QMenu *>("searchPanelOtherEngines");
         QTRY_VERIFY(menu && menu->isVisible());
         QStringList offered;
-        QAction *bing = nullptr;
+        QAction *yandex = nullptr;
         for (auto *action : menu->actions()) {
             offered << action->text();
-            if (action->text() == "Bing")
-                bing = action;
+            if (action->text() == "Yandex")
+                yandex = action;
         }
         QCOMPARE(offered, (QStringList{"Bing", "Yandex", "TinEye"}));
-        bing->trigger();
+        yandex->trigger();
         menu->hide();
-        QCOMPARE(panel->engine(), "bing");
+        QCOMPARE(panel->engine(), "yandex");
         QCOMPARE(overlay->findChild<QComboBox *>("visualSearchEngineChoice")->currentData(),
-                 QVariant("bing"));
+                 QVariant("yandex"));
         auto upload = host.sent.last();
         QCOMPARE(upload["type"].toString(), "visual_search_upload");
-        QCOMPARE(upload["engine"].toString(), "bing");
+        QCOMPARE(upload["engine"].toString(), "yandex");
         QVERIFY(upload["id"].isString());
         // The Rust core does not answer in time: the upload is cancelled.
         QTRY_COMPARE(panel->state(), State::NetworkError);
@@ -6056,23 +6056,23 @@ class UiTests : public QObject {
         Modes::receive({{"type", "visual_search_error"},
                         {"id", upload["id"]},
                         {"kind", "unavailable"},
-                        {"text", "Bing is limiting requests right now."}});
+                        {"text", "Yandex is limiting requests right now."}});
         QCOMPARE(panel->state(), State::Unavailable);
-        QCOMPARE(detail->text(), "Bing is limiting requests right now.");
+        QCOMPARE(detail->text(), "Yandex is limiting requests right now.");
         retry->click();
         upload = host.sent.last();
         Modes::receive({{"type", "visual_search_error"},
                         {"id", upload["id"]},
                         {"kind", "network"},
-                        {"text", "Bing did not answer in time."}});
+                        {"text", "Yandex did not answer in time."}});
         QCOMPARE(panel->state(), State::NetworkError);
         // A results page that stops working.
         retry->click();
         upload = host.sent.last();
-        const QString results = "https://www.bing.com/images/search?view=detailV2&insightsToken=X";
+        const QString results = "https://yandex.com/images/search?rpt=imageview&cbir_id=X";
         Modes::receive({{"type", "visual_search_url"},
                         {"id", upload["id"]},
-                        {"engine", "bing"},
+                        {"engine", "yandex"},
                         {"url", results}});
         QCOMPARE(view->loads.last(), QUrl(results));
         // Results that are mostly there show before every picture has loaded.
@@ -6092,36 +6092,165 @@ class UiTests : public QObject {
         view->arrive(QUrl("https://tineye.com/"));
         QTRY_COMPARE(panel->state(), State::Unavailable);
         QCOMPARE(detail->text(), UiText::tr("%1 did not show its upload box.").arg("TinEye"));
-        // Bing sends the results link to its Images start page when it doubts that a person
-        // searches: the panel says so, and Open in browser opens the results link there.
-        engine->setCurrentIndex(engine->findData("bing"));
+        auto *browser = panel->findChild<QPushButton *>("searchPanelStateBrowser");
+        QVERIFY(browser && browser->isVisible());
+        // Yandex shows its upload page for a results link it no longer knows: the image is
+        // uploaded once more, then the panel says so and offers the browser.
+        engine->setCurrentIndex(engine->findData("yandex"));
         upload = host.sent.last();
         Modes::receive({{"type", "visual_search_url"},
                         {"id", upload["id"]},
-                        {"engine", "bing"},
+                        {"engine", "yandex"},
                         {"url", results}});
-        view->arrive(QUrl("https://www.bing.com/images?FORM=SBIHMP"));
+        view->arrive(QUrl("https://yandex.com/images/touch/?lr=100"));
+        QCOMPARE(panel->state(), State::Loading);
+        const auto again = host.sent.last();
+        QCOMPARE(again["type"].toString(), "visual_search_upload");
+        QVERIFY(again["id"] != upload["id"]);
+        Modes::receive({{"type", "visual_search_url"},
+                        {"id", again["id"]},
+                        {"engine", "yandex"},
+                        {"url", results + "2"}});
+        QCOMPARE(view->loads.last(), QUrl(results + "2"));
+        view->arrive(QUrl("https://yandex.com/images/touch/"));
         QCOMPARE(panel->state(), State::Unavailable);
-        QCOMPARE(detail->text(), UiText::tr("%1 showed its start page instead of the results. "
-                                            "Open them in your browser, or try another engine.")
-                                     .arg("Bing"));
+        const auto startPageText =
+            UiText::tr("%1 showed its start page instead of the results. Open it in your "
+                       "browser and paste the image there, retry, or try another engine.");
+        QCOMPARE(detail->text(), startPageText.arg("Yandex"));
+        QVERIFY(browser->isVisible());
+        // The link led nowhere: the browser gets Yandex's page and the image to paste there.
         host.opened.clear();
-        panel->findChild<QPushButton *>("searchPanelBrowser")->click();
-        QCOMPARE(host.opened, QList<QUrl>{QUrl(results)});
+        QApplication::clipboard()->clear();
+        browser->click();
+        QCOMPARE(host.opened, QList<QUrl>{SearchPanel::pasteUrl("yandex")});
+        QVERIFY(!QApplication::clipboard()->image().isNull());
         closeVisualSearch();
     }
-    // Bing and Yandex: the Rust core uploads and the panel loads the results URL. At most four
-    // pages stay loaded; an older result loads its URL again. Links leave for the browser and
-    // the overlay closes.
-    void search_panel_keeps_four_pages_and_sends_links_to_the_browser() {
+    // Bing shows results only to the session that uploaded the image, and its start page to
+    // any other: the panel's own page uploads, as Bing's upload button does, and keeps the
+    // results link it is sent to. A start page instead of results is searched once more, then
+    // named, with the browser (Bing's page and the image to paste) offered; shown results that
+    // turn into the start page, and a saved link that leads there, are searched again too.
+    void search_panel_bing_uploads_from_its_own_page() {
         using SearchPanel::State;
         FakeSearchViews views;
         VisualSearchHost host({{"engine", "bing"}});
         auto *overlay = openVisualSearch();
         auto *panel = panelOf(overlay);
+        drag(overlay, {{100, 40}, {300, 180}});
+        visualAction(overlay, "search")->click();
+        auto *view = views.view();
+        QVERIFY(view);
+        QVERIFY(host.sent.isEmpty()); // Nothing for the Rust core.
+        QCOMPARE(view->posts.size(), 1);
+        const auto request = view->posts.first();
+        QCOMPARE(request.url,
+                 QUrl("https://www.bing.com/images/search?view=detailv2&iss=sbiupload&FORM=SBIHMP"));
+        QVERIFY(request.contentType.startsWith("multipart/form-data; boundary="));
+        const QByteArray boundary = request.contentType.mid(request.contentType.indexOf('=') + 1);
+        QVERIFY(request.body.startsWith("--" + boundary + "\r\n"));
+        QVERIFY(request.body.contains("Content-Disposition: form-data; name=\"imageBin\"\r\n\r\n"));
+        QVERIFY(request.body.endsWith("\r\n--" + boundary + "--\r\n"));
+        const int at = request.body.indexOf("\r\n\r\n") + 4;
+        const QImage sent = QImage::fromData(
+            QByteArray::fromBase64(request.body.mid(at, request.body.indexOf("\r\n", at) - at)));
+        QCOMPARE(sent.size(), QSize(200, 140));
+        QCOMPARE(panel->state(), State::Loading);
+        // Bing redirects to its results, and a phone on to a search for the guessed name.
+        const QString results = "https://www.bing.com/images/search?view=detailV2&insightsToken=t1";
+        QVERIFY(view->navigationRequested(QUrl(results), true));
+        view->arrive(QUrl("https://www.bing.com/search?q=Flag&bcid=t1"));
+        QCOMPARE(panel->state(), State::Showing);
+        QCOMPARE(host.sent.last()["type"].toString(), "history_search");
+        QCOMPARE(host.sent.last()["url"].toString(), results);
+        host.opened.clear();
+        panel->findChild<QPushButton *>("searchPanelBrowser")->click();
+        QCOMPARE(host.opened, QList<QUrl>{QUrl(results)});
+        QTRY_VERIFY(!overlay->isVisible());
+        VisualSearch::resume();
+        QVERIFY(overlay->isVisible());
+
+        // The start page instead: searched once more, then named.
+        drag(overlay, {{420, 30}, {570, 150}});
+        view = views.view();
+        QCOMPARE(view->posts.size(), 1);
+        view->arrive(QUrl("https://www.bing.com/images?FORM=SBIHMP"));
+        QCOMPARE(view->posts.size(), 2);
+        QCOMPARE(panel->state(), State::Loading);
+        view->arrive(QUrl("https://www.bing.com/images/?FORM=SBIHMP"));
+        QCOMPARE(view->posts.size(), 2);
+        QCOMPARE(panel->state(), State::Unavailable);
+        auto *detail = panel->findChild<QLabel *>("searchPanelStateDetail");
+        QCOMPARE(detail->text(),
+                 UiText::tr("%1 showed its start page instead of the results. Open it in your "
+                            "browser and paste the image there, retry, or try another engine.")
+                     .arg("Bing"));
+        auto *browser = panel->findChild<QPushButton *>("searchPanelStateBrowser");
+        QVERIFY(browser->isVisible());
+        QVERIFY(panel->findChild<QPushButton *>("searchPanelRetry")->isVisible());
+        QApplication::clipboard()->clear();
+        host.opened.clear();
+        browser->click();
+        QCOMPARE(host.opened, QList<QUrl>{QUrl("https://www.bing.com/images")});
+        QVERIFY(!QApplication::clipboard()->image().isNull());
+        QTRY_VERIFY(!overlay->isVisible());
+        VisualSearch::resume();
+        // Retry searches anew, with one more try again.
+        panel->findChild<QPushButton *>("searchPanelRetry")->click();
+        QCOMPARE(view->posts.size(), 3);
+        QCOMPARE(panel->state(), State::Loading);
+        QVERIFY(!browser->isVisible());
+        // Results shown early that turn into the start page (the same history entry).
+        view->navigationRequested(QUrl(results + "2"), true);
+        view->arrive(QUrl("https://www.bing.com/search?q=Flag&bcid=t2"));
+        QCOMPARE(panel->state(), State::Showing);
+        view->current = QUrl("https://www.bing.com/images?FORM=SBIHMP");
+        view->entries[view->index] = view->current;
+        view->loadFinished(true);
+        QCOMPARE(view->posts.size(), 4);
+        QCOMPARE(panel->state(), State::Loading);
+        // Pages the user opens after the results are theirs, Bing's start page too.
+        view->arrive(QUrl("https://www.bing.com/search?q=Flag&bcid=t3"));
+        QCOMPARE(panel->state(), State::Showing);
+        view->arrive(QUrl("https://www.bing.com/images?FORM=Z9LH"));
+        QCOMPARE(panel->state(), State::Showing);
+        QCOMPARE(view->posts.size(), 4);
+
+        // A saved results link that leads to the start page here: the saved image is searched.
+        QTemporaryDir directory;
+        const QString picture = directory.filePath("s.png");
+        QVERIFY(flagImage().save(picture));
+        VisualSearch::reopen({{"engine", "bing"}, {"url", results}, {"image", picture}});
+        view = views.view();
+        QCOMPARE(view->loads, QList<QUrl>{QUrl(results)});
+        view->arrive(QUrl("https://www.bing.com/images?FORM=SBIHMP"));
+        QCOMPARE(view->posts.size(), 1);
+        QCOMPARE(panel->state(), State::Loading);
+        view->navigationRequested(QUrl(results + "3"), true);
+        view->arrive(QUrl("https://www.bing.com/search?q=Flag&bcid=t4"));
+        QCOMPARE(panel->state(), State::Showing);
+        // Its new results link is the one that opens in the browser now.
+        host.opened.clear();
+        panel->findChild<QPushButton *>("searchPanelBrowser")->click();
+        auto *menu = panel->findChild<QMenu *>("searchPanelBrowserMenu");
+        QTRY_VERIFY(menu->isVisible());
+        menu->hide();
+        menu->findChild<QAction *>("searchPanelOpenThis")->trigger();
+        QTRY_COMPARE(host.opened, QList<QUrl>{QUrl(results + "3")});
+        closeVisualSearch();
+    }
+    // Yandex: the Rust core uploads and the panel loads the results URL. At most four pages
+    // stay loaded; an older result loads its URL again. Links leave for the browser and the
+    // overlay closes.
+    void search_panel_keeps_four_pages_and_sends_links_to_the_browser() {
+        using SearchPanel::State;
+        FakeSearchViews views;
+        VisualSearchHost host({{"engine", "yandex"}});
+        auto *overlay = openVisualSearch();
+        auto *panel = panelOf(overlay);
         const auto results = [](int n) {
-            return QString("https://www.bing.com/images/search?view=detailV2&insightsToken=b%1")
-                .arg(n);
+            return QString("https://yandex.com/images/search?rpt=imageview&cbir_id=y%1").arg(n);
         };
         const auto reply = [&host](const QString &url) {
             const auto upload = host.sent.last();
@@ -6134,7 +6263,7 @@ class UiTests : public QObject {
         drag(overlay, {{100, 40}, {300, 180}});
         visualAction(overlay, "search")->click();
         auto upload = host.sent.last();
-        QCOMPARE(upload["engine"].toString(), "bing");
+        QCOMPARE(upload["engine"].toString(), "yandex");
         QCOMPARE(QImage(upload["path"].toString()).size(), QSize(200, 140));
         // Replies to the overlay's numeric ids are not the panel's.
         Modes::receive({{"type", "visual_search_url"}, {"id", 1}, {"url", results(9)}});
@@ -6176,29 +6305,32 @@ class UiTests : public QObject {
         QCOMPARE(views.registry.created, 6);
         QCOMPARE(panel->state(), State::Showing);
 
-        // Another engine searches the current image again; the toolbar follows.
+        // Another engine searches the current image again; the toolbar follows. Bing's own
+        // page uploads it, in the result's page.
         auto *engine = panel->findChild<QComboBox *>("searchPanelEngine");
-        engine->setCurrentIndex(engine->findData("yandex"));
-        QCOMPARE(host.sent.last()["engine"].toString(), "yandex");
+        const int uploads = host.sent.size();
+        engine->setCurrentIndex(engine->findData("bing"));
+        QCOMPARE(host.sent.size(), uploads);
         QCOMPARE(overlay->findChild<QComboBox *>("visualSearchEngineChoice")->currentData(),
-                 QVariant("yandex"));
-        const QString yandex = "https://yandex.com/images/search?rpt=imageview&cbir_id=1";
-        reply(yandex);
-        // The result keeps its page; Yandex loads in it.
+                 QVariant("bing"));
         FakeSearchView *page = nullptr;
         for (auto *live : views.registry.live)
-            if (!live->loads.isEmpty() && live->loads.last() == QUrl(yandex))
+            if (!live->posts.isEmpty())
                 page = live;
         QVERIFY(page);
-        page->arrive(QUrl(yandex));
+        QCOMPARE(page->posts.size(), 1);
+        QCOMPARE(page->posts.last().url, SearchPanel::bingUpload({}, "x").url);
+        const QString bing = "https://www.bing.com/images/search?view=detailV2&insightsToken=b1";
+        QVERIFY(page->navigationRequested(QUrl(bing), true));
+        page->arrive(QUrl("https://www.bing.com/search?q=Flag&bcid=b1"));
         QCOMPARE(panel->state(), State::Showing);
-        QCOMPARE(host.sent.last()["engine"].toString(), "yandex");
-        QCOMPARE(host.sent.last()["url"].toString(), yandex);
+        QCOMPARE(host.sent.last()["engine"].toString(), "bing");
+        QCOMPARE(host.sent.last()["url"].toString(), bing);
 
         // Engine pages stay; other sites open in the browser, and the overlay steps aside with
         // its results: the Search area shortcut brings them back as they were.
         host.opened.clear();
-        QVERIFY(page->navigationRequested(QUrl("https://yandex.com/images/search?text=x"), true));
+        QVERIFY(page->navigationRequested(QUrl("https://www.bing.com/images/search?q=x"), true));
         QVERIFY(!VisualSearch::resumable());
         QVERIFY(!page->navigationRequested(QUrl("https://example.com/flag"), true));
         QCOMPARE(host.opened, QList<QUrl>{QUrl("https://example.com/flag")});
@@ -6213,12 +6345,12 @@ class UiTests : public QObject {
         QVERIFY(overlay->isVisible() && panel->isVisible() && VisualSearch::open());
         QVERIFY(!VisualSearch::resumable());
         QCOMPARE(panel->count(), 5);
-        QCOMPARE(panel->engine(), "yandex");
+        QCOMPARE(panel->engine(), "bing");
         QVERIFY(page->widget()->isVisible());
         closeVisualSearch();
         QCOMPARE(views.registry.live.size(), 0);
 
-        // Open in browser: Bing's results move to the browser as they are.
+        // Open in browser: Yandex's results move to the browser as they are.
         overlay = openVisualSearch();
         panel = panelOf(overlay);
         drag(overlay, {{100, 40}, {300, 180}});
@@ -6260,13 +6392,13 @@ class UiTests : public QObject {
     // close mark (or Delete) removes it.
     void search_panel_chip_row_scrolls_and_closes_results() {
         FakeSearchViews views;
-        VisualSearchHost host({{"engine", "bing"}});
+        VisualSearchHost host({{"engine", "yandex"}});
         auto *overlay = openVisualSearch();
         auto *panel = panelOf(overlay);
         const auto image = flagImage();
         const auto area = [](int i) { return QRectF(10 + (i % 7) * 90, 10, 60, 60); };
         for (int i = 0; i < 20; ++i)
-            panel->search(image, "bing", area(i));
+            panel->search(image, "yandex", area(i));
         QCOMPARE(panel->count(), 20);
         auto *row = panel->findChild<QScrollArea *>("searchPanelResults");
         auto *bar = row->horizontalScrollBar();
@@ -6332,10 +6464,10 @@ class UiTests : public QObject {
         auto *note = panel->findChild<QLabel *>("searchPanelNote");
         QVERIFY(!note->isVisible());
         for (int i = 0; panel->count() < SearchPanel::maxResults; ++i)
-            panel->search(image, "bing", area(i));
+            panel->search(image, "yandex", area(i));
         QVERIFY(!note->isVisible());
         QVERIFY(panel->findChild<QAbstractButton *>("searchPanelResult2"));
-        panel->search(image, "bing", area(3));
+        panel->search(image, "yandex", area(3));
         QCOMPARE(panel->count(), SearchPanel::maxResults);
         QVERIFY(!panel->findChild<QAbstractButton *>("searchPanelResult2"));
         QVERIFY(note->isVisible() && note->text().contains("50"));
@@ -6345,7 +6477,7 @@ class UiTests : public QObject {
         closeVisualSearch();
         overlay = openVisualSearch();
         panel = panelOf(overlay);
-        panel->search(image, "bing", area(0));
+        panel->search(image, "yandex", area(0));
         QVERIFY(panel->isVisible());
         QTest::keyClick(panel->findChild<QAbstractButton *>("searchPanelResult1"), Qt::Key_Delete);
         QTRY_VERIFY(!panel->isVisible());
@@ -6531,12 +6663,11 @@ class UiTests : public QObject {
     // to come back with the Search area shortcut or the tray.
     void search_panel_opens_one_or_all_results_in_the_browser() {
         FakeSearchViews views;
-        VisualSearchHost host({{"engine", "bing"}});
+        VisualSearchHost host({{"engine", "yandex"}});
         auto *overlay = openVisualSearch();
         auto *panel = panelOf(overlay);
         const auto results = [](int n) {
-            return QString("https://www.bing.com/images/search?view=detailV2&insightsToken=o%1")
-                .arg(n);
+            return QString("https://yandex.com/images/search?rpt=imageview&cbir_id=o%1").arg(n);
         };
         const QList<QRect> areas{{100, 40, 200, 140}, {420, 30, 150, 120}, {20, 20, 60, 60}};
         for (int i = 0; i < areas.size(); ++i) {
@@ -6546,7 +6677,7 @@ class UiTests : public QObject {
             const auto upload = host.sent.last();
             QVERIFY(Modes::receive({{"type", "visual_search_url"},
                                     {"id", upload["id"]},
-                                    {"engine", "bing"},
+                                    {"engine", "yandex"},
                                     {"url", results(i + 1)}}));
             views.view()->arrive(QUrl(results(i + 1)));
         }
@@ -6603,7 +6734,7 @@ class UiTests : public QObject {
         const auto upload = host.sent.last();
         Modes::receive({{"type", "visual_search_url"},
                         {"id", upload["id"]},
-                        {"engine", "bing"},
+                        {"engine", "yandex"},
                         {"url", results(9)}});
         views.view()->arrive(QUrl(results(9)));
         panel->findChild<QPushButton *>("searchPanelBrowser")->click();
@@ -6623,12 +6754,10 @@ class UiTests : public QObject {
         auto *panel = panelOf(overlay);
         drag(overlay, {{100, 40}, {300, 180}});
         visualAction(overlay, "search")->click();
-        const auto upload = host.sent.last();
-        Modes::receive({{"type", "visual_search_url"},
-                        {"id", upload["id"]},
-                        {"engine", "bing"},
-                        {"url", bing}});
-        views.view()->arrive(QUrl(bing));
+        // Bing's own page uploads; its results link comes with the redirect to them.
+        QCOMPARE(views.view()->posts.size(), 1);
+        QVERIFY(views.view()->navigationRequested(QUrl(bing), true));
+        views.view()->arrive(QUrl("https://www.bing.com/search?q=Flag&bcid=R"));
         const QString session = panel->session();
         QVERIFY(!session.isEmpty());
         QCOMPARE(host.sent.last()["type"].toString(), "history_search");
@@ -6690,12 +6819,8 @@ class UiTests : public QObject {
             auto *panel = panelOf(overlay);
             drag(overlay, {{100, 40}, {300, 180}});
             visualAction(overlay, "search")->click();
-            const auto upload = host.sent.last();
-            Modes::receive({{"type", "visual_search_url"},
-                            {"id", upload["id"]},
-                            {"engine", "bing"},
-                            {"url", bing + "1"}});
-            views.view()->arrive(QUrl(bing + "1"));
+            QVERIFY(views.view()->navigationRequested(QUrl(bing + "1"), true));
+            views.view()->arrive(QUrl("https://www.bing.com/search?q=Flag&bcid=S1"));
             QCOMPARE(panel->state(), State::Showing);
             for (const auto &message : host.sent)
                 QVERIFY(message["type"].toString() != "history_search");

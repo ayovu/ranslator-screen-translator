@@ -229,6 +229,30 @@ Request lensUpload(const QByteArray &png, qint64 epochMsecs, const QByteArray &b
     return request;
 }
 
+Request bingUpload(const QByteArray &png, const QByteArray &boundary) {
+    Request request;
+    request.url = QUrl("https://www.bing.com/images/search?view=detailv2&iss=sbiupload&FORM=SBIHMP");
+    request.contentType = "multipart/form-data; boundary=" + boundary;
+    request.body = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"imageBin\"\r\n\r\n" +
+                   png.toBase64() + "\r\n--" + boundary + "--\r\n";
+    return request;
+}
+
+bool startPage(const QString &engine, const QUrl &url) {
+    if (!engineHost(engine, url.host()))
+        return false;
+    const QString path = url.path();
+    const QUrlQuery query(url);
+    if (engine == "bing")
+        return (path == "/images" || path == "/images/") && !query.hasQueryItem("q");
+    // Yandex: an Images page that names no image (cbir_id, url) and no text, such as the upload
+    // page /images/touch/ that a results link it no longer knows leads to.
+    if (engine == "yandex")
+        return path.startsWith("/images") && !query.hasQueryItem("cbir_id") &&
+               !query.hasQueryItem("url") && !query.hasQueryItem("text");
+    return false;
+}
+
 QString acceptLanguage(const QString &locale) {
     QString tag = locale.trimmed();
     tag.replace('_', '-');
@@ -450,9 +474,10 @@ constexpr qreal radius = 22;
 constexpr int chipSize = 40;
 int nextRequest = 0;
 
-// Where a result's search is: uploading through the Rust core (Bing, Yandex), opening Google
-// first so the user can answer its consent dialog, the Lens upload sent, waiting for TinEye's
-// upload box, the image given to it, loading a results URL, results showing, or failed.
+// Where a result's search is: uploading through the Rust core (Yandex), opening Google first
+// so the user can answer its consent dialog, the Lens or Bing upload sent from the page, waiting
+// for TinEye's upload box, the image given to it, loading a results URL, results showing, or
+// failed.
 enum class Stage {
     Idle,
     Uploading,
@@ -774,7 +799,7 @@ class StateCard final : public QWidget {
   public:
     State state = State::Loading;
     QLabel *title, *detail;
-    QPushButton *retry, *other;
+    QPushButton *retry, *other, *browser;
     explicit StateCard(QWidget *parent) : QWidget(parent) {
         setObjectName("searchPanelState");
         auto *layout = new QVBoxLayout(this);
@@ -811,6 +836,15 @@ class StateCard final : public QWidget {
         other->setFixedHeight(32);
         other->setCursor(Qt::PointingHandCursor);
         row->addWidget(other);
+        // Results the panel could not get: the engine's page in the browser, where the image
+        // is pasted (or a results link opens with the browser's own session).
+        browser = new GlassButton(UiText::tr("Open in browser"));
+        browser->setObjectName("searchPanelStateBrowser");
+        browser->setProperty("quiet", true);
+        browser->setFixedHeight(32);
+        browser->setCursor(Qt::PointingHandCursor);
+        browser->hide();
+        row->addWidget(browser);
         row->addStretch();
         layout->addLayout(row);
         layout->addStretch(4);
@@ -825,6 +859,7 @@ class StateCard final : public QWidget {
         title->setText(heading);
         detail->setText(text);
         detail->setVisible(!text.isEmpty());
+        browser->setVisible(value == State::Unavailable);
         setAccessibleName(text.isEmpty() ? heading : heading + ". " + text);
         animate();
         update();
@@ -915,6 +950,9 @@ struct Result {
     // upload is sent again, at most once for each kind.
     bool blockedSinceSend = false;
     QSet<int> resentAfter;
+    // The engine showed its start page instead of results once already: the search was sent
+    // again, and the next start page ends it.
+    bool retried = false;
     // A new search: the page history goes once its engine's first page is there.
     bool freshHistory = false;
     // The history entry of the first results page, where Back stops (the upload, consent and
@@ -1174,6 +1212,10 @@ struct Panel::Private {
         view->widget()->setAccessibleName(UiText::tr("Search results"));
         stack->addWidget(view->widget());
         view->navigationRequested = [this, r](const QUrl &url, bool mainFrame) {
+            // Bing redirects from the upload to its results (and, on a phone, on to a search
+            // for the guessed name): the results link is kept for History and the browser.
+            if (mainFrame)
+                noteResults(r, url);
             const auto decision = navigation(r->engine, url, mainFrame);
             if (decision.route == Route::Browser)
                 openLink(decision.url);
@@ -1191,6 +1233,7 @@ struct Panel::Private {
                 open(url);
         };
         view->urlChanged = [this, r](const QUrl &url) {
+            noteResults(r, url);
             // Back stays with this search: pages of an earlier engine would open in the browser.
             if (r->freshHistory && engineHost(r->engine, url.host())) {
                 r->freshHistory = false;
@@ -1488,13 +1531,6 @@ struct Panel::Private {
         }
         return false;
     }
-    // Bing sends a results link to its Images start page instead when it doubts that a person
-    // is searching; a browser with its own cookies still opens the link.
-    static bool startPage(const QString &engine, const QUrl &url) {
-        const QString path = url.path();
-        return engine == "bing" && engineHost(engine, url.host()) &&
-               (path == "/images" || path == "/images/") && !QUrlQuery(url).hasQueryItem("q");
-    }
     static bool resultsPage(const QString &engine, const QUrl &url) {
         if (!engineHost(engine, url.host()) || startPage(engine, url))
             return false;
@@ -1502,7 +1538,23 @@ struct Panel::Private {
             return url.path() == "/search";
         if (engine == "tineye")
             return url.path().startsWith("/search");
+        // Yandex's sign-in and cookie sync pages pass on to the results.
+        if (engine == "yandex") {
+            const QString host = normalizedHost(url.host());
+            return !host.startsWith("sso.") && !host.startsWith("passport.");
+        }
         return true;
+    }
+    // Bing's results for an upload, which load again in this profile (History, a page given up
+    // for newer ones) and open in a browser.
+    static bool bingResults(const QUrl &url) {
+        return engineHost("bing", url.host()) && url.path() == "/images/search" &&
+               QUrlQuery(url).hasQueryItem("insightsToken");
+    }
+    void noteResults(Result *r, const QUrl &url) {
+        if (r->engine == "bing" && (r->stage == Stage::Posted || r->stage == Stage::Loading) &&
+            bingResults(url))
+            r->url = url;
     }
     void start(Result *r) {
         cancelUpload(r);
@@ -1511,9 +1563,16 @@ struct Panel::Private {
         r->blocked = Blocker::None;
         r->blockedSinceSend = false;
         r->resentAfter.clear();
+        r->retried = false;
         r->url.clear();
         r->home = -1;
-        if (r->engine == "google") {
+        if (r->engine == "bing") {
+            // Sent by the page, as Bing's own upload button does: Bing shows the results only to
+            // the session that uploaded the image, and its start page to any other.
+            ensureView(r);
+            r->freshHistory = true;
+            post(r);
+        } else if (r->engine == "google") {
             auto *view = ensureView(r);
             r->freshHistory = true;
             // The first search opens Google itself, as a browser would, so a consent dialog
@@ -1536,6 +1595,42 @@ struct Panel::Private {
         }
         arm(r);
         loadingState(r);
+    }
+    // The upload the engine's own page sends: Google Lens or Bing.
+    void post(Result *r) {
+        if (r->engine == "bing") {
+            r->stage = Stage::Posted;
+            r->blockedSinceSend = false;
+            r->view->post(bingUpload(
+                r->png, "----RanslatorBing" + QUuid::createUuid().toString(QUuid::Id128).toLatin1()));
+            return;
+        }
+        postLens(r);
+    }
+    // The engine showed its start page (Bing) or upload page (Yandex) instead of results: the
+    // image is searched once more, then the panel says so and offers the browser, where the
+    // image is pasted on the engine's own page.
+    void startPageShown(Result *r) {
+        r->url.clear();
+        if (!r->retried && !r->png.isEmpty()) {
+            r->retried = true;
+            r->home = -1;
+            r->freshHistory = true;
+            r->blocked = Blocker::None;
+            if (r->engine == "bing")
+                post(r);
+            else
+                upload(r);
+            if (r->stage == Stage::Failed)
+                return;
+            arm(r);
+            loadingState(r);
+            return;
+        }
+        unavailable(r, UiText::tr("%1 showed its start page instead of the results. Open it in "
+                                  "your browser and paste the image there, retry, or try "
+                                  "another engine.")
+                           .arg(engineName(r->engine)));
     }
     void postLens(Result *r) {
         r->stage = Stage::Posted;
@@ -1698,9 +1793,11 @@ struct Panel::Private {
         case Stage::Posted:
             if (resultsPage(r->engine, at))
                 return showing(r);
+            if (startPage(r->engine, at))
+                return startPageShown(r);
             if (was != Blocker::None && r->blockedSinceSend && !r->resentAfter.contains(int(was))) {
                 r->resentAfter.insert(int(was));
-                postLens(r);
+                post(r);
                 arm(r);
             }
             return;
@@ -1717,11 +1814,13 @@ struct Panel::Private {
             if (resultsPage(r->engine, at))
                 showing(r);
             else if (startPage(r->engine, at))
-                unavailable(r, UiText::tr("%1 showed its start page instead of the results. Open "
-                                          "them in your browser, or try another engine.")
-                                   .arg(engineName(r->engine)));
+                startPageShown(r);
             return;
         case Stage::Showing:
+            // Shown early, then the results went on to the start page before the user went
+            // anywhere: no results after all.
+            if (startPage(r->engine, at) && r->home >= 0 && r->view->historyIndex() <= r->home)
+                return startPageShown(r);
             if (was != Blocker::None || r->state != State::Showing)
                 setState(r, State::Showing);
             return;
@@ -2063,6 +2162,7 @@ Panel::Panel(QWidget *overlay) : QWidget(overlay), d(std::make_unique<Private>(t
         });
     for (auto *other : {d->card->other, d->stripOther})
         connect(other, &QPushButton::clicked, this, [this, other] { d->showOtherEngines(other); });
+    connect(d->card->browser, &QPushButton::clicked, this, [this] { d->openInBrowser(); });
     for (const auto &key : {QKeySequence(Qt::ALT | Qt::Key_Left), QKeySequence(Qt::Key_Back)}) {
         auto *shortcut = new QShortcut(key, this);
         shortcut->setContext(Qt::WidgetWithChildrenShortcut);

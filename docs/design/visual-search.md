@@ -128,14 +128,14 @@ shown does not re-create that window (which would flicker and lose its placement
 | Engine | In the panel | Checked 2026-12-05 (nested KWin, German IP, synthetic flags) |
 | --- | --- | --- |
 | Google Lens | The page itself posts `encoded_image` to `https://lens.google.com/upload?ep=ccm&s=&st=<ms>`, as Lens's own form does. A profile that has never seen Google opens `https://www.google.com/` first, so its cookie dialog comes up before anything is sent. | Fresh profile: the cookie dialog; after "Reject all" (by hand, throwaway profile) Google showed the results. The panel's flow (results, link to the browser, robot check, timeout, server and network errors) was checked against a local fake Google server. |
-| Bing | Rust upload; the panel loads the results URL. | The Japanese and French flags as two results; switching between them kept both pages. Bing's cookie banner was left alone. |
+| Bing | The page itself posts `imageBin` (the image in base64) to `https://www.bing.com/images/search?view=detailv2&iss=sbiupload&FORM=SBIHMP`, as Bing's upload button does (`SearchPanel::bingUpload()`), and keeps the `insightsToken` results link it is redirected to. | 2026-12-05: the Japanese and French flags as two results. 2026-12-06: with the Rust upload, only the first search of a fresh profile showed results; later results links sent the panel's profile to the start page, also on Retry and with a desktop user agent, while a profile's own POST showed "Flag of France" twice in a row. A profile that had been sent to the start page several times got it for its own POST too (hence the fallback below); a new profile could still open an earlier results link, so a browser may too. |
 | Yandex | Rust upload; the panel loads the results URL. | "Флаг Франции" with flag.ru. It shows once the page is mostly loaded, long before Yandex's pictures finish. |
 | TinEye | The panel opens `https://tineye.com/`; once its upload box (`input[type=file]`) is there, the image goes into it through `DataTransfer` and a `change` event, as if chosen in a file dialog. | Cloudflare's check came up and was left alone. The fill step is covered by the automated tests only. |
 
 ### States and timeouts
 
-Each result moves through stages: the upload by the Rust core, Google's first page, the
-Lens POST, TinEye's upload box and the results page. Every stage has a timeout of 20 s
+Each result moves through stages: the upload by the Rust core (Yandex), Google's first
+page, the Lens or Bing POST, TinEye's upload box and the results page. Every stage has a timeout of 20 s
 (`SearchPanel::stageTimeout`), so the panel always ends in a page or in one of these
 states. Every state but the page offers **Retry** (the same picture, the same engine)
 and **Try another engine** (the same picture there; the bar's engine follows).
@@ -146,7 +146,7 @@ and **Try another engine** (the same picture there; the bar's engine follows).
 | Consent | The engine's cookie dialog is on the page. The panel shows the page with a hint above it; no timeout runs. |
 | Check | A robot check (Google `/sorry`, Yandex `showcaptcha`, Cloudflare, reCAPTCHA). As for Consent. |
 | Network error | No page arrived (`loadFinished(false)`), a stage timed out, or the Rust core reported `kind: network`. |
-| Unavailable | The engine answered with a server error (HTTP 5xx), without results, without its upload box, or with `kind: unavailable`; or the page's renderer stopped. |
+| Unavailable | The engine answered with a server error (HTTP 5xx), without results, without its upload box, or with `kind: unavailable`; its start page came twice instead of results; or the page's renderer stopped. This state also offers **Open in browser**. |
 | Showing | The results page. It shows once a results page is 60 % loaded, or at the timeout when a results page is at least 30 % loaded. |
 
 The probe that finds a consent dialog or a robot check runs after each load and every
@@ -181,14 +181,22 @@ only a 45 s guard (longer than Rust's own 30 s) ended.
   check and other sites' pages and Google's upload (`passable()`); Forward does the same
   the other way. If the page itself goes back past that index (a mouse's Back button,
   `history.back()`), the panel returns to it.
-- **Bing's start page**: when Bing doubts that a person is searching, it sends a results
-  URL to its Images start page (`/images`) instead of the results; the panel names this as
-  unavailable rather than showing the start page. The user's browser, with its own
-  cookies, still opens the results URL.
-- **Open in browser**: Bing and Yandex results open as the upload's results URL (the
+- **Start page instead of results** (`SearchPanel::startPage()`): Bing's Images start
+  page (`/images` without `q`), and Yandex's upload page (an `/images…` page that names no
+  `cbir_id`, `url` or `text`, where a results link Yandex no longer knows leads). Bing
+  sends a results link there when the session that opens it is not the one that
+  uploaded the image, or when it doubts that a person is searching. After the upload,
+  while a results link loads, and on results shown early that turn into it before the
+  user went anywhere, the panel searches the image once more (Bing: the page posts it
+  again; Yandex: a new Rust upload), then names the result unavailable and offers
+  **Open in browser**. Retry starts over with one more try. Yandex's `sso.` and
+  `passport.` pages, which it passes through on the way, are not taken for results.
+- **Open in browser**: Bing and Yandex results open as their results URL (Bing's
+  `insightsToken` link from the panel's own upload, Yandex's from the Rust upload; the
   desktop visual search), or as the page the user went on to in the panel; the panel's
   own first page is the phone layout (Bing's is a plain text search for the guessed
-  name). They open also when the panel could not show them. Google Lens and TinEye
+  name). When the engine showed its start page instead, there is no link to open: the
+  button copies the image and opens the engine's page to paste it, as for Google Lens. Google Lens and TinEye
   results cannot move to another client, so the button copies the image and opens the
   engine's paste page, as the browser flow does (its tooltip says so). When two results
   or more can move, the button is a menu: **Open this result** and **Open all results

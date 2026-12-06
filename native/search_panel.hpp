@@ -7,8 +7,8 @@
 // is open, becomes a result chip with a thumbnail in a row that scrolls; switching keeps each
 // page, and at most `livePages` pages stay loaded. In builds with Qt WebEngine
 // (RANSLATOR_WEBENGINE) the page runs in a web view with a persistent profile of its own
-// (<data>/ranslator/web): Google Lens and TinEye keep their results with the client that uploaded
-// the image, so the page uploads it itself; Bing and Yandex are uploaded by the Rust core and their
+// (<data>/ranslator/web): Google Lens, Bing and TinEye keep their results with the client that
+// uploaded the image, so the page uploads it itself; Yandex is uploaded by the Rust core and its
 // results URL loads in the panel. Links to other sites open in the default browser. Each stage has
 // a timeout, so the panel always ends in a page or in a state that names the problem and offers
 // Retry and another engine. Without WebEngine nothing here shows and Search image opens the browser
@@ -88,6 +88,13 @@ struct Request {
 // language of the network's country.
 Request lensUpload(const QByteArray &png, qint64 epochMsecs, const QByteArray &boundary,
                    const QString &language = {});
+// The Bing visual search upload its own page sends: a multipart POST of `imageBin`, the image
+// in base64. Bing ties the results to the session that uploaded the image, so the panel's page
+// sends it itself instead of the Rust core.
+Request bingUpload(const QByteArray &png, const QByteArray &boundary);
+// Bing's Images start page (no search) or Yandex's image upload page (no image searched): what
+// the engine shows instead of results it does not give.
+bool startPage(const QString &engine, const QUrl &url);
 // Accept-Language for the interface language, such as "pt-BR,pt;q=0.9,en;q=0.8".
 QString acceptLanguage(const QString &locale);
 // The profile's user agent without the "QtWebEngine/x.y.z" token, so it reads as Chrome.
