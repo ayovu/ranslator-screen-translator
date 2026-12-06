@@ -344,7 +344,7 @@ screenshot and never drops the selection. The next mode opens over the same imag
 | --- | --- | --- |
 | Search area → Translate screen | Only the area is read and translated, the rest of the screen dimmed; **Whole screen** on its toolbar extends it to the whole screen | The whole screen, as from its shortcut |
 | Search area → Snapshot | Snapshot over the same image (`Modes::Host::snapshot`); the area becomes its first card at once (read and translated as a region selected with Shift) | Snapshot over the same image |
-| Snapshot → Search area, Translate screen | The chosen words (or the active card's words), with 8 px around them | No selection |
+| Snapshot → Search area, Translate screen | The chosen words (or the active card's words), with 8 px around them; a card that came from another mode keeps that area exactly, so switching back and forth never moves or grows it | No selection |
 | Translate screen → Search area, Snapshot | The translated area, or the block clicked last | No selection |
 
 The switcher's tooltips say what each mode does with or without a selection
