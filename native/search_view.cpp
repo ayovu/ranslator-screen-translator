@@ -236,8 +236,20 @@ class WebView final : public View {
                             });
     }
     QUrl url() const override { return page ? page->url() : QUrl(); }
-    bool canGoBack() const override { return page && page->history()->canGoBack(); }
-    void back() override { page->triggerAction(QWebEnginePage::Back); }
+    QList<QUrl> historyUrls() const override {
+        QList<QUrl> urls;
+        if (page)
+            for (const auto &item : page->history()->items())
+                urls << item.url();
+        return urls;
+    }
+    int historyIndex() const override { return page ? page->history()->currentItemIndex() : -1; }
+    void goTo(int index) override {
+        auto *history = page ? page->history() : nullptr;
+        if (history && index >= 0 && index < history->count() &&
+            index != history->currentItemIndex())
+            history->goToItem(history->itemAt(index));
+    }
     void reload() override { page->triggerAction(QWebEnginePage::Reload); }
     void clearHistory() override { page->history()->clear(); }
     QStringList cookieDomains(const QString &name) const override {

@@ -109,6 +109,10 @@ bool receive(const QJsonObject &message);
 // Opens a search saved in History ({engine, url, image}): in the results panel over a new
 // frozen screen, or in the browser when the panel is not available.
 void reopen(const QJsonObject &saved);
+// Results that stepped aside when one of them went to the browser: start() and resume() bring
+// them back (tray: Back to search results) until a new Search area starts.
+bool resumable();
+void resume();
 void addSettings(const Modes::SettingsPage &page, const QJsonObject &options);
 } // namespace VisualSearch
 
