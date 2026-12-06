@@ -16,6 +16,7 @@
 #include "portal.hpp"
 #include "reader.hpp"
 #include "shortcut_recorder.hpp"
+#include "timing.hpp"
 #include "x11.hpp"
 #ifdef Q_OS_MACOS
 #include "macos.hpp"
@@ -3970,6 +3971,7 @@ class Window : public GlassWindow {
             showCaptureError(UiText::tr("Could not open screenshot."));
             return;
         }
+        Timing::mark("screenshot decoded");
         auto *screen = Capture::imageScreen(
             img, targetScreen ? targetScreen : Capture::fallbackScreen(), imageMetadata);
         if (purpose != "snapshot") {
@@ -3994,7 +3996,9 @@ class Window : public GlassWindow {
             noteModeStart();
             closeSnapshots();
             hideForMode();
+            Timing::mark("mode starting");
             Modes::captured(purpose, shot, screen);
+            Timing::mark("mode started");
             // A mode that could not open its view (such as an empty image) has ended.
             scheduleModeReturn();
             return;
@@ -4043,6 +4047,7 @@ class Window : public GlassWindow {
             overlay->setFocus();
         }
         send({{"type", "ocr"}, {"path", screenshotPath}});
+        Timing::mark("snapshot shown, text recognition requested");
     }
     // One Snapshot view of the current session on `output`.
     SnapshotView *addSnapshotView(const QImage &image, QScreen *output) {
@@ -4175,6 +4180,7 @@ class Window : public GlassWindow {
             captureCancelled();
             return;
         }
+        Timing::mark("screenshot in memory");
         const auto path = shots.filePath(QUuid::createUuid().toString(QUuid::Id128) + ".png");
         if (ensureShots() && captured.save(path))
             loadCaptured(path, false, config["capture_mode"].toString() == "desktop");
@@ -4228,6 +4234,7 @@ class Window : public GlassWindow {
         capturePurpose = purpose;
         captureInFlight = true;
         captureStarted.start();
+        Timing::begin("capture " + purpose.toUtf8());
         // Open mode overlays (Translate screen, Search screen area) must not be in the new shot.
         captureNeedsFrameDelay = Modes::closeOverlays() || !openOwnWindows().isEmpty() ||
                                  (quick && quick->isVisible()) || (overlay && overlay->isVisible());
@@ -4384,21 +4391,24 @@ class Window : public GlassWindow {
                 spectacleFailed(generation, mode, failure, *errors);
                 return;
             }
+            Timing::mark("spectacle exited");
             // Exit code 0 can precede the file (for example a hand-off to another Spectacle
             // instance), so wait for a complete image instead of checking once.
             Capture::waitForImage(
                 this, path, mode == "region" ? 600 : 3000,
                 [this, generation, path, mode, errors](bool ready) {
                     if (generation == captureGeneration) {
-                        if (ready)
+                        if (ready) {
+                            Timing::mark("screenshot file ready");
                             loadCaptured(path, mode != "desktop", mode == "desktop");
-                        else if (mode == "region")
+                        } else if (mode == "region") {
                             captureCancelled(); // Esc in Spectacle's area selector.
-                        else
+                        } else {
                             spectacleFailed(
                                 generation, mode,
                                 UiText::tr("Spectacle finished without saving a screenshot."),
                                 *errors);
+                        }
                     }
                     QFile::remove(path);
                 });
@@ -4422,6 +4432,7 @@ class Window : public GlassWindow {
                 process->kill();
             }
         });
+        Timing::mark("spectacle starting");
         process->start(command.program, command.arguments);
     }
     void spectacleFailed(unsigned generation, const QString &mode, const QString &failure,
@@ -7084,6 +7095,7 @@ class Window : public GlassWindow {
                                                              : UiText::tr("Ready")));
             setStatus(listenStatus());
         } else if (type == "ocr") {
+            Timing::mark("snapshot words received");
             working(false);
             const auto path = value["path"].toString();
             for (const auto &target : ocrTargets.take(path)) {
@@ -7312,6 +7324,7 @@ extern "C" int ranslator_ui_run(const char *settings, Callback cb, bool backgrou
         for (auto it = launchContext.begin(); it != launchContext.end(); ++it)
             startup.insert(it.key(), it.value());
         QTimer::singleShot(0, window, [startup, background] {
+            Timing::wallClock("startup ready");
             send({{"type", "ready"}});
             if (startup.contains("_image") || startup.contains("_quit") ||
                 startup.contains("_settings") || startup.contains("_window") ||

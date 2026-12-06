@@ -5,6 +5,7 @@
 #include "design.hpp"
 #include "i18n.hpp"
 #include "modes.hpp"
+#include "timing.hpp"
 #include "visual_search.hpp"
 
 #include <QAbstractButton>
@@ -1448,6 +1449,8 @@ struct Panel::Private {
     // --- Stages -----------------------------------------------------------------------
     void arm(Result *r) { r->timer.start(stageTimeout); }
     void setState(Result *r, State state, const QString &title = {}, const QString &detail = {}) {
+        if (state == State::Showing && r->state != State::Showing)
+            Timing::mark("search results showing");
         r->state = state;
         r->title = title;
         r->detail = detail;
@@ -2132,6 +2135,7 @@ void Panel::search(const QImage &image, const QString &engine, const QRectF &are
     // A collapsed panel, which the user collapsed or which stepped aside for this selection,
     // opens again away from it, unless the user chose its edge.
     const bool away = d->collapsed && dock == Dock::Auto;
+    Timing::begin("search " + engine.toUtf8());
     auto *r = d->add(image, engine, area);
     // Current before the panel opens, so it opens on the side away from this area.
     d->current = r;

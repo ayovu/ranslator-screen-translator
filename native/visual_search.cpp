@@ -14,6 +14,7 @@
 #include "i18n.hpp"
 #include "screen_translate.hpp"
 #include "search_panel.hpp"
+#include "timing.hpp"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -1318,6 +1319,7 @@ void captured(const QImage &image, QScreen *screen, const QRect &selection) {
     if (Modes::host().config)
         options = Modes::host().config()["modes"].toObject()["visual_search"].toObject();
     current = new Overlay(image, screen, options);
+    Timing::mark("visual search overlay shown");
     if (!saved.isEmpty())
         current->reopen(saved);
     else if (!selection.isEmpty())

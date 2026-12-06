@@ -10,6 +10,7 @@
 #include "i18n.hpp"
 #include "language_picker.hpp"
 #include "modes.hpp"
+#include "timing.hpp"
 
 #include <QtWidgets>
 #include <algorithm>
@@ -1003,6 +1004,7 @@ class ScreenTranslateView : public QWidget, BlockCanvas {
         if (!files.darkPath.isEmpty())
             message["dark_path"] = files.darkPath;
         Modes::host().send(message);
+        Timing::mark("screen translate request sent");
         updateAnimation();
         update();
     }
@@ -1553,6 +1555,7 @@ class ScreenTranslateView : public QWidget, BlockCanvas {
             return true; // Late results of an earlier target or a closed overlay.
         const auto type = message["type"].toString();
         if (type == "screen_translate_blocks") {
+            Timing::mark("screen translate blocks received");
             readBlocks(message);
             chooseToolbarPlace();
             setAccessibleDescription(allText(true));
@@ -1561,6 +1564,7 @@ class ScreenTranslateView : public QWidget, BlockCanvas {
             readBlock(message);
             updateProgress();
         } else if (type == "screen_translate_done") {
+            Timing::mark("screen translate done");
             finished = true;
             updateProgress();
             // Laying out the translations allocated and freed many temporary images.
@@ -1777,6 +1781,7 @@ void captured(const QImage &image, QScreen *screen, const QRect &area) {
         std::max(image.devicePixelRatio(), screen ? screen->devicePixelRatio() : 1.0);
     const QRect translated = area.intersected(image.rect());
     const auto files = writeOcrImages(image, translated, ratio);
+    Timing::mark("screen translate images written");
     if (!files.valid()) {
         if (host.status)
             host.status(UiText::tr("Could not prepare screenshot."));
@@ -1786,6 +1791,7 @@ void captured(const QImage &image, QScreen *screen, const QRect &area) {
     current = view;
     QObject::connect(view, &QObject::destroyed, qApp, [] { releaseMemory(); });
     Capture::showOnScreen(view, screen, true);
+    Timing::mark("screen translate overlay shown");
     view->raise();
     view->activateWindow();
     view->setFocus();
