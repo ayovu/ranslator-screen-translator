@@ -84,6 +84,18 @@ pub fn watch_selection(
     Ok(SelectionWatch { cancel, stopped })
 }
 
+/// Puts `text` on the clipboard through Wayland data control, which works while no Ranslator
+/// window has keyboard focus (a Wayland client needs focus to set the clipboard itself). A
+/// background thread offers the text until something else is copied.
+pub fn copy_text(text: &str) -> Result<()> {
+    use wl_clipboard_rs::copy::{MimeType, Options, Source};
+    Options::new().copy(
+        Source::Bytes(text.as_bytes().to_vec().into_boxed_slice()),
+        MimeType::Text,
+    )?;
+    Ok(())
+}
+
 /// Reads a selection offer for up to two seconds; `None` when it is incomplete or stopped.
 fn read_offer(mut pipe: impl Read + AsRawFd, stop: &AtomicBool) -> Option<Vec<u8>> {
     let fd = pipe.as_raw_fd();

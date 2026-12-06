@@ -36,6 +36,14 @@ struct Host {
     std::function<void(QString purpose)> capture;
     // Shows the translator with this source text and translates it.
     std::function<void(QString text)> translateText;
+    // Dictation: as translateText, but History records the translation as dictated. Falls back
+    // to translateText when unset.
+    std::function<void(QString text)> translateDictated;
+    // Dictation: translates `text` (spoken in `source`, or "auto") the way a selection is
+    // translated, in the compact popup. Returns false when the open translator shows it instead.
+    std::function<bool(QString text, QString source)> translateInPopup;
+    // The translator's source language: "auto" or a language code.
+    std::function<QString()> sourceLanguage;
     // Shows a finished translation (a history entry: source_text, text, source, target,
     // requested_source, requested_target, provider) in the translator without a new request.
     std::function<void(QJsonObject entry)> showTranslation;

@@ -109,8 +109,9 @@ void addSettings(const SettingsPage &original, const QJsonObject &config) {
         {"visual_search",
          UiText::tr("Select part of the screen to look it up: search the picture, or the text "
                     "in it, in your web browser.")},
-        {"dictate", UiText::tr("Speak instead of typing: your words appear in the translator. "
-                               "Speech is recognized on this computer.")}};
+        {"dictate", UiText::tr("Speak instead of typing. Press the microphone, speak, then pause: "
+                               "your words are transcribed on this computer and translated. "
+                               "Needs a speech-to-text engine such as Voxtype or whisper.cpp.")}};
     for (const auto &[id, description] : list) {
         // The mode's name and its switch share one heading row, so no sentence has to wrap the
         // name ("Enable …" cannot be translated with the right grammatical case).

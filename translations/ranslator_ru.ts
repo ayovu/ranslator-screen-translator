@@ -1120,6 +1120,18 @@
     </message>
     <message>
         <location line="+2"/>
+        <source>The longest dictation must be between 10 seconds and 10 minutes.</source>
+        <extracomment>src/modes/dictate.rs</extracomment>
+        <translation>Самая длинная диктовка должна длиться от 10 секунд до 10 минут.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The pause that ends dictation must be between 0.8 and 5 seconds.</source>
+        <extracomment>src/modes/dictate.rs</extracomment>
+        <translation>Пауза, завершающая диктовку, должна быть от 0,8 до 5 секунд.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
         <source>The recording is not a 16 kHz WAV and ffmpeg could not convert it. Install ffmpeg.</source>
         <extracomment>src/modes/dictate.rs</extracomment>
         <translation>Запись не в формате WAV 16 кГц, и ffmpeg не смог её преобразовать. Установите ffmpeg.</translation>
@@ -1129,6 +1141,12 @@
         <source>The recording path is invalid.</source>
         <extracomment>src/modes/dictate.rs</extracomment>
         <translation>Неверный путь к записи.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The text could not be copied to the clipboard.</source>
+        <extracomment>src/modes/dictate.rs</extracomment>
+        <translation>Не удалось скопировать текст в буфер обмена.</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -1153,6 +1171,12 @@
         <source>not a WAV file</source>
         <extracomment>src/modes/dictate.rs</extracomment>
         <translation>это не файл WAV</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>this desktop offers no clipboard to background apps</source>
+        <extracomment>src/modes/dictate.rs</extracomment>
+        <translation>эта среда не даёт фоновым приложениям доступ к буферу обмена</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -1802,8 +1826,7 @@
         <translation>Выберите область снимка</translation>
     </message>
     <message>
-        <location filename="../native/dictate.cpp" line="+78"/>
-        <location line="+16"/>
+        <location filename="../native/dictate.cpp" line="+120"/>
         <source>No microphone recorder was found. Install PipeWire&apos;s pw-record (pipewire), parecord (pulseaudio-utils) or arecord (alsa-utils).</source>
         <translation>Не найдена программа записи с микрофона. Установите pw-record (pipewire), parecord (pulseaudio-utils) или arecord (alsa-utils).</translation>
     </message>
@@ -1820,32 +1843,31 @@
         <translation type="vanished">Запись с микрофона остановлена: %1</translation>
     </message>
     <message>
-        <location line="+127"/>
-        <location line="+539"/>
+        <location line="+270"/>
+        <location line="+8"/>
         <location filename="../native/modes.cpp" line="+24"/>
         <source>Dictate</source>
         <translation>Диктовка</translation>
     </message>
     <message>
-        <location line="-538"/>
         <source>Dictate: speak, and Ranslator types and translates it</source>
-        <translation>Диктовка: говорите, а Ranslator запишет и переведёт</translation>
+        <translation type="vanished">Диктовка: говорите, а Ranslator запишет и переведёт</translation>
     </message>
     <message>
-        <location line="+50"/>
+        <location line="+65"/>
         <source>Microphone level</source>
         <translation>Уровень микрофона</translation>
     </message>
     <message>
-        <location line="+93"/>
+        <location line="+110"/>
         <location line="+1"/>
         <location filename="../native/history.cpp" line="+27"/>
         <source>Dictation</source>
         <translation>Диктовка</translation>
     </message>
     <message>
-        <location line="+45"/>
-        <location filename="../native/ui.cpp" line="+5865"/>
+        <location line="+39"/>
+        <location filename="../native/ui.cpp" line="+5867"/>
         <source>Stop</source>
         <translation>Стоп</translation>
     </message>
@@ -1855,112 +1877,96 @@
         <translation>Остановить и распознать</translation>
     </message>
     <message>
-        <location line="+6"/>
-        <location line="+1"/>
+        <location line="+46"/>
         <source>Cancel dictation</source>
         <translation>Отменить диктовку</translation>
     </message>
     <message>
-        <location line="+23"/>
         <source>Listening…</source>
-        <translation>Слушаю…</translation>
+        <translation type="vanished">Слушаю…</translation>
     </message>
     <message>
-        <location line="+3"/>
         <source>Pause to finish · Esc to cancel</source>
-        <translation>Пауза — готово · Esc — отмена</translation>
+        <translation type="vanished">Пауза — готово · Esc — отмена</translation>
     </message>
     <message>
-        <location line="+1"/>
         <source>Press Stop when done · Esc to cancel</source>
-        <translation>«Стоп» — готово · Esc — отмена</translation>
+        <translation type="vanished">«Стоп» — готово · Esc — отмена</translation>
     </message>
     <message>
-        <location line="+2"/>
         <source>Pause to finish</source>
-        <translation>Сделайте паузу, чтобы закончить</translation>
+        <translation type="vanished">Сделайте паузу, чтобы закончить</translation>
     </message>
     <message>
-        <location line="+1"/>
         <source>Press Stop when done</source>
-        <translation>Нажмите «Стоп», когда закончите</translation>
+        <translation type="vanished">Нажмите «Стоп», когда закончите</translation>
     </message>
     <message>
-        <location line="+9"/>
+        <location line="+36"/>
         <source>Transcribing…</source>
         <translation>Распознаю речь…</translation>
     </message>
     <message>
-        <location line="+12"/>
+        <location line="+35"/>
         <source>Dictation failed</source>
         <translation>Ошибка диктовки</translation>
     </message>
     <message>
-        <location line="+288"/>
+        <location line="-335"/>
         <source>Stop dictation</source>
         <translation>Остановить диктовку</translation>
     </message>
     <message>
-        <location line="+99"/>
         <source>The recording is too short. Speak after the pill appears.</source>
-        <translation>Запись слишком короткая. Начинайте говорить, когда появится индикатор.</translation>
+        <translation type="vanished">Запись слишком короткая. Начинайте говорить, когда появится индикатор.</translation>
     </message>
     <message>
-        <location line="+10"/>
+        <location line="+880"/>
         <source>The recording could not be saved in %1.</source>
         <translation>Не удалось сохранить запись в %1.</translation>
     </message>
     <message>
-        <location line="+6"/>
         <source>Speech to text runs on this computer</source>
-        <translation>Распознавание речи выполняется на этом компьютере</translation>
+        <translation type="vanished">Распознавание речи выполняется на этом компьютере</translation>
     </message>
     <message>
-        <location line="+94"/>
-        <location line="+216"/>
-        <location line="+33"/>
+        <location line="+550"/>
+        <location line="+60"/>
         <location filename="../native/ui.cpp" line="-1231"/>
         <location line="+258"/>
         <source>Custom command</source>
         <translation>Своя команда</translation>
     </message>
     <message>
-        <location line="-245"/>
         <source>%1: %2 with %3</source>
-        <translation>%1: %2 с %3</translation>
+        <translation type="vanished">%1: %2 с %3</translation>
     </message>
     <message>
-        <location line="+3"/>
         <source>%1: %2</source>
-        <translation>%1: %2</translation>
+        <translation type="vanished">%1: %2</translation>
     </message>
     <message>
-        <location line="+2"/>
         <source>%1: no ggml model found</source>
-        <translation>%1: модель ggml не найдена</translation>
+        <translation type="vanished">%1: модель ggml не найдена</translation>
     </message>
     <message>
-        <location line="+2"/>
         <source>%1: not set</source>
-        <translation>%1: не задано</translation>
+        <translation type="vanished">%1: не задано</translation>
     </message>
     <message>
-        <location line="+2"/>
         <source>%1: not found</source>
-        <translation>%1: не найдено</translation>
+        <translation type="vanished">%1: не найдено</translation>
     </message>
     <message>
-        <location line="+2"/>
         <source>%1 (in use)</source>
-        <translation>%1 (используется)</translation>
+        <translation type="vanished">%1 (используется)</translation>
     </message>
     <message>
-        <location line="+4"/>
         <source>No engine is ready with the saved settings.</source>
-        <translation>С сохранёнными настройками нет готового движка.</translation>
+        <translation type="vanished">С сохранёнными настройками нет готового движка.</translation>
     </message>
     <message>
-        <location line="+19"/>
+        <location line="-277"/>
         <source>Ranslator can&apos;t reach the audio server (PipeWire or PulseAudio). Check that sound is running, then try again.</source>
         <translation>Ranslator не может подключиться к звуковому серверу (PipeWire или PulseAudio). Проверьте, что звук работает, и попробуйте снова.</translation>
     </message>
@@ -1980,27 +1986,37 @@
         <translation>Микрофон не найден. Подключите его или выберите устройство ввода в настройках звука.</translation>
     </message>
     <message>
-        <location line="+82"/>
+        <location line="+87"/>
         <source>Still transcribing the last dictation…</source>
         <translation>Ещё распознаётся предыдущая диктовка…</translation>
     </message>
     <message>
-        <location line="+27"/>
+        <location line="+38"/>
         <source>No speech was recognized.</source>
         <translation>Речь не распознана.</translation>
     </message>
     <message>
-        <location line="+56"/>
+        <location line="+79"/>
         <source>Automatic</source>
         <translation>Автоматически</translation>
     </message>
     <message>
         <location line="+5"/>
+        <source>Automatic uses Voxtype when it is installed, then whisper.cpp with a model, then your custom command.</source>
+        <translation>«Автоматически» использует Voxtype, если он установлен, затем whisper.cpp с моделью, затем собственную команду.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
         <source>Speech-to-text engine</source>
         <translation>Движок распознавания речи</translation>
     </message>
     <message>
-        <location line="+7"/>
+        <location line="+12"/>
+        <source>Looks again for the engines the saved settings use. Save first after changing them.</source>
+        <translation>Снова ищет движки, указанные в сохранённых настройках. Изменив настройки, сначала сохраните их.</translation>
+    </message>
+    <message>
+        <location line="+19"/>
         <source>Found automatically</source>
         <translation>Определяется автоматически</translation>
     </message>
@@ -2010,7 +2026,7 @@
         <translation>Выбрать…</translation>
     </message>
     <message>
-        <location line="+3"/>
+        <location line="+4"/>
         <source>whisper.cpp model</source>
         <translation>Модель whisper.cpp</translation>
     </message>
@@ -2029,45 +2045,43 @@
         <translation type="vanished">auto или код языка, например en, de или ja</translation>
     </message>
     <message>
-        <location line="+42"/>
+        <location line="+27"/>
         <location line="+4"/>
         <source>Spoken language</source>
         <translation>Язык речи</translation>
     </message>
     <message>
-        <location line="+2"/>
         <source>Translate after dictation</source>
-        <translation>Переводить после диктовки</translation>
+        <translation type="vanished">Переводить после диктовки</translation>
     </message>
     <message>
-        <location line="+4"/>
+        <location line="+7"/>
         <source>Stop listening after a pause</source>
         <translation>Останавливать запись после паузы</translation>
     </message>
     <message>
-        <location line="-36"/>
+        <location line="-23"/>
         <source>The custom command is run without a shell: {wav} is replaced by a 16 kHz mono WAV file and {language} by the spoken language. It prints the text.</source>
         <translation>Своя команда запускается без оболочки: {wav} заменяется WAV-файлом (16 кГц, моно), а {language} — языком речи. Команда должна вывести текст.</translation>
     </message>
     <message>
-        <location line="+7"/>
         <source>Check engines</source>
-        <translation>Проверить движки</translation>
+        <translation type="vanished">Проверить движки</translation>
     </message>
     <message>
-        <location line="+5"/>
         <source>Checks the saved settings for installed engines.</source>
-        <translation>Ищет установленные движки по сохранённым настройкам.</translation>
+        <translation type="vanished">Ищет установленные движки по сохранённым настройкам.</translation>
     </message>
     <message>
-        <location line="+6"/>
+        <location line="-56"/>
+        <location line="+16"/>
         <source>Looking for speech-to-text engines…</source>
         <translation>Поиск движков распознавания речи…</translation>
     </message>
     <message>
         <location filename="../native/language_picker.cpp" line="+404"/>
         <location filename="../native/ui.cpp" line="-385"/>
-        <location line="+1842"/>
+        <location line="+1856"/>
         <source>Languages</source>
         <translation>Языки</translation>
     </message>
@@ -2124,7 +2138,7 @@
     <message>
         <location filename="../native/modes.cpp" line="-4"/>
         <location line="+24"/>
-        <location filename="../native/ui.cpp" line="-445"/>
+        <location filename="../native/ui.cpp" line="-459"/>
         <source>Translate screen</source>
         <translation>Перевести экран</translation>
     </message>
@@ -2218,13 +2232,14 @@
         <translation>Чтение экрана…</translation>
     </message>
     <message>
-        <location line="-555"/>
+        <location filename="../native/dictate.cpp" line="-1140"/>
+        <location filename="../native/screen_translate.cpp" line="-555"/>
         <location line="+152"/>
-        <location filename="../native/ui.cpp" line="-4237"/>
+        <location filename="../native/ui.cpp" line="-4239"/>
         <location line="+742"/>
         <location line="+128"/>
         <location line="+60"/>
-        <location line="+1180"/>
+        <location line="+1182"/>
         <source>Translating…</source>
         <translation>Перевод…</translation>
     </message>
@@ -2233,7 +2248,7 @@
         <translation type="vanished">Перевод скопирован</translation>
     </message>
     <message>
-        <location line="+154"/>
+        <location filename="../native/screen_translate.cpp" line="+154"/>
         <source>Copy original</source>
         <translation>Копировать оригинал</translation>
     </message>
@@ -2367,8 +2382,8 @@
         <translation>Рабочий стол перехватил это сочетание. Попробуйте другое или нажмите Esc.</translation>
     </message>
     <message>
-        <location filename="../native/dictate.cpp" line="+10"/>
-        <location filename="../native/ui.cpp" line="-4383"/>
+        <location filename="../native/dictate.cpp" line="+1198"/>
+        <location filename="../native/ui.cpp" line="-4385"/>
         <source>Type to search by name or ISO code, or choose from the list.</source>
         <translation>Введите название или код ISO либо выберите язык из списка.</translation>
     </message>
@@ -2530,7 +2545,7 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="-290"/>
-        <location filename="../native/ui.cpp" line="+3669"/>
+        <location filename="../native/ui.cpp" line="+3671"/>
         <source>History</source>
         <translation>История</translation>
     </message>
@@ -2670,7 +2685,7 @@ They stay on this computer.</source>
         <translation>История очищена</translation>
     </message>
     <message>
-        <location filename="../native/ui.cpp" line="-5847"/>
+        <location filename="../native/ui.cpp" line="-5849"/>
         <source>Detected source: %1. Choose a language to correct this estimate.</source>
         <translation>Определён язык: %1. Выберите язык, если он определён неверно.</translation>
     </message>
@@ -2709,13 +2724,13 @@ They stay on this computer.</source>
         <location line="+159"/>
         <location line="+67"/>
         <location line="+677"/>
-        <location line="+2669"/>
+        <location line="+2671"/>
         <location line="+72"/>
         <source>TRANSLATION</source>
         <translation>ПЕРЕВОД</translation>
     </message>
     <message>
-        <location line="-5362"/>
+        <location line="-5364"/>
         <location line="+95"/>
         <source>Read this translation full screen</source>
         <translation>Открыть этот перевод на весь экран</translation>
@@ -2937,13 +2952,13 @@ They stay on this computer.</source>
     <message>
         <location line="+41"/>
         <location line="+1827"/>
-        <location line="+3817"/>
-        <location line="+266"/>
+        <location line="+3833"/>
+        <location line="+272"/>
         <source>COULD NOT TRANSLATE</source>
         <translation>НЕ УДАЛОСЬ ПЕРЕВЕСТИ</translation>
     </message>
     <message>
-        <location line="-5579"/>
+        <location line="-5601"/>
         <source>Move the snapshot toolbar</source>
         <translation>Переместить панель снимка</translation>
     </message>
@@ -2977,13 +2992,13 @@ They stay on this computer.</source>
     <message>
         <location filename="../native/screen_translate.cpp" line="+102"/>
         <location filename="../native/ui.cpp" line="+95"/>
-        <location line="+5151"/>
+        <location line="+5237"/>
         <location filename="../native/visual_search.cpp" line="+192"/>
         <source>%1 is turned off. Enable it in Settings → Modes.</source>
         <translation>Режим «%1» выключен. Включите его в разделе «Настройки → Режимы».</translation>
     </message>
     <message>
-        <location filename="../native/ui.cpp" line="-4658"/>
+        <location filename="../native/ui.cpp" line="-4744"/>
         <source>Could not prepare this region. Select again to retry.</source>
         <translation>Не удалось подготовить эту область. Выделите её ещё раз.</translation>
     </message>
@@ -3003,25 +3018,29 @@ They stay on this computer.</source>
         <translation>Выделите текст · Чтение экрана…</translation>
     </message>
     <message>
+        <location filename="../native/dictate.cpp" line="-1285"/>
+        <location line="+69"/>
+        <location line="+13"/>
+        <location line="+9"/>
         <location filename="../native/history.cpp" line="-300"/>
         <location filename="../native/ui.cpp" line="-35"/>
-        <location line="+2287"/>
+        <location line="+2289"/>
         <source>Cancel</source>
         <translation>Отмена</translation>
     </message>
     <message>
-        <location filename="../native/ui.cpp" line="-2287"/>
+        <location filename="../native/ui.cpp" line="-2289"/>
         <source>Leave the snapshot (Esc)</source>
         <translation>Закрыть снимок (Esc)</translation>
     </message>
     <message>
         <location line="-49"/>
-        <location line="+2325"/>
+        <location line="+2327"/>
         <source>Select all</source>
         <translation>Выделить всё</translation>
     </message>
     <message>
-        <location line="-2324"/>
+        <location line="-2326"/>
         <source>Select all recognized text (Ctrl+A)</source>
         <translation>Выделить весь распознанный текст (Ctrl+A)</translation>
     </message>
@@ -3038,12 +3057,12 @@ They stay on this computer.</source>
     <message>
         <location line="-768"/>
         <location line="+2255"/>
-        <location line="+1543"/>
+        <location line="+1545"/>
         <source>Translate selection</source>
         <translation>Перевести выделенное</translation>
     </message>
     <message>
-        <location line="-3796"/>
+        <location line="-3798"/>
         <source>Translate the selected words (Enter)</source>
         <translation>Перевести выделенные слова (Enter)</translation>
     </message>
@@ -3172,12 +3191,12 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+91"/>
-        <location line="+1179"/>
+        <location line="+1181"/>
         <source>TRANSLATING</source>
         <translation>ПЕРЕВОД…</translation>
     </message>
     <message>
-        <location line="-657"/>
+        <location line="-659"/>
         <source>Waiting for the system… Approve its permission dialog if shown.</source>
         <translation>Ожидание системы… Подтвердите запрос разрешения, если он появится.</translation>
     </message>
@@ -3198,13 +3217,13 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+3121"/>
+        <location line="+3123"/>
         <location line="+12"/>
         <source>Start at login</source>
         <translation>Запуск при входе</translation>
     </message>
     <message>
-        <location line="-3715"/>
+        <location line="-3717"/>
         <location line="+608"/>
         <source>Translate into %1; use %2 when the source already matches. Choose a language to override.</source>
         <translation>Перевод на %1; на %2, если текст уже на этом языке. Выберите язык, чтобы изменить.</translation>
@@ -3218,13 +3237,13 @@ They stay on this computer.</source>
         <location line="-1866"/>
         <location line="+804"/>
         <location line="+1062"/>
-        <location line="+2742"/>
+        <location line="+2744"/>
         <location filename="../native/visual_search.cpp" line="-167"/>
         <source>Translate</source>
         <translation>Перевести</translation>
     </message>
     <message>
-        <location line="-4604"/>
+        <location line="-4606"/>
         <source>Translate all recognized text</source>
         <translation>Перевести весь распознанный текст</translation>
     </message>
@@ -3276,21 +3295,21 @@ They stay on this computer.</source>
         <translation>Выделите текст и нажмите %1</translation>
     </message>
     <message>
-        <location line="+22"/>
+        <location line="+23"/>
         <source>Select, paste, or type something to translate.</source>
         <translation>Выделите, вставьте или введите текст для перевода.</translation>
     </message>
     <message>
         <location line="+10"/>
-        <location line="+2239"/>
-        <location line="+689"/>
+        <location line="+2240"/>
+        <location line="+709"/>
         <source>Your words,
 in another language.</source>
         <translation>Ваши слова —
 на другом языке.</translation>
     </message>
     <message>
-        <location line="-2856"/>
+        <location line="-2876"/>
         <source>Image is invalid or exceeds 120 megapixels.</source>
         <translation>Изображение повреждено или больше 120 мегапикселей.</translation>
     </message>
@@ -3558,15 +3577,15 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Переводчик переводит текст вскоре после того, как вы перестанете печатать. %1 переводит сразу.</translation>
     </message>
     <message>
-        <location line="-1045"/>
-        <location line="+117"/>
+        <location line="-1047"/>
+        <location line="+119"/>
         <location line="+969"/>
-        <location line="+1768"/>
+        <location line="+1782"/>
         <source>Translation</source>
         <translation>Перевод</translation>
     </message>
     <message>
-        <location line="-5270"/>
+        <location line="-5286"/>
         <source>Select text · Hold Shift for several · Esc to leave</source>
         <translation>Выделите текст · Shift — несколько · Esc — выход</translation>
     </message>
@@ -3606,12 +3625,12 @@ Try again, or choose another method in Settings → Text recognition.</source>
     <message>
         <location line="+13"/>
         <location line="+1"/>
-        <location line="+4006"/>
+        <location line="+4028"/>
         <source>Waiting for a selection…</source>
         <translation>Жду выделения…</translation>
     </message>
     <message>
-        <location line="-3708"/>
+        <location line="-3730"/>
         <source>Restarting Ranslator…</source>
         <translation>Перезапуск Ranslator…</translation>
     </message>
@@ -3741,7 +3760,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Нажмите %1, затем выделите текст в любом приложении</translation>
     </message>
     <message>
-        <location line="+249"/>
+        <location line="+251"/>
         <source>This desktop does not share the current selection. Use Translate next selection or Snapshot instead.</source>
         <translation>Этот рабочий стол не передаёт текущее выделение. Используйте «Перевести следующее выделение» или «Снимок».</translation>
     </message>
@@ -4038,14 +4057,14 @@ Try again, or choose another method in Settings → Text recognition.</source>
         </translation>
     </message>
     <message>
-        <location line="-1465"/>
-        <location line="+1479"/>
-        <location line="+1416"/>
+        <location line="-1467"/>
+        <location line="+1481"/>
+        <location line="+1430"/>
         <source>Shortcuts</source>
         <translation>Комбинации клавиш</translation>
     </message>
     <message>
-        <location line="-1415"/>
+        <location line="-1429"/>
         <source>Start each tool from any app with a key combination.</source>
         <translation>Запускайте инструменты из любого приложения комбинацией клавиш.</translation>
     </message>
@@ -4072,8 +4091,8 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <location filename="../native/history.cpp" line="-646"/>
         <location filename="../native/modes.cpp" line="+20"/>
         <location line="+0"/>
-        <location filename="../native/ui.cpp" line="-2386"/>
-        <location line="+1543"/>
+        <location filename="../native/ui.cpp" line="-2388"/>
+        <location line="+1545"/>
         <location line="+124"/>
         <location line="+834"/>
         <location line="+3"/>
@@ -4171,12 +4190,12 @@ Try again, or choose another method in Settings → Text recognition.</source>
     </message>
     <message>
         <location line="+7"/>
-        <location line="+1300"/>
+        <location line="+1314"/>
         <source>Text recognition</source>
         <translation>Распознавание текста</translation>
     </message>
     <message>
-        <location line="-1299"/>
+        <location line="-1313"/>
         <source>How Snapshot captures the screen and reads its text.</source>
         <translation>Как «Снимок» захватывает экран и распознаёт текст.</translation>
     </message>
@@ -4322,7 +4341,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Язык интерфейса</translation>
     </message>
     <message>
-        <location line="-2050"/>
+        <location line="-2052"/>
         <source>Translate next selection</source>
         <translation>Перевести следующее выделение</translation>
     </message>
@@ -4347,7 +4366,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Переводит всё, что вы выделяете в других приложениях, пока вы не выключите автоперевод.</translation>
     </message>
     <message>
-        <location line="+1981"/>
+        <location line="+1983"/>
         <source>Restart Ranslator to apply a new interface language. Translation languages are separate.</source>
         <translation>Перезапустите Ranslator, чтобы сменить язык интерфейса. Языки перевода настраиваются отдельно.</translation>
     </message>
@@ -4412,6 +4431,9 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Сохранить</translation>
     </message>
     <message>
+        <location filename="../native/dictate.cpp" line="-53"/>
+        <location line="+78"/>
+        <location line="+12"/>
         <location filename="../native/screen_translate.cpp" line="+279"/>
         <location filename="../native/ui.cpp" line="+1"/>
         <location filename="../native/visual_search.cpp" line="+5"/>
@@ -4439,7 +4461,8 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Чуть ближе к пониманию.</translation>
     </message>
     <message>
-        <location filename="../native/dictate.cpp" line="-854"/>
+        <location filename="../native/dictate.cpp" line="-131"/>
+        <location line="+37"/>
         <location filename="../native/ui.cpp" line="+4"/>
         <source>Open settings</source>
         <translation>Настройки</translation>
@@ -4539,7 +4562,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Автоперевод</translation>
     </message>
     <message>
-        <location line="-5821"/>
+        <location line="-5823"/>
         <source>Open Settings → Translation</source>
         <translation>Открыть раздел «Настройки → Перевод»</translation>
     </message>
@@ -4560,7 +4583,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="vanished">Снимок: заморозьте экран и выделите текст для перевода · %1</translation>
     </message>
     <message>
-        <location line="+5787"/>
+        <location line="+5789"/>
         <source>Ranslator — ready</source>
         <translation>Ranslator — готов</translation>
     </message>
@@ -4570,18 +4593,18 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Открыть переводчик</translation>
     </message>
     <message>
-        <location line="-5790"/>
+        <location line="-5792"/>
         <source>Change provider…</source>
         <translation>Сменить сервис…</translation>
     </message>
     <message>
-        <location line="+5695"/>
+        <location line="+5697"/>
         <location line="+132"/>
         <source>Open image…</source>
         <translation>Открыть изображение…</translation>
     </message>
     <message>
-        <location line="-2868"/>
+        <location line="-2870"/>
         <source>Translate text in an image</source>
         <translation>Перевести текст на изображении</translation>
     </message>
@@ -4591,7 +4614,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Изображения</translation>
     </message>
     <message>
-        <location line="+2275"/>
+        <location line="+2277"/>
         <source>Restore window size</source>
         <translation>Вернуть прежний размер</translation>
     </message>
@@ -4624,7 +4647,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Выход</translation>
     </message>
     <message>
-        <location line="+309"/>
+        <location line="+393"/>
         <source>Select some text first, then try again.</source>
         <translation>Сначала выделите текст, затем повторите.</translation>
     </message>
@@ -4634,7 +4657,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Сначала выделите текст, затем нажмите %1.</translation>
     </message>
     <message>
-        <location line="+108"/>
+        <location line="+44"/>
         <source>Ready · Change the target language to translate again.</source>
         <translation>Готово · Смените язык перевода, чтобы перевести заново.</translation>
     </message>
@@ -4658,14 +4681,14 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Автоперевод включён</translation>
     </message>
     <message>
-        <location line="-3596"/>
+        <location line="-3618"/>
         <location line="+527"/>
-        <location line="+3070"/>
+        <location line="+3092"/>
         <source>Ready</source>
         <translation>Готово</translation>
     </message>
     <message>
-        <location line="-3599"/>
+        <location line="-3621"/>
         <source>Select text in another app to translate it · Esc stops waiting</source>
         <translation>Выделите текст в другом приложении, чтобы перевести его · Esc — не ждать</translation>
     </message>
@@ -4675,7 +4698,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Автоперевод включён · Esc — выключить</translation>
     </message>
     <message>
-        <location line="+3595"/>
+        <location line="+3617"/>
         <source>Ranslator — %1</source>
         <translation>Ranslator — %1</translation>
     </message>
@@ -5096,7 +5119,8 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Перевод: %1 из %2…</translation>
     </message>
     <message>
-        <location filename="../native/dictate.cpp" line="-3"/>
+        <location filename="../native/dictate.cpp" line="-39"/>
+        <location line="+35"/>
         <location filename="../native/visual_search.cpp" line="-359"/>
         <source>Try again</source>
         <translation>Повторить</translation>
@@ -5108,28 +5132,301 @@ Try again, or choose another method in Settings → Text recognition.</source>
     </message>
     <message>
         <location line="+542"/>
-        <location filename="../native/ui.cpp" line="-4750"/>
+        <location filename="../native/ui.cpp" line="-4772"/>
         <location filename="../native/visual_search.cpp" line="+332"/>
         <source>Capture mode</source>
         <translation>Режим захвата</translation>
     </message>
     <message>
-        <location filename="../native/dictate.cpp" line="+5"/>
+        <location filename="../native/dictate.cpp" line="-31"/>
         <source>Open dictation settings</source>
         <translation>Открыть настройки диктовки</translation>
     </message>
     <message>
-        <location line="-289"/>
+        <location line="-456"/>
         <source>Exit code %1</source>
         <translation>Код выхода %1</translation>
     </message>
     <message>
-        <location line="+913"/>
+        <location line="-71"/>
+        <source>your custom command</source>
+        <translation>собственная команда</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>“%1”</source>
+        <translation>«%1»</translation>
+    </message>
+    <message>
+        <location line="+193"/>
+        <source>Voxtype was not found. Install it, or choose another engine in settings.</source>
+        <translation>Voxtype не найден. Установите его или выберите другой движок в настройках.</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>whisper.cpp has no model yet. Choose a ggml model file in settings.</source>
+        <translation>Для whisper.cpp ещё нет модели. Выберите файл модели ggml в настройках.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>whisper-cli (whisper.cpp) was not found. Install it, or choose another engine in settings.</source>
+        <translation>whisper-cli (whisper.cpp) не найден. Установите его или выберите другой движок в настройках.</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>The custom command is not set. Enter it in settings.</source>
+        <translation>Собственная команда не задана. Введите её в настройках.</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>No speech-to-text engine was found. Install Voxtype, or whisper.cpp with a ggml model, or set a custom command.</source>
+        <translation>Движок распознавания речи не найден. Установите Voxtype или whisper.cpp с моделью ggml либо задайте собственную команду.</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Ready: dictation uses %1.</source>
+        <translation>Готово: для диктовки используется %1.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Not ready: %1</source>
+        <translation>Не готово: %1</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Voxtype found: %1</source>
+        <translation>Voxtype найден: %1</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Voxtype not found</source>
+        <translation>Voxtype не найден</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>whisper-cli found, model %1</source>
+        <translation>whisper-cli найден, модель %1</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>whisper-cli found, but no ggml model: choose one below</source>
+        <translation>whisper-cli найден, но модели ggml нет: выберите её ниже</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>whisper-cli (whisper.cpp) not found</source>
+        <translation>whisper-cli (whisper.cpp) не найден</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Custom command set</source>
+        <translation>Собственная команда задана</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Custom command not set</source>
+        <translation>Собственная команда не задана</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Microphone recorder: %1</source>
+        <translation>Запись с микрофона: %1</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Install Voxtype, or whisper.cpp (on Arch: whisper-cpp) and a ggml model, then press Check again.</source>
+        <translation>Установите Voxtype или whisper.cpp (в Arch: whisper-cpp) и модель ggml, затем нажмите «Проверить снова».</translation>
+    </message>
+    <message>
+        <location line="+58"/>
+        <source>Listening. Press to stop and transcribe now.</source>
+        <translation>Идёт запись. Нажмите, чтобы остановить и распознать сейчас.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Transcribing your speech…</source>
+        <translation>Распознавание речи…</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Dictation needs setup: %1 Press to set it up.</source>
+        <translation>Диктовку нужно настроить: %1 Нажмите, чтобы настроить.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Dictate: speak, then pause or press again. Your speech is transcribed on this computer, then translated.</source>
+        <translation>Диктовка: говорите, затем сделайте паузу или нажмите ещё раз. Речь распознаётся на этом компьютере, затем переводится.</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Shortcut: %1</source>
+        <translation>Сочетание клавиш: %1</translation>
+    </message>
+    <message>
+        <location line="+189"/>
+        <source>Recording time</source>
+        <translation>Время записи</translation>
+    </message>
+    <message>
+        <location line="+17"/>
+        <source>Stop listening and transcribe what you said</source>
+        <translation>Остановить запись и распознать сказанное</translation>
+    </message>
+    <message>
+        <location line="+36"/>
+        <location line="+1189"/>
+        <source>Check again</source>
+        <translation>Проверить снова</translation>
+    </message>
+    <message>
+        <location line="-1186"/>
+        <source>Set up dictation</source>
+        <translation>Настроить диктовку</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Stop without using what you said</source>
+        <translation>Остановить, не используя сказанное</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>Listening… speak now</source>
+        <translation>Слушаю… говорите</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Stops after %1 s of silence · Stop to finish now · Esc to cancel</source>
+        <translation>Остановится после %1 с тишины · «Стоп» — закончить сейчас · Esc — отменить</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Stops after %1 s of silence · Stop to finish now</source>
+        <translation>Остановится после %1 с тишины · «Стоп» — закончить сейчас</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Press Stop when you finish · Esc to cancel</source>
+        <translation>Закончив, нажмите «Стоп» · Esc — отменить</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Press Stop when you finish</source>
+        <translation>Закончив, нажмите «Стоп»</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>Transcribing with %1…</source>
+        <translation>Распознаёт %1…</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Your speech stays on this computer · Esc to cancel</source>
+        <translation>Речь не покидает этот компьютер · Esc — отменить</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Your speech stays on this computer</source>
+        <translation>Речь не покидает этот компьютер</translation>
+    </message>
+    <message>
+        <location line="+44"/>
+        <source>Dictation needs setup</source>
+        <translation>Диктовку нужно настроить</translation>
+    </message>
+    <message>
+        <location line="+245"/>
+        <source>Checking…</source>
+        <translation>Проверка…</translation>
+    </message>
+    <message>
+        <location line="+142"/>
+        <source>Speech to text is ready. Press the microphone to dictate.</source>
+        <translation>Распознавание речи готово. Нажмите на микрофон, чтобы диктовать.</translation>
+    </message>
+    <message>
+        <location line="+26"/>
+        <source>Dictation needs setup: %1</source>
+        <translation>Диктовку нужно настроить: %1</translation>
+    </message>
+    <message>
+        <location line="+109"/>
+        <source>The recording is too short. Speak after “Listening… speak now” appears.</source>
+        <translation>Запись слишком короткая. Говорите после того, как появится «Слушаю… говорите».</translation>
+    </message>
+    <message>
+        <location line="+111"/>
+        <source>Transcript copied. Paste it with %1.</source>
+        <translation>Распознанный текст скопирован. Вставьте его сочетанием %1.</translation>
+    </message>
+    <message>
+        <location line="+24"/>
+        <location line="+26"/>
+        <source>Inserted into the translator and translated.</source>
+        <translation>Вставлено в переводчик и переведено.</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Inserted into the translator.</source>
+        <translation>Вставлено в переводчик.</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Translation copied. Paste it with %1.</source>
+        <translation>Перевод скопирован. Вставьте его сочетанием %1.</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Your speech was recognized, but it could not be translated. The transcript was copied instead.</source>
+        <translation>Речь распознана, но перевести её не удалось. Вместо перевода скопирован распознанный текст.</translation>
+    </message>
+    <message>
+        <location line="+29"/>
+        <location line="+119"/>
+        <source>Test microphone</source>
+        <translation>Проверить микрофон</translation>
+    </message>
+    <message>
+        <location line="-117"/>
+        <source>Listens for %1 seconds and shows the level. Nothing is recorded or transcribed.</source>
+        <translation>Слушает %1 секунды и показывает уровень. Ничего не сохраняется и не распознаётся.</translation>
+    </message>
+    <message>
+        <location line="+45"/>
+        <source>Finish the dictation first.</source>
+        <translation>Сначала завершите диктовку.</translation>
+    </message>
+    <message>
+        <location line="+28"/>
+        <source>Stop test</source>
+        <translation>Остановить проверку</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Listening for %1 seconds… say something.</source>
+        <translation>Слушаю %1 секунды… скажите что-нибудь.</translation>
+    </message>
+    <message>
+        <location line="+16"/>
+        <source>The microphone sent no sound. Check the input device in your sound settings.</source>
+        <translation>Микрофон не передал звук. Проверьте устройство ввода в настройках звука.</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Only silence was heard. Speak louder, or check the input device and its volume in your sound settings.</source>
+        <translation>Слышна только тишина. Говорите громче или проверьте устройство ввода и его громкость в настройках звука.</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>The microphone works.</source>
+        <translation>Микрофон работает.</translation>
+    </message>
+    <message>
+        <location line="+54"/>
         <source>The microphone stopped unexpectedly. Check your sound settings, then try again.</source>
         <translation>Микрофон неожиданно перестал записывать. Проверьте настройки звука и попробуйте ещё раз.</translation>
     </message>
     <message>
-        <location line="+7"/>
+        <location line="+9"/>
         <source>No speech was recognized. Speak closer to the microphone and try again.</source>
         <translation>Речь не распознана. Говорите ближе к микрофону и попробуйте ещё раз.</translation>
     </message>
@@ -5144,7 +5441,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Распознавание речи ещё не настроено. Выберите движок в настройках или установите Voxtype или whisper.cpp.</translation>
     </message>
     <message>
-        <location line="+3"/>
+        <location line="+4"/>
         <source>The speech-to-text engine could not transcribe the recording. Try again, or choose another engine in settings.</source>
         <translation>Движку распознавания речи не удалось расшифровать запись. Попробуйте ещё раз или выберите другой движок в настройках.</translation>
     </message>
@@ -5154,8 +5451,90 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Не удалось завершить диктовку. Попробуйте ещё раз или проверьте настройки распознавания речи.</translation>
     </message>
     <message>
+        <location line="+114"/>
+        <source>The text could not be copied to the clipboard.</source>
+        <translation>Не удалось скопировать текст в буфер обмена.</translation>
+    </message>
+    <message>
+        <location line="+136"/>
+        <source>Detect automatically</source>
+        <translation>Определять автоматически</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Same as the translator&apos;s source language</source>
+        <translation>Как язык оригинала в переводчике</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Choose a language</source>
+        <translation>Выбрать язык</translation>
+    </message>
+    <message>
+        <location line="+11"/>
+        <source>Language</source>
+        <translation>Язык</translation>
+    </message>
+    <message>
+        <location line="+11"/>
+        <location line="+2"/>
+        <location line="+8"/>
+        <source>%1 s</source>
+        <translation>%1 с</translation>
+    </message>
+    <message>
+        <location line="-6"/>
+        <source>Pause length</source>
+        <translation>Длина паузы</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>%1 min</source>
+        <translation>%1 мин</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Longest recording</source>
+        <translation>Самая длинная запись</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Translate it in the translator window</source>
+        <translation>Перевести в окне переводчика</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Show the translation in the compact popup</source>
+        <translation>Показать перевод в компактном окне</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Copy the transcript</source>
+        <translation>Скопировать распознанный текст</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Copy the translation</source>
+        <translation>Скопировать перевод</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>After dictation</source>
+        <translation>После диктовки</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>For the Dictate shortcut and tray entry, used while you work in another app. The microphone buttons always put the text where you pressed them.</source>
+        <translation>Для сочетания клавиш и пункта «Диктовка» в трее, когда вы работаете в другом приложении. Кнопки микрофона всегда вставляют текст туда, где их нажали.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Translate text dictated into the translator</source>
+        <translation>Переводить текст, надиктованный в переводчик</translation>
+    </message>
+    <message>
         <location filename="../native/modes.cpp" line="+3"/>
-        <location filename="../native/ui.cpp" line="+4025"/>
+        <location filename="../native/ui.cpp" line="+4027"/>
         <source>Search area</source>
         <translation>Поиск области</translation>
     </message>
@@ -5171,11 +5550,15 @@ Try again, or choose another method in Settings → Text recognition.</source>
     </message>
     <message>
         <location line="+2"/>
-        <source>Speak instead of typing: your words appear in the translator. Speech is recognized on this computer.</source>
-        <translation>Говорите вместо того, чтобы печатать: слова появятся в переводчике. Речь распознаётся на этом компьютере.</translation>
+        <source>Speak instead of typing. Press the microphone, speak, then pause: your words are transcribed on this computer and translated. Needs a speech-to-text engine such as Voxtype or whisper.cpp.</source>
+        <translation>Говорите вместо того, чтобы печатать. Нажмите на микрофон, говорите, затем сделайте паузу: речь распознаётся на этом компьютере и переводится. Нужен движок распознавания речи, например Voxtype или whisper.cpp.</translation>
     </message>
     <message>
-        <location line="+15"/>
+        <source>Speak instead of typing: your words appear in the translator. Speech is recognized on this computer.</source>
+        <translation type="vanished">Говорите вместо того, чтобы печатать: слова появятся в переводчике. Речь распознаётся на этом компьютере.</translation>
+    </message>
+    <message>
+        <location line="+16"/>
         <source>Turn this tool on or off</source>
         <translation>Включить или выключить этот инструмент</translation>
     </message>

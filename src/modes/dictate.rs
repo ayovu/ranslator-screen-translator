@@ -3,9 +3,11 @@
 //! The interface records the microphone and sends `dictate_transcribe` with a WAV path. A
 //! worker thread normalises the audio to 16 kHz mono 16-bit WAV, runs a locally installed
 //! engine (Voxtype, whisper.cpp or a custom argv template) through the host adapter and
-//! replies `dictate_text` or `dictate_error`. `dictate_engines` reports what was found.
+//! replies `dictate_progress` (the engine that runs), then `dictate_text` or `dictate_error`.
+//! `dictate_engines` reports what was found, and `dictate_translate` translates a transcript
+//! for the "copy the translation" choice without touching the translator window.
 use super::{Context, Emitter};
-use crate::{host, process::Cancellation};
+use crate::{config::Config, history, host, process::Cancellation, provider};
 use anyhow::{Context as _, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -59,6 +61,27 @@ impl Engine {
     }
 }
 
+/// What happens to the text of a dictation started from the shortcut, the tray or the menu. A
+/// microphone button always puts the text where it was pressed (translator or quick popup).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum After {
+    /// Insert into the translator window and translate there (see `auto_translate`).
+    #[default]
+    Translator,
+    /// Translate and show the result in the compact popup.
+    Popup,
+    /// Copy the recognized text to the clipboard.
+    CopyTranscript,
+    /// Translate in the background and copy the translation to the clipboard.
+    CopyTranslation,
+}
+
+/// Bounds of the pause that ends a recording, in seconds.
+pub const SILENCE_SECONDS: std::ops::RangeInclusive<f64> = 0.8..=5.0;
+/// Bounds of the longest recording, in seconds.
+pub const MAX_SECONDS: std::ops::RangeInclusive<u32> = 10..=600;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Options {
@@ -68,12 +91,19 @@ pub struct Options {
     pub model_path: String,
     /// Argument vector with `{wav}` and `{language}` placeholders. Never run by a shell.
     pub custom_command: Vec<String>,
-    /// "auto" or a language code passed to the engine.
+    /// "auto", "source" (the translator's source language, resolved by the interface when the
+    /// recording ends) or a language code passed to the engine.
     pub language: String,
-    /// Translate the dictated text at once instead of only inserting it.
+    /// Translate text dictated into the translator at once instead of only inserting it.
     pub auto_translate: bool,
     /// Stop recording after a pause following speech.
     pub stop_on_silence: bool,
+    /// Length of that pause, in seconds (see [`SILENCE_SECONDS`]).
+    pub silence_seconds: f64,
+    /// Recording stops after this many seconds (see [`MAX_SECONDS`]).
+    pub max_seconds: u32,
+    /// Where the text of a dictation started outside a Ranslator window goes.
+    pub after: After,
 }
 impl Default for Options {
     fn default() -> Self {
@@ -85,15 +115,24 @@ impl Default for Options {
             language: "auto".into(),
             auto_translate: true,
             stop_on_silence: true,
+            silence_seconds: 1.5,
+            max_seconds: 120,
+            after: After::Translator,
         }
     }
 }
 impl Options {
     pub fn validate(&self) -> Result<()> {
-        if !valid_language(&self.language) {
+        if self.language != "source" && !valid_language(&self.language) {
             bail!(
                 "Dictation language must be \"auto\" or a language code such as \"en\" or \"pt-BR\"."
             );
+        }
+        if !SILENCE_SECONDS.contains(&self.silence_seconds) {
+            bail!("The pause that ends dictation must be between 0.8 and 5 seconds.");
+        }
+        if !MAX_SECONDS.contains(&self.max_seconds) {
+            bail!("The longest dictation must be between 10 seconds and 10 minutes.");
         }
         if !self.model_path.is_empty() && !Path::new(&self.model_path).is_absolute() {
             bail!("Dictation model path must be an absolute path.");
@@ -135,6 +174,16 @@ fn valid_language(value: &str) -> bool {
         && parts.all(|part| {
             (2..=8).contains(&part.len()) && part.bytes().all(|byte| byte.is_ascii_alphanumeric())
         })
+}
+
+/// The language passed to an engine. The interface resolves "source" before sending a
+/// recording; one that reaches the controller unresolved means automatic detection.
+pub fn spoken_language(language: &str) -> &str {
+    if language == "source" {
+        "auto"
+    } else {
+        language
+    }
 }
 
 /// The primary language subtag (`pt-BR` → `pt`, `zh-Hans` → `zh`). whisper.cpp and Voxtype know
@@ -232,7 +281,7 @@ pub fn best_model(models: &[PathBuf]) -> Option<PathBuf> {
 
 /// Chooses the command for `options`. `model` is the configured or discovered ggml model.
 pub fn plan(options: &Options, found: &Found, wav: &str) -> Result<Invocation> {
-    let language = options.language.as_str();
+    let language = spoken_language(&options.language);
     let model = if options.model_path.is_empty() {
         best_model(&found.models)
     } else {
@@ -539,7 +588,13 @@ fn prepare_audio(source: &Path, workspace: &Path, cancel: &Cancellation) -> Resu
     Ok(target)
 }
 
-fn transcribe(options: &Options, path: &Path, cancel: &Cancellation) -> Result<(Engine, String)> {
+/// Transcribes the recording at `path`. `started` is told which engine runs, before it runs.
+fn transcribe(
+    options: &Options,
+    path: &Path,
+    cancel: &Cancellation,
+    started: &dyn Fn(Engine),
+) -> Result<(Engine, String)> {
     let workspace = host::workspace()?;
     let wav = prepare_audio(path, workspace.path(), cancel)?;
     let found = discover(cancel);
@@ -547,6 +602,7 @@ fn transcribe(options: &Options, path: &Path, cancel: &Cancellation) -> Result<(
     if cancel.load(Ordering::Relaxed) {
         bail!("Dictation was cancelled.");
     }
+    started(invocation.engine);
     let mut command = Command::new(&invocation.argv[0]);
     command
         .args(&invocation.argv[1..])
@@ -568,6 +624,30 @@ fn transcribe(options: &Options, path: &Path, cancel: &Cancellation) -> Result<(
     Ok((invocation.engine, text))
 }
 
+/// A stable code for a failure message of this module, sent with `dictate_error`: the text is
+/// translated into the interface language on its way, so the interface cannot match it.
+pub fn failure_reason(message: &str) -> &'static str {
+    if message.starts_with("No speech was recognized") {
+        "no_speech"
+    } else if message.starts_with("No whisper.cpp model") {
+        "no_model"
+    } else if message.starts_with("No speech-to-text engine")
+        || message.contains("was not found")
+        || message.starts_with("Enter a custom dictation command")
+    {
+        "no_engine"
+    } else if message.contains("could not transcribe") {
+        "engine_failed"
+    } else if message.starts_with("Could not read the recording")
+        || message.contains("ffmpeg")
+        || message.starts_with("The recording path")
+    {
+        "audio"
+    } else {
+        "other"
+    }
+}
+
 static CURRENT: Mutex<Option<Cancellation>> = Mutex::new(None);
 
 fn cancel_current() {
@@ -576,12 +656,23 @@ fn cancel_current() {
     }
 }
 
-fn spawn_transcription(options: Options, emit: Emitter, id: Value, path: PathBuf) {
+/// Cancels the running transcription or translation and returns the token of a new one.
+fn start_job() -> Cancellation {
     cancel_current();
     let cancel: Cancellation = Arc::new(AtomicBool::new(false));
     *CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = Some(cancel.clone());
+    cancel
+}
+
+fn spawn_transcription(options: Options, emit: Emitter, id: Value, path: PathBuf) {
+    let cancel = start_job();
     thread::spawn(move || {
-        let result = transcribe(&options, &path, &cancel);
+        let started = |engine: Engine| {
+            if !cancel.load(Ordering::Relaxed) {
+                emit(json!({"type": "dictate_progress", "id": id, "engine": engine.id()}));
+            }
+        };
+        let result = transcribe(&options, &path, &cancel, &started);
         let _ = std::fs::remove_file(&path);
         if cancel.load(Ordering::Relaxed) {
             return;
@@ -591,13 +682,60 @@ fn spawn_transcription(options: Options, emit: Emitter, id: Value, path: PathBuf
                 "type": "dictate_text", "id": id, "text": text, "engine": engine.id()
             })),
             Err(error) => {
-                emit(json!({"type": "dictate_error", "id": id, "text": error.to_string()}))
+                let text = error.to_string();
+                emit(json!({
+                    "type": "dictate_error", "id": id, "reason": failure_reason(&text), "text": text
+                }))
             }
         }
     });
 }
 
+/// Translates a transcript as the translator would translate a selection (into the remembered
+/// target, or the preferred/fallback language when it is already in it), records it in
+/// History as a dictation and replies `dictate_translation`.
+fn spawn_translation(config: Config, emit: Emitter, id: Value, text: String, source: String) {
+    let cancel = start_job();
+    thread::spawn(move || {
+        let target = config.last_target.clone();
+        let result = provider::translate_preferring(&config, &text, &source, &target, &cancel);
+        if cancel.load(Ordering::Relaxed) {
+            return;
+        }
+        match result {
+            Ok(translation) => {
+                history::record(
+                    &config,
+                    "dictation",
+                    &text,
+                    (&source, &target),
+                    &translation,
+                );
+                emit(json!({
+                    "type": "dictate_translation", "id": id, "text": translation.text,
+                    "source": translation.source, "target": translation.target,
+                    "provider": translation.provider
+                }))
+            }
+            Err(error) => emit(json!({
+                "type": "dictate_error", "id": id, "reason": "translate", "text": error.to_string()
+            })),
+        }
+    });
+}
+
 /// Handles native messages whose type starts with `dictate_`.
+/// The clipboard for text dictated while another app is focused (see `platform::linux`).
+fn copy_text(text: &str) -> Result<()> {
+    #[cfg(target_os = "linux")]
+    return crate::platform::linux::copy_text(text);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = text;
+        bail!("this desktop offers no clipboard to background apps")
+    }
+}
+
 pub fn handle(context: &Context, message: &Value) {
     let mut options = context.config.modes.dictate.clone();
     let emit = context.emit.clone();
@@ -613,9 +751,10 @@ pub fn handle(context: &Context, message: &Value) {
             let id = message["id"].clone();
             let path = message["path"].as_str().unwrap_or("");
             if path.is_empty() || !Path::new(path).is_absolute() {
-                emit(
-                    json!({"type": "dictate_error", "id": id, "text": "The recording path is invalid."}),
-                );
+                emit(json!({
+                    "type": "dictate_error", "id": id, "reason": "audio",
+                    "text": "The recording path is invalid."
+                }));
                 return;
             }
             if let Some(language) = message["language"]
@@ -625,6 +764,34 @@ pub fn handle(context: &Context, message: &Value) {
                 options.language = language.to_string();
             }
             spawn_transcription(options, emit, id, PathBuf::from(path));
+        }
+        "dictate_copy" => {
+            let id = message["id"].clone();
+            let text = message["text"].as_str().unwrap_or("").to_string();
+            thread::spawn(move || {
+                if let Err(error) = copy_text(&text) {
+                    emit(json!({
+                        "type": "dictate_error", "id": id, "reason": "clipboard",
+                        "text": "The text could not be copied to the clipboard.",
+                        "detail": format!("{error:#}"),
+                    }));
+                }
+            });
+        }
+        "dictate_translate" => {
+            let text = message["text"].as_str().unwrap_or("").to_string();
+            let source = message["source"]
+                .as_str()
+                .filter(|value| valid_language(value))
+                .unwrap_or("auto")
+                .to_string();
+            spawn_translation(
+                context.resolved.clone(),
+                emit,
+                message["id"].clone(),
+                text,
+                source,
+            );
         }
         _ => (),
     }
@@ -874,7 +1041,7 @@ mod tests {
             ..Options::default()
         };
         let cancel: Cancellation = Arc::new(AtomicBool::new(false));
-        let (engine, text) = transcribe(&options, &source, &cancel).unwrap();
+        let (engine, text) = transcribe(&options, &source, &cancel, &|_| ()).unwrap();
         assert_eq!(engine, Engine::Custom);
         assert_eq!(text, "16000 lang=de");
         // The original recording is left to the caller; the engine saw a private copy.
@@ -911,17 +1078,131 @@ mod tests {
             &json!({"type": "dictate_transcribe", "id": 8, "path": "relative.wav"}),
         );
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        while replies.lock().unwrap().len() < 2 && std::time::Instant::now() < deadline {
+        while replies.lock().unwrap().len() < 3 && std::time::Instant::now() < deadline {
             thread::sleep(Duration::from_millis(20));
         }
         let replies = replies.lock().unwrap();
-        let text = replies.iter().find(|reply| reply["id"] == 7).unwrap();
-        assert_eq!(text["type"], "dictate_text");
-        assert_eq!(text["text"], "heard fr");
-        assert_eq!(text["engine"], "custom");
+        // The engine is named before it runs, so the interface can say who transcribes.
+        let progress = replies
+            .iter()
+            .position(|reply| reply["id"] == 7 && reply["type"] == "dictate_progress")
+            .unwrap();
+        assert_eq!(replies[progress]["engine"], "custom");
+        let done = replies
+            .iter()
+            .position(|reply| reply["id"] == 7 && reply["type"] == "dictate_text")
+            .unwrap();
+        assert!(progress < done);
+        assert_eq!(replies[done]["text"], "heard fr");
+        assert_eq!(replies[done]["engine"], "custom");
         let error = replies.iter().find(|reply| reply["id"] == 8).unwrap();
         assert_eq!(error["type"], "dictate_error");
+        assert_eq!(error["reason"], "audio");
         assert!(!recording.exists());
+    }
+
+    #[test]
+    fn failures_carry_a_reason_the_interface_can_explain_in_any_language() {
+        let found = Found::default();
+        let mut options = Options::default();
+        let reason = |options: &Options| {
+            failure_reason(&plan(options, &found, "x").unwrap_err().to_string())
+        };
+        assert_eq!(reason(&options), "no_engine");
+        options.engine = Engine::Voxtype;
+        assert_eq!(reason(&options), "no_engine");
+        options.engine = Engine::WhisperCpp;
+        assert_eq!(reason(&options), "no_engine");
+        let with_program = Found {
+            whisper_cpp: Some("/usr/bin/whisper-cli".into()),
+            ..Found::default()
+        };
+        assert_eq!(
+            failure_reason(&plan(&options, &with_program, "x").unwrap_err().to_string()),
+            "no_model"
+        );
+        options.engine = Engine::Custom;
+        assert_eq!(reason(&options), "no_engine");
+        assert_eq!(
+            failure_reason(
+                "No speech was recognized. Speak closer to the microphone and try again."
+            ),
+            "no_speech"
+        );
+        assert_eq!(
+            failure_reason("Voxtype could not transcribe the recording: exit status 1"),
+            "engine_failed"
+        );
+        assert_eq!(failure_reason("thread panicked"), "other");
+    }
+
+    #[test]
+    fn translation_failures_are_reported_for_the_request() {
+        let config = crate::config::Config::default();
+        let replies = Arc::new(Mutex::new(Vec::new()));
+        let sink = replies.clone();
+        let context = Context {
+            config: &config,
+            resolved: &config,
+            emit: Arc::new(move |value| sink.lock().unwrap().push(value)),
+        };
+        // Empty text fails before any provider is asked.
+        handle(
+            &context,
+            &json!({"type": "dictate_translate", "id": 4, "text": " ", "source": "de"}),
+        );
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while replies.lock().unwrap().is_empty() && std::time::Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+        }
+        let replies = replies.lock().unwrap();
+        assert_eq!(replies[0]["type"], "dictate_error");
+        assert_eq!(replies[0]["id"], 4);
+        assert_eq!(replies[0]["reason"], "translate");
+    }
+
+    #[test]
+    fn new_options_have_defaults_and_bounds() {
+        // Settings saved before these options existed keep working.
+        let options: Options =
+            serde_json::from_value(json!({"enabled": true, "auto_translate": false})).unwrap();
+        assert_eq!(options.after, After::Translator);
+        assert_eq!(options.silence_seconds, 1.5);
+        assert_eq!(options.max_seconds, 120);
+        assert!(!options.auto_translate);
+        options.validate().unwrap();
+        for (after, id) in [
+            (After::Translator, "translator"),
+            (After::Popup, "popup"),
+            (After::CopyTranscript, "copy_transcript"),
+            (After::CopyTranslation, "copy_translation"),
+        ] {
+            assert_eq!(serde_json::to_value(after).unwrap(), id);
+        }
+        assert!(serde_json::from_value::<Options>(json!({"after": "email"})).is_err());
+        let check = |change: &dyn Fn(&mut Options)| {
+            let mut options = Options::default();
+            change(&mut options);
+            options.validate()
+        };
+        assert!(check(&|o| o.silence_seconds = 0.8).is_ok());
+        assert!(check(&|o| o.silence_seconds = 5.0).is_ok());
+        assert!(check(&|o| o.silence_seconds = 0.5).is_err());
+        assert!(check(&|o| o.silence_seconds = 6.0).is_err());
+        assert!(check(&|o| o.max_seconds = 10).is_ok());
+        assert!(check(&|o| o.max_seconds = 600).is_ok());
+        assert!(check(&|o| o.max_seconds = 5).is_err());
+        assert!(check(&|o| o.max_seconds = 601).is_err());
+        // "source" follows the translator; unresolved, the engine detects the language.
+        assert!(check(&|o| o.language = "source".into()).is_ok());
+        let options = Options {
+            language: "source".into(),
+            ..Options::default()
+        };
+        assert_eq!(
+            plan(&options, &found(), "/w/d.wav").unwrap().argv,
+            strings(&["/usr/bin/voxtype", "-q", "transcribe", "/w/d.wav"])
+        );
     }
 
     /// Real engine check with synthetic speech: set RANSLATOR_DICTATE_SAMPLE to a WAV file and
@@ -937,7 +1218,7 @@ mod tests {
             ..Options::default()
         };
         let cancel: Cancellation = Arc::new(AtomicBool::new(false));
-        let (engine, text) = transcribe(&options, Path::new(&sample), &cancel).unwrap();
+        let (engine, text) = transcribe(&options, Path::new(&sample), &cancel, &|_| ()).unwrap();
         eprintln!("{}: {text}", engine.id());
         assert!(
             text.to_lowercase().contains(&expected.to_lowercase()),

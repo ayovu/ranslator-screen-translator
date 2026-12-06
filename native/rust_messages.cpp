@@ -110,9 +110,15 @@ const char *const BackendMessages::sources[] = {
     //: src/modes/dictate.rs
     QT_TRANSLATE_NOOP("Messages", "The custom dictation command needs a {wav} placeholder for the recording."),
     //: src/modes/dictate.rs
+    QT_TRANSLATE_NOOP("Messages", "The longest dictation must be between 10 seconds and 10 minutes."),
+    //: src/modes/dictate.rs
+    QT_TRANSLATE_NOOP("Messages", "The pause that ends dictation must be between 0.8 and 5 seconds."),
+    //: src/modes/dictate.rs
     QT_TRANSLATE_NOOP("Messages", "The recording is not a 16 kHz WAV and ffmpeg could not convert it. Install ffmpeg."),
     //: src/modes/dictate.rs
     QT_TRANSLATE_NOOP("Messages", "The recording path is invalid."),
+    //: src/modes/dictate.rs
+    QT_TRANSLATE_NOOP("Messages", "The text could not be copied to the clipboard."),
     //: src/modes/dictate.rs
     QT_TRANSLATE_NOOP("Messages", "Voxtype was not found. Install voxtype or choose another dictation engine in Settings → Modes."),
     //: src/modes/dictate.rs
@@ -121,6 +127,8 @@ const char *const BackendMessages::sources[] = {
     QT_TRANSLATE_NOOP("Messages", "WAV file has no audio data"),
     //: src/modes/dictate.rs
     QT_TRANSLATE_NOOP("Messages", "not a WAV file"),
+    //: src/modes/dictate.rs
+    QT_TRANSLATE_NOOP("Messages", "this desktop offers no clipboard to background apps"),
     //: src/modes/dictate.rs
     QT_TRANSLATE_NOOP("Messages", "unsupported WAV encoding"),
     //: src/modes/dictate.rs

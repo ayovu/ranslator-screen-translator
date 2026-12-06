@@ -16,7 +16,9 @@ void setToplevelPlacement(int supported);
 // no permission), or a general one; the raw line is shown only as details.
 QString recorderFailure(const QString &detail, int exitCode);
 // A sentence for a speech-to-text error from the controller; the original text becomes details.
-QString engineFailure(const QString &detail);
+// `reason` is the controller's code (no_engine, no_model, no_speech, engine_failed, audio); the
+// text itself may already be translated into the interface language.
+QString engineFailure(const QString &detail, const QString &reason = {});
 // Raw 16 kHz mono s16le PCM as a WAV file.
 QByteArray wav(const QByteArray &pcm);
 // Inserts `text` into `existing` at `position` with separating spaces. Returns the new text and
@@ -29,4 +31,7 @@ bool isRecording();
 bool isBusy();
 // The floating "listening" pill while dictation is active.
 QWidget *pill();
+// Where the text of the current (or last) dictation goes: translator, popup, copy_transcript or
+// copy_translation.
+QString destination();
 } // namespace Dictation

@@ -4,12 +4,18 @@
 // (pw-record, parecord or arecord; on the host when running in Flatpak) or, when built with
 // RANSLATOR_QT_MULTIMEDIA, from QAudioSource. The same stream feeds the level meter and the
 // silence detector, and is saved as a WAV for `src/modes/dictate.rs` to transcribe.
+//
+// Every step is shown: the microphone buttons say whether speech to text is set up, the pill
+// says "Listening… speak now" with how the recording ends, which engine transcribes, and where
+// the text went. See docs/design/dictation.md.
 #include "dictate.hpp"
+#include "activation.hpp"
 #include "design.hpp"
 #include "desktop.hpp"
 #include "i18n.hpp"
 #include "language_picker.hpp"
 #include "modes.hpp"
+#include "placement.hpp"
 
 #include <QtWidgets>
 #include <algorithm>
@@ -27,9 +33,11 @@ namespace {
 
 constexpr int sampleRate = 16000;
 constexpr int bytesPerSecond = sampleRate * 2;
-constexpr int silenceMs = 1500;
-constexpr int maximumSeconds = 120;
+// Test microphone listens this long.
+constexpr int testSeconds = 3;
 const QColor recordingColor("#ff453a");
+const QColor doneColor("#30b158");
+const QColor setupColor("#ff9f0a");
 
 QStringList recorderOverride;
 // -1: ask the platform; 0/1: tests pretend toplevel windows cannot / can be placed.
@@ -46,6 +54,52 @@ QJsonObject options() {
         return {};
     return host.config()["modes"].toObject()["dictate"].toObject();
 }
+// The pause after speech that ends a recording, and the longest recording, as saved.
+qreal silenceSeconds(const QJsonObject &config) {
+    return std::clamp(config["silence_seconds"].toDouble(1.5), 0.8, 5.0);
+}
+int maximumSeconds(const QJsonObject &config) {
+    return std::clamp(config["max_seconds"].toInt(120), 10, 600);
+}
+// Where a dictation started outside a Ranslator window goes (`modes.dictate.after`).
+QString afterOption(const QJsonObject &config) {
+    const auto value = config["after"].toString("translator");
+    return QStringList{"translator", "popup", "copy_transcript", "copy_translation"}.contains(value)
+               ? value
+               : QString("translator");
+}
+QString secondsText(qreal value) { return QLocale().toString(value, 'g', 2); }
+// A language tag the controller accepts: lower-case primary subtag, optional subtags.
+bool plausibleLanguage(const QString &code) {
+    static const QRegularExpression tag("^[a-z]{2,3}([-_][A-Za-z0-9]{2,8})*$");
+    return tag.match(code).hasMatch();
+}
+// The spoken language sent with a recording: "auto", the translator's source language
+// ("source") or the chosen code.
+QString spokenLanguage() {
+    auto language = options()["language"].toString("auto");
+    if (language == "source") {
+        const auto &host = Modes::host();
+        language = host.sourceLanguage ? host.sourceLanguage() : QString("auto");
+    }
+    return plausibleLanguage(language) ? language : QString("auto");
+}
+// The engine that transcribes, for "Transcribing with %1…".
+QString engineName(const QString &id) {
+    if (id == "voxtype")
+        return "Voxtype";
+    if (id == "whisper-cpp")
+        return "whisper.cpp";
+    if (id == "custom")
+        return UiText::tr("your custom command");
+    return {};
+}
+QString pasteKeys() { return QKeySequence(QKeySequence::Paste).toString(QKeySequence::NativeText); }
+// A dictated or translated text, shortened for one or two lines of the pill.
+QString excerpt(const QString &text) {
+    const auto simple = text.simplified();
+    return UiText::tr("“%1”").arg(simple.size() > 90 ? simple.left(88) + "…" : simple);
+}
 
 // Root-mean-square level of little-endian s16 samples, 0..1.
 qreal rms(const char *data, qsizetype bytes) {
@@ -58,6 +112,13 @@ qreal rms(const char *data, qsizetype bytes) {
         sum += double(sample) * sample;
     }
     return std::sqrt(sum / count) / 32768.0;
+}
+// A level on the meter's 0..1 scale: -58 dBFS and below is empty, -8 dBFS is full.
+qreal meterLevel(qreal level) { return (20 * std::log10(std::max<qreal>(level, 1e-5)) + 58) / 50; }
+
+QString noRecorderMessage() {
+    return UiText::tr("No microphone recorder was found. Install PipeWire's pw-record "
+                      "(pipewire), parecord (pulseaudio-utils) or arecord (alsa-utils).");
 }
 
 // ----- Recording -------------------------------------------------------------------------
@@ -75,8 +136,7 @@ class Recorder : public QObject {
 #endif
         auto argv = recorderOverride.isEmpty() ? recorderCommand() : recorderOverride;
         if (argv.isEmpty())
-            return UiText::tr("No microphone recorder was found. Install PipeWire's pw-record "
-                              "(pipewire), parecord (pulseaudio-utils) or arecord (alsa-utils).");
+            return noRecorderMessage();
         process = new QProcess(this);
         process->setProgram(argv.takeFirst());
         process->setArguments(argv);
@@ -91,9 +151,7 @@ class Recorder : public QObject {
         connect(process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
             // The program and the system's reason go to the details, not the headline.
             if (error == QProcess::FailedToStart && failed)
-                failed(UiText::tr("No microphone recorder was found. Install PipeWire's "
-                                  "pw-record (pipewire), parecord (pulseaudio-utils) or arecord "
-                                  "(alsa-utils)."),
+                failed(noRecorderMessage(),
                        QString("%1: %2").arg(process->program(), process->errorString()));
         });
         connect(process, &QProcess::finished, this, [this](int code, QProcess::ExitStatus) {
@@ -132,6 +190,30 @@ class Recorder : public QObject {
         const auto rest = process->readAllStandardOutput();
         if (data)
             data(rest.constData(), rest.size());
+    }
+    // Why the microphone cannot be recorded, or empty when a recorder is available. Nothing
+    // is started to find out.
+    static QString problem() {
+        if (!recorderOverride.isEmpty() || QFile::exists("/.flatpak-info"))
+            return {};
+#ifdef HAVE_QT_MULTIMEDIA
+        if (!QMediaDevices::defaultAudioInput().isNull())
+            return {};
+#endif
+        return recorderCommand().isEmpty() ? noRecorderMessage() : QString();
+    }
+    // The recorder that would be used, for Settings.
+    static QString program() {
+        if (!recorderOverride.isEmpty())
+            return QFileInfo(recorderOverride.first()).fileName();
+#ifdef HAVE_QT_MULTIMEDIA
+        if (!QMediaDevices::defaultAudioInput().isNull())
+            return QMediaDevices::defaultAudioInput().description();
+#endif
+        const auto argv = recorderCommand();
+        if (argv.isEmpty())
+            return {};
+        return argv.first() == "flatpak-spawn" ? argv.value(2) : argv.first();
     }
 
   private:
@@ -186,30 +268,117 @@ class Recorder : public QObject {
     }
 };
 
+// ----- Readiness -------------------------------------------------------------------------
+
+// What the last `dictate_engines` reply said about the saved settings. Until a reply arrives
+// nothing is assumed: dictation records, and a missing engine is reported after it.
+struct Readiness {
+    bool known = false, ready = false, pending = false;
+    // The engine in use ("voxtype", "whisper-cpp", "custom") when ready.
+    QString active;
+    // Why no engine is ready, in one sentence.
+    QString problem;
+    // The options the reply describes, and when it arrived.
+    QJsonObject checked;
+    QElapsedTimer age;
+};
+
+// One sentence on why no engine is ready, from a `dictate_engines` reply.
+QString engineProblem(const QJsonObject &message, const QString &engine) {
+    QJsonObject whisper;
+    for (const auto &value : message["engines"].toArray())
+        if (value.toObject()["id"].toString() == "whisper-cpp")
+            whisper = value.toObject();
+    const bool whisperProgram = !whisper["detail"].toString().isEmpty();
+    if (engine == "voxtype")
+        return UiText::tr("Voxtype was not found. Install it, or choose another engine in "
+                          "settings.");
+    if (engine == "whisper-cpp")
+        return whisperProgram
+                   ? UiText::tr("whisper.cpp has no model yet. Choose a ggml model file in "
+                                "settings.")
+                   : UiText::tr("whisper-cli (whisper.cpp) was not found. Install it, or choose "
+                                "another engine in settings.");
+    if (engine == "custom")
+        return UiText::tr("The custom command is not set. Enter it in settings.");
+    return UiText::tr("No speech-to-text engine was found. Install Voxtype, or whisper.cpp with "
+                      "a ggml model, or set a custom command.");
+}
+
+// The settings status: whether dictation is ready, then one line per engine and the recorder.
+QString engineSummary(const QJsonObject &message, const QString &engine) {
+    QStringList lines;
+    const auto active = message["active"].toString();
+    if (!active.isEmpty())
+        lines << UiText::tr("Ready: dictation uses %1.").arg(engineName(active));
+    else
+        lines << UiText::tr("Not ready: %1").arg(engineProblem(message, engine));
+    for (const auto &value : message["engines"].toArray()) {
+        const auto entry = value.toObject();
+        const auto id = entry["id"].toString();
+        const bool available = entry["available"].toBool();
+        const auto detail = entry["detail"].toString();
+        QString line;
+        if (id == "voxtype")
+            line = available ? UiText::tr("Voxtype found: %1").arg(detail)
+                             : UiText::tr("Voxtype not found");
+        else if (id == "whisper-cpp")
+            line = available ? UiText::tr("whisper-cli found, model %1")
+                                   .arg(QFileInfo(entry["model"].toString()).fileName())
+                   : !detail.isEmpty()
+                       ? UiText::tr("whisper-cli found, but no ggml model: choose one below")
+                       : UiText::tr("whisper-cli (whisper.cpp) not found");
+        else if (id == "custom")
+            line =
+                available ? UiText::tr("Custom command set") : UiText::tr("Custom command not set");
+        else
+            continue;
+        lines << (available ? "✓ " : "✗ ") + line;
+    }
+    const auto recorder = Recorder::problem();
+    lines << (recorder.isEmpty()
+                  ? "✓ " + UiText::tr("Microphone recorder: %1").arg(Recorder::program())
+                  : "✗ " + recorder);
+    if (active.isEmpty())
+        lines << UiText::tr("Install Voxtype, or whisper.cpp (on Arch: whisper-cpp) and a ggml "
+                            "model, then press Check again.");
+    return lines.join('\n');
+}
+
 // ----- Interface -------------------------------------------------------------------------
 
-// Mirrors the quiet toolbar icons; draws a microphone, red while recording.
+// Mirrors the quiet toolbar icons; draws a microphone, red while recording, with an amber
+// badge while speech to text needs setup.
 class MicButton : public GlassButton {
   protected:
     void paintEvent(QPaintEvent *event) override {
         GlassButton::paintEvent(event);
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        const bool active = property("recording").toBool();
+        const auto state = property("dictation").toString();
+        const bool recording = state == "recording", transcribing = state == "transcribing";
         const auto &theme = Design::theme();
-        QColor color = active ? recordingColor : (underMouse() ? theme.ink() : theme.secondary());
+        QColor color = recording      ? recordingColor
+                       : transcribing ? theme.accent
+                       : underMouse() ? theme.ink()
+                                      : theme.secondary();
         if (!isEnabled())
             p.setOpacity(.35);
         const qreal size = std::min<qreal>(17, height() * .62);
         const QRectF rect((width() - size) / 2, (height() - size) / 2, size, size);
-        if (active) {
-            QColor halo = recordingColor;
+        if (recording || transcribing) {
+            QColor halo = color;
             halo.setAlpha(46);
             p.setPen(Qt::NoPen);
             p.setBrush(halo);
             p.drawEllipse(rect.center(), size * .82, size * .82);
         }
         drawMicrophone(p, rect, color);
+        if (state == "setup") {
+            p.setPen(QPen(theme.dark ? QColor("#2a2a2e") : QColor("#fbfbfd"), 1.5));
+            p.setBrush(setupColor);
+            p.drawEllipse(QPointF(rect.right() - 1, rect.top() + 2), 4, 4);
+        }
     }
 
   public:
@@ -219,8 +388,30 @@ class MicButton : public GlassButton {
         setCursor(Qt::PointingHandCursor);
         setObjectName("dictateButton");
         setAccessibleName(UiText::tr("Dictate"));
-        setToolTip(UiText::tr("Dictate: speak, and Ranslator types and translates it"));
         setAttribute(Qt::WA_Hover);
+        describe("idle", {});
+    }
+    // `state`: idle, recording, transcribing or setup (with `problem`).
+    void describe(const QString &state, const QString &problem) {
+        setProperty("dictation", state);
+        setAccessibleName(state == "recording" ? UiText::tr("Stop dictation")
+                                               : UiText::tr("Dictate"));
+        QString tip;
+        if (state == "recording")
+            tip = UiText::tr("Listening. Press to stop and transcribe now.");
+        else if (state == "transcribing")
+            tip = UiText::tr("Transcribing your speech…");
+        else if (state == "setup")
+            tip = UiText::tr("Dictation needs setup: %1 Press to set it up.").arg(problem);
+        else {
+            tip = UiText::tr("Dictate: speak, then pause or press again. Your speech is "
+                             "transcribed on this computer, then translated.");
+            if (const auto keys = Modes::shortcut("dictate"); !keys.isEmpty())
+                tip += "\n" + UiText::tr("Shortcut: %1").arg(keys);
+        }
+        setToolTip(tip);
+        setAccessibleDescription(tip);
+        update();
     }
     static void drawMicrophone(QPainter &p, QRectF rect, QColor color) {
         p.save();
@@ -276,6 +467,10 @@ class LevelMeter : public QWidget {
         levels.append(std::clamp(level, 0.0, 1.0));
         update();
     }
+    void clear() {
+        levels.fill(0);
+        update();
+    }
     void sweep(qreal phase) {
         for (int i = 0; i < levels.size(); ++i)
             levels[i] = .18 + .22 * (1 + std::sin(phase - i * .45)) / 2;
@@ -283,7 +478,7 @@ class LevelMeter : public QWidget {
     }
 };
 
-// A pulsing recording dot.
+// A pulsing recording dot; a check mark when done.
 class Dot : public QWidget {
   protected:
     void paintEvent(QPaintEvent *) override {
@@ -296,19 +491,30 @@ class Dot : public QWidget {
         p.setBrush(halo);
         p.drawEllipse(center, 6 + 5 * pulse, 6 + 5 * pulse);
         p.setBrush(color);
-        p.drawEllipse(center, 6, 6);
+        p.drawEllipse(center, check ? 8 : 6, check ? 8 : 6);
+        if (check) {
+            p.setPen(QPen(Qt::white, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            QPainterPath mark;
+            mark.moveTo(center + QPointF(-3.6, 0.2));
+            mark.lineTo(center + QPointF(-1, 2.8));
+            mark.lineTo(center + QPointF(3.8, -2.6));
+            p.setBrush(Qt::NoBrush);
+            p.drawPath(mark);
+        }
     }
 
   public:
     QColor color = recordingColor;
     qreal pulse = 0;
+    bool check = false;
     Dot() { setFixedSize(26, 26); }
 };
 
-// Shows recording, transcription and failure. It is docked inside the Ranslator window that owns
-// the dictation (translator or quick popup), over the bottom of the text being dictated into:
-// a child widget is placed the same way on every platform, while Wayland ignores move() for
-// toplevel windows and would centre a separate pill over the user's other applications.
+// Shows listening, transcription, the result and failures. It is docked inside the Ranslator
+// window that owns the dictation (translator or quick popup), over the bottom of the text
+// being dictated into: a child widget is placed the same way on every platform, while Wayland
+// ignores move() for toplevel windows. Without such a window it floats at the bottom of the
+// screen: a layer-shell surface on Plasma Wayland, an ordinary tool window elsewhere.
 class Pill : public GlassWindow {
   protected:
     void keyPressEvent(QKeyEvent *event) override {
@@ -350,7 +556,7 @@ class Pill : public GlassWindow {
     }
 
   public:
-    enum class Look { Listening, Transcribing, Failed };
+    enum class Look { Listening, Transcribing, Translating, Done, Failed, Setup };
     Look look = Look::Listening;
     Dot *dot;
     QLabel *title, *hint, *elapsed;
@@ -358,6 +564,8 @@ class Pill : public GlassWindow {
     QWidget *actions;
     QPushButton *stopButton, *cancelButton, *retryButton, *settingsButton;
     std::function<void()> stop, cancel, retry, settings, left;
+    // A layer-shell surface (floating on Plasma Wayland).
+    bool layered = false;
 
     explicit Pill(QWidget *owner) : GlassWindow(owner) {
         setObjectName("dictationPill");
@@ -367,58 +575,59 @@ class Pill : public GlassWindow {
         // Around the rounded body: the 20 px shadow canvas plus the body's own padding.
         const int inset = int(Design::windowInset);
         auto *layout = new QHBoxLayout(this);
-        layout->setContentsMargins(inset + 14, inset + 9, inset + 10, inset + 9);
+        layout->setContentsMargins(inset + 14, inset + 11, inset + 14, inset + 11);
         layout->setSizeConstraint(QLayout::SetFixedSize);
         layout->setSpacing(10);
         dot = new Dot;
         layout->addWidget(dot, 0, Qt::AlignTop);
-        auto *text = new QVBoxLayout;
-        text->setSpacing(0);
+        auto *column = new QVBoxLayout;
+        column->setSpacing(1);
+        auto *top = new QHBoxLayout;
+        top->setSpacing(8);
         title = new QLabel;
         title->setObjectName("dictationTitle");
+        title->setWordWrap(true);
         QFont font = title->font();
         font.setWeight(QFont::DemiBold);
         title->setFont(font);
+        top->addWidget(title, 1);
+        meter = new LevelMeter;
+        top->addWidget(meter, 0, Qt::AlignVCenter);
+        elapsed = new QLabel("0:00");
+        elapsed->setObjectName("dictationElapsed");
+        elapsed->setProperty("muted", true);
+        elapsed->setAccessibleName(UiText::tr("Recording time"));
+        elapsed->setFixedWidth(elapsed->fontMetrics().horizontalAdvance("00:00") + 2);
+        elapsed->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        top->addWidget(elapsed);
+        column->addLayout(top);
         hint = new QLabel;
         hint->setObjectName("muted");
-        text->addWidget(title);
-        text->addWidget(hint);
+        hint->setWordWrap(true);
+        column->addWidget(hint);
         actions = new QWidget;
         actions->setObjectName("dictationActions");
         auto *actionRow = new QHBoxLayout(actions);
-        actionRow->setContentsMargins(0, 8, 0, 2);
+        actionRow->setContentsMargins(0, 8, 0, 0);
         actionRow->setSpacing(6);
-        retryButton = new GlassButton(UiText::tr("Try again"));
-        retryButton->setObjectName("dictationRetry");
-        retryButton->setFixedHeight(30);
-        settingsButton = new GlassButton(UiText::tr("Open settings"));
-        settingsButton->setObjectName("dictationSettings");
-        settingsButton->setAccessibleName(UiText::tr("Open dictation settings"));
-        settingsButton->setFixedHeight(30);
-        actionRow->addWidget(retryButton);
-        actionRow->addWidget(settingsButton);
-        actionRow->addStretch();
-        actions->hide();
-        text->addWidget(actions);
-        layout->addLayout(text, 1);
-        meter = new LevelMeter;
-        layout->addWidget(meter);
-        elapsed = new QLabel("0:00");
-        elapsed->setObjectName("muted");
-        elapsed->setMinimumWidth(elapsed->fontMetrics().horizontalAdvance("00:00"));
-        elapsed->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        layout->addWidget(elapsed);
         stopButton = new GlassButton(UiText::tr("Stop"));
         stopButton->setObjectName("primary");
         stopButton->setAccessibleName(UiText::tr("Stop and transcribe"));
-        layout->addWidget(stopButton);
-        cancelButton = new GlassButton;
-        cancelButton->setProperty("glyph", "close");
-        cancelButton->setProperty("quiet", true);
-        cancelButton->setFixedSize(34, 34);
-        cancelButton->setAccessibleName(UiText::tr("Cancel dictation"));
-        cancelButton->setToolTip(UiText::tr("Cancel dictation"));
-        layout->addWidget(cancelButton, 0, Qt::AlignTop);
+        stopButton->setToolTip(UiText::tr("Stop listening and transcribe what you said"));
+        retryButton = new GlassButton(UiText::tr("Try again"));
+        retryButton->setObjectName("dictationRetry");
+        settingsButton = new GlassButton(UiText::tr("Open settings"));
+        settingsButton->setObjectName("dictationSettings");
+        settingsButton->setAccessibleName(UiText::tr("Open dictation settings"));
+        cancelButton = new GlassButton(UiText::tr("Cancel"));
+        cancelButton->setObjectName("dictationCancel");
+        for (auto *button : {stopButton, retryButton, settingsButton, cancelButton}) {
+            button->setFixedHeight(30);
+            actionRow->addWidget(button);
+        }
+        actionRow->addStretch();
+        column->addWidget(actions);
+        layout->addLayout(column, 1);
         // A click must not move focus out of the text being dictated into; Tab still reaches
         // the buttons.
         for (auto *button : findChildren<QPushButton *>()) {
@@ -436,32 +645,84 @@ class Pill : public GlassWindow {
         connect(retryButton, &QPushButton::clicked, this, call(&retry));
         connect(settingsButton, &QPushButton::clicked, this, call(&settings));
     }
+    // Which buttons the current look offers, and what they say.
+    void showActions(bool stopping, bool retrying, bool setup, const QString &dismiss) {
+        stopButton->setVisible(stopping);
+        retryButton->setVisible(retrying);
+        retryButton->setText(setup ? UiText::tr("Check again") : UiText::tr("Try again"));
+        retryButton->setAccessibleName(retryButton->text());
+        settingsButton->setVisible(retrying && bool(Modes::host().openSettings));
+        settingsButton->setText(setup ? UiText::tr("Set up dictation")
+                                      : UiText::tr("Open settings"));
+        cancelButton->setVisible(!dismiss.isEmpty());
+        cancelButton->setText(dismiss);
+        cancelButton->setAccessibleName(look == Look::Failed || look == Look::Setup
+                                            ? UiText::tr("Close")
+                                            : UiText::tr("Cancel dictation"));
+        cancelButton->setToolTip(look == Look::Failed || look == Look::Setup
+                                     ? QString()
+                                     : UiText::tr("Stop without using what you said"));
+        actions->setVisible(stopping || retrying || !dismiss.isEmpty());
+    }
+    void setHint(const QString &text, const QString &detail = {}) {
+        hint->setText(text);
+        hint->setToolTip(detail);
+        hint->setVisible(!text.isEmpty());
+    }
     // `escape`: Esc reaches Ranslator, because one of its windows is active. Started from a
-    // global shortcut in another app, Esc belongs to that app and only × cancels.
-    void listening(bool stopOnSilence, bool escape) {
+    // global shortcut in another app, Esc belongs to that app and only Cancel cancels.
+    void listening(bool stopOnSilence, qreal silence, bool escape) {
         look = Look::Listening;
-        title->setText(UiText::tr("Listening…"));
-        hint->setToolTip({});
-        if (escape)
-            hint->setText(stopOnSilence ? UiText::tr("Pause to finish · Esc to cancel")
-                                        : UiText::tr("Press Stop when done · Esc to cancel"));
+        title->setText(UiText::tr("Listening… speak now"));
+        const auto pause = secondsText(silence);
+        if (stopOnSilence)
+            setHint(
+                escape ? UiText::tr("Stops after %1 s of silence · Stop to finish now · Esc "
+                                    "to cancel")
+                             .arg(pause)
+                       : UiText::tr("Stops after %1 s of silence · Stop to finish now").arg(pause));
         else
-            hint->setText(stopOnSilence ? UiText::tr("Pause to finish")
-                                        : UiText::tr("Press Stop when done"));
+            setHint(escape ? UiText::tr("Press Stop when you finish · Esc to cancel")
+                           : UiText::tr("Press Stop when you finish"));
         dot->color = recordingColor;
+        dot->check = false;
         meter->active = true;
-        actions->hide();
+        meter->clear();
+        showActions(true, false, false, UiText::tr("Cancel"));
         stopButton->setEnabled(true);
         place();
     }
-    void transcribing(const QString &engine) {
+    void transcribing(const QString &engine, bool escape) {
         look = Look::Transcribing;
-        title->setText(UiText::tr("Transcribing…"));
-        hint->setText(engine);
-        hint->setToolTip({});
+        title->setText(engine.isEmpty() ? UiText::tr("Transcribing…")
+                                        : UiText::tr("Transcribing with %1…").arg(engine));
+        setHint(escape ? UiText::tr("Your speech stays on this computer · Esc to cancel")
+                       : UiText::tr("Your speech stays on this computer"));
+        dot->color = Design::theme().accent;
+        dot->check = false;
+        meter->active = false;
+        showActions(false, false, false, UiText::tr("Cancel"));
+        place();
+    }
+    void translating(const QString &transcript) {
+        look = Look::Translating;
+        title->setText(UiText::tr("Translating…"));
+        setHint(excerpt(transcript));
         dot->color = Design::theme().accent;
         meter->active = false;
-        actions->hide();
+        showActions(false, false, false, UiText::tr("Cancel"));
+        place();
+    }
+    // Where the text went; `text` is shown under it when it is not visible elsewhere.
+    void done(const QString &message, const QString &text) {
+        look = Look::Done;
+        title->setText(message);
+        setHint(text);
+        dot->color = doneColor;
+        dot->check = true;
+        dot->pulse = 0;
+        dot->update();
+        showActions(false, false, false, {});
         place();
     }
     // `message` is a sentence for people; `detail` is the engine's or recorder's own words,
@@ -469,47 +730,48 @@ class Pill : public GlassWindow {
     void failed(const QString &message, const QString &detail) {
         look = Look::Failed;
         title->setText(UiText::tr("Dictation failed"));
-        hint->setText(message);
-        hint->setToolTip(detail);
+        setHint(message, detail);
         dot->color = Design::errorColor();
+        dot->check = false;
         dot->pulse = 0;
         dot->update();
-        settingsButton->setVisible(bool(Modes::host().openSettings));
-        actions->show();
+        showActions(false, true, false, UiText::tr("Close"));
         place();
     }
-    // Shows the parts of the current look, shrinking them until the pill is at most `maximum`
-    // wide: first the level meter and timer, then by wrapping the hint.
+    // Speech to text cannot work yet: no engine or no recorder. Nothing was recorded.
+    void setup(const QString &problem) {
+        look = Look::Setup;
+        title->setText(UiText::tr("Dictation needs setup"));
+        setHint(problem);
+        dot->color = setupColor;
+        dot->check = false;
+        dot->pulse = 0;
+        dot->update();
+        showActions(false, true, true, UiText::tr("Close"));
+        place();
+    }
+    // Shows the parts of the current look in at most `maximum` pixels: the text wraps, and a
+    // narrow pill gets a shorter level meter.
     void fit(int maximum) {
-        const bool listening = look == Look::Listening, failure = look == Look::Failed;
-        meter->setVisible(!failure);
-        meter->setFixedWidth(112);
-        elapsed->setVisible(listening);
-        stopButton->setVisible(listening);
-        hint->setWordWrap(failure);
-        hint->setMinimumWidth(0);
-        hint->setMaximumWidth(QWIDGETSIZE_MAX);
-        if (failure)
-            hint->setFixedWidth(320);
-        // Measures without activating the layout: activation resizes this SetFixedSize pill,
-        // which relayouts the window it is docked in, and that relayout would place the pill
-        // again. Nested layouts keep their cached hints until they are invalidated.
-        const auto measure = [this] {
-            invalidateItems(layout());
-            return layout()->totalSizeHint().width();
-        };
-        int width = measure();
-        if (width > maximum && !failure) {
-            meter->setFixedWidth(56);
-            elapsed->hide();
-            width = measure();
-        }
-        if (width > maximum) {
-            const int text = failure ? 320 : hint->sizeHint().width();
-            hint->setWordWrap(true);
-            hint->setFixedWidth(std::max(110, text - (width - maximum)));
-        }
-        // One resize, to the final size; none when the size is unchanged.
+        const auto margins = layout()->contentsMargins();
+        const int chrome = margins.left() + margins.right() + dot->width() + layout()->spacing();
+        const int preferred = look == Look::Failed || look == Look::Setup ? 400 : 380;
+        const int column = std::clamp(std::min(maximum, preferred + chrome) - chrome, 170, 440);
+        const bool level =
+            look == Look::Listening || look == Look::Transcribing || look == Look::Translating;
+        meter->setVisible(level);
+        meter->setFixedWidth(column >= 320 ? 112 : 56);
+        elapsed->setVisible(look == Look::Listening);
+        int titleWidth = column;
+        if (meter->isVisibleTo(this))
+            titleWidth -= meter->width() + 8;
+        if (elapsed->isVisibleTo(this))
+            titleWidth -= elapsed->width() + 8;
+        title->setFixedWidth(std::max(80, titleWidth));
+        hint->setFixedWidth(column);
+        // Measures and resizes once, without a relayout of the window the pill is docked in
+        // for every nested layout: activation resizes this SetFixedSize pill, which relayouts
+        // that window, and that relayout would place the pill again.
         invalidateItems(layout());
         layout()->activate();
     }
@@ -556,7 +818,13 @@ class Pill : public GlassWindow {
                 return;
             const auto area = screen->availableGeometry();
             fit(std::min(area.width(), 640));
-            move(area.center().x() - width() / 2, area.bottom() - height() - 40);
+            const QPoint topLeft(area.center().x() - width() / 2, area.bottom() - height() - 40);
+            if (layered && isVisible())
+                Placement::showAt(this, screen, topLeft);
+            else
+                move(topLeft);
+            placedScreen = screen;
+            placedAt = topLeft;
             return;
         }
         auto *owner = parentWidget();
@@ -573,22 +841,67 @@ class Pill : public GlassWindow {
              std::clamp(y, 0, std::max(0, owner->height() - height())));
         raise();
     }
+    QPointer<QScreen> placedScreen;
+    QPoint placedAt;
+    // Shows the pill where place() put it.
+    void reveal() {
+        if (layered && isWindow() && placedScreen)
+            Placement::showAt(this, placedScreen, placedAt);
+        else
+            show();
+        raise();
+    }
     // Moves the pill into `owner` as a child, or out as a floating tool window (owner null).
     void dock(QWidget *owner, QWidget *fallbackParent) {
         const bool floating = !owner;
-        if (floating && (!isWindow() || parentWidget() != fallbackParent))
+        if (floating && (!isWindow() || parentWidget() != fallbackParent)) {
+            hide();
             setParent(fallbackParent,
                       Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
-        else if (!floating && (isWindow() || parentWidget() != owner))
+            // Plasma Wayland ignores positions of ordinary windows and would centre the pill
+            // over the user's other applications; an overlay surface can sit at the bottom.
+            layered = !canPlaceToplevels() && Placement::useLayerShell(this);
+        } else if (!floating && (isWindow() || parentWidget() != owner)) {
+            hide();
+            // The floating pill was made native for its overlay surface; a native child would
+            // become a subsurface that paints an opaque box over the window.
+            setAttribute(Qt::WA_NativeWindow, false);
+            setProperty("layerShell", false);
             setParent(owner, Qt::Widget);
+            layered = false;
+        }
         setAttribute(Qt::WA_ShowWithoutActivating);
         place();
     }
 };
 
+// Holds a wrapped label at the height its text needs at the current width. A settings form in
+// a scroll area laid the engine status out for its first, one-line text and left the lines it
+// gained later under the rows below; this box has no height-for-width for the form to cache.
+class WrappedBox : public QWidget {
+    QLabel *label;
+
+    int heightAt(int width) const { return std::max(0, label->heightForWidth(std::max(1, width))); }
+
+  public:
+    explicit WrappedBox(QLabel *label) : label(label) {
+        label->setParent(this);
+        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    }
+    QSize sizeHint() const override { return {label->sizeHint().width(), heightAt(width())}; }
+    QSize minimumSizeHint() const override { return {0, heightAt(width())}; }
+
+  protected:
+    void resizeEvent(QResizeEvent *) override {
+        label->setGeometry(rect());
+        if (heightAt(width()) != height())
+            updateGeometry();
+    }
+};
+
 // ----- Session ---------------------------------------------------------------------------
 
-enum class State { Idle, Recording, Transcribing, Failed };
+enum class State { Idle, Recording, Transcribing, Translating, Failed, Setup };
 
 struct Session : QObject {
     State state = State::Idle;
@@ -598,12 +911,16 @@ struct Session : QObject {
     QElapsedTimer clock;
     QTimer tick;
     qint64 quietSince = -1;
-    bool heardSpeech = false, stopOnSilence = true, stopQueued = false;
+    bool heardSpeech = false, stopOnSilence = true, stopQueued = false, escape = false;
+    int silenceMs = 1500, maxSeconds = 120;
     qreal floor = 1, smoothed = 0, peak = 0;
-    int request = 0;
+    int request = 0, doneShown = 0;
     // A floating failure whose time ran out under the pointer; it goes once the pointer leaves.
     int lingering = -1;
-    QString path;
+    QString path, transcript;
+    // Where the text goes: translator, popup, copy_transcript or copy_translation.
+    QString destination = "translator";
+    Readiness readiness;
     QPointer<QLabel> engineStatus;
     // The window whose microphone button started the dictation, and the one the pill is in.
     QPointer<QWidget> origin, dockedIn;
@@ -615,6 +932,7 @@ struct Session : QObject {
         // Esc is caught application-wide: in the translator, the quick popup or the pill.
         qApp->installEventFilter(this);
     }
+    bool showsMessage() const { return state == State::Failed || state == State::Setup; }
     bool eventFilter(QObject *watched, QEvent *event) override {
         const auto type = event->type();
         if (watched == dockedIn && pill && pill->isVisible() && !pill->isWindow()) {
@@ -626,15 +944,15 @@ struct Session : QObject {
                 });
             else if (type == QEvent::Hide)
                 QTimer::singleShot(0, this, [this] {
-                    if (state == State::Failed)
+                    if (showsMessage())
                         reset();
                     else if (state != State::Idle)
                         showPill(false);
                 });
         }
-        // A click on a floating failure activates it, so Esc reaches it as well as ×.
-        if (type == QEvent::MouseButtonPress && state == State::Failed && pill &&
-            pill->isWindow() && pill->isVisible()) {
+        // A click on a floating failure activates it, so Esc reaches it as well as Close.
+        if (type == QEvent::MouseButtonPress && showsMessage() && pill && pill->isWindow() &&
+            pill->isVisible()) {
             if (auto *widget = qobject_cast<QWidget *>(watched);
                 widget && widget->window() == pill && !pill->isActiveWindow())
                 pill->activateWindow();
@@ -643,7 +961,7 @@ struct Session : QObject {
             return QObject::eventFilter(watched, event);
         // A failure only takes Esc in the window that shows it.
         auto *widget = qobject_cast<QWidget *>(watched);
-        if (state == State::Failed &&
+        if (showsMessage() &&
             (!pill || !pill->isVisible() || !widget || widget->window() != pill->window()))
             return QObject::eventFilter(watched, event);
         const auto *key = static_cast<QKeyEvent *>(event);
@@ -667,6 +985,11 @@ struct Session : QObject {
             pill->stop = [this] { finish(); };
             pill->cancel = [this] { cancel(); };
             pill->retry = [this] {
+                if (state == State::Setup) {
+                    pill->title->setText(UiText::tr("Checking…"));
+                    checkEngines(true);
+                    return;
+                }
                 reset();
                 begin();
             };
@@ -675,17 +998,20 @@ struct Session : QObject {
                 openSettings();
             };
             pill->left = [this] {
-                if (state == State::Failed && lingering == request) {
+                if (showsMessage() && lingering == request) {
                     lingering = -1;
-                    expireFailure(request, 3000);
+                    expireMessage(request, 3000);
                 }
             };
         }
         return pill;
     }
-    // The visible Ranslator window to dock the pill in: the one whose microphone was pressed,
-    // the active one, the translator, or any other window with a microphone (quick popup).
-    QWidget *ownerWindow() const {
+    // The Ranslator window to dock the pill in: the one whose microphone was pressed, or the
+    // active one when it is the translator or has a microphone (quick popup). A translator
+    // left open behind the app the user works in is not one: a pill docked there would be
+    // hidden, so the shortcut and the tray show it floating instead. `preferred` (the window
+    // that just received the text) counts while it is visible.
+    QWidget *ownerWindow(QWidget *preferred = nullptr) const {
         const auto usable = [this](QWidget *window) {
             return window && window->isVisible() && !window->isMinimized() && window != pill;
         };
@@ -695,36 +1021,34 @@ struct Session : QObject {
                     return true;
             return false;
         };
-        auto *translator = Modes::host().window;
         if (usable(origin))
             return origin;
+        if (usable(preferred))
+            return preferred;
         if (auto *active = QApplication::activeWindow();
-            usable(active) && (active == translator || hasMicrophone(active)))
+            usable(active) && (active == Modes::host().window || hasMicrophone(active)))
             return active;
-        if (usable(translator))
-            return translator;
-        for (const auto &button : std::as_const(buttons))
-            if (button && usable(button->window()))
-                return button->window();
         return nullptr;
     }
     // Shows the pill docked in its owner. With no Ranslator window open (a global shortcut),
-    // it floats at the bottom of the screen where windows can be placed; on Wayland, which
-    // would centre a floating pill over other apps, the translator opens and holds it instead,
-    // as it will hold the dictated text.
-    void showPill(bool mayOpenTranslator) {
+    // it floats at the bottom of the screen over the app the user works in. On a Wayland
+    // desktop without overlay surfaces, which would centre a floating pill over other apps
+    // (or map it behind them), text that goes to the translator opens the translator at once
+    // and the pill docks there.
+    void showPill(bool mayOpenTranslator, QWidget *preferred = nullptr) {
         ensurePill();
         auto *translator = Modes::host().window;
-        auto *owner = ownerWindow();
-        if (!owner && mayOpenTranslator && translator && !canPlaceToplevels()) {
-            translator->show();
-            translator->raise();
-            owner = translator;
+        auto *owner = ownerWindow(preferred);
+        if (!owner) {
+            pill->dock(nullptr, translator);
+            if (mayOpenTranslator && translator && !canPlaceToplevels() && !pill->layered) {
+                Activation::bringToFront(translator, {}, true);
+                owner = translator;
+            }
         }
         dockedIn = owner;
         pill->dock(owner, translator);
-        pill->show();
-        pill->raise();
+        pill->reveal();
     }
     // Settings, turned to the dictation options on the Modes page.
     static void openSettings() {
@@ -752,19 +1076,104 @@ struct Session : QObject {
             }
         }
     }
+    // Why dictation cannot start now, or empty: no recorder, or the last check found no engine.
+    QString setupProblem() const {
+        if (const auto problem = Recorder::problem(); !problem.isEmpty())
+            return problem;
+        if (readiness.known && !readiness.ready && readiness.checked == options())
+            return readiness.problem;
+        return {};
+    }
     void setButtons() {
+        const auto problem = state == State::Idle ? setupProblem() : QString();
+        const QString look = state == State::Recording ? "recording"
+                             : state == State::Transcribing || state == State::Translating
+                                 ? "transcribing"
+                             : !problem.isEmpty() ? "setup"
+                                                  : "idle";
         for (const auto &button : std::as_const(buttons))
-            if (button) {
-                button->setProperty("recording", state == State::Recording);
-                button->setAccessibleName(state == State::Recording ? UiText::tr("Stop dictation")
-                                                                    : UiText::tr("Dictate"));
-                button->update();
-            }
+            if (button)
+                button->describe(look, problem);
+    }
+    // Asks the controller which engine the saved settings would use. Only when the answer is
+    // unknown, the settings changed or it is a minute old, unless `force`.
+    void checkEngines(bool force) {
+        const auto &host = Modes::host();
+        if (!host.send || (readiness.pending && !force))
+            return;
+        const bool stale = !readiness.known || readiness.checked != options() ||
+                           !readiness.age.isValid() || readiness.age.elapsed() > 60000;
+        if (!force && !stale)
+            return;
+        readiness.pending = true;
+        host.send({{"type", "dictate_engines"}});
+    }
+    void engines(const QJsonObject &message) {
+        const auto config = options();
+        readiness.known = true;
+        readiness.pending = false;
+        readiness.active = message["active"].toString();
+        readiness.ready = !readiness.active.isEmpty();
+        readiness.checked = config;
+        readiness.age.start();
+        const auto engine = config["engine"].toString("auto");
+        readiness.problem = readiness.ready ? QString() : engineProblem(message, engine);
+        if (engineStatus) {
+            engineStatus->setText(engineSummary(message, engine));
+            engineStatus->parentWidget()->updateGeometry();
+        }
+        if (state == State::Setup && pill && pill->isVisible()) {
+            if (const auto problem = setupProblem(); problem.isEmpty()) {
+                // Installed since: say so, and let the next press start listening.
+                reset();
+                if (Modes::host().status)
+                    Modes::host().status(
+                        UiText::tr("Speech to text is ready. Press the microphone to dictate."));
+            } else
+                pill->setup(problem);
+        }
+        setButtons();
+    }
+    // Where the text of this dictation goes: into the window whose microphone was pressed,
+    // the active translator, or as "After dictation" says for the shortcut and the tray.
+    QString chooseDestination() const {
+        auto *translator = Modes::host().window;
+        if (origin)
+            return origin == translator ? "translator" : "popup";
+        if (translator && QApplication::activeWindow() == translator)
+            return "translator";
+        return afterOption(options());
+    }
+    void needsSetup(const QString &problem) {
+        dropRecorder();
+        state = State::Setup;
+        tick.stop();
+        setButtons();
+        if (!ensurePill()->isVisible())
+            showPill(false);
+        pill->setup(problem);
+        pill->reveal();
+        if (Modes::host().status)
+            Modes::host().status(UiText::tr("Dictation needs setup: %1").arg(problem));
+        if (pill->isWindow())
+            expireMessage(request, 12000);
     }
     void begin() {
         const auto config = options();
+        destination = chooseDestination();
+        escape = QApplication::activeWindow() != nullptr;
+        if (const auto problem = setupProblem(); !problem.isEmpty()) {
+            needsSetup(problem);
+            // Installed since the last check: the answer updates the pill.
+            checkEngines(true);
+            return;
+        }
+        checkEngines(false);
         stopOnSilence = config["stop_on_silence"].toBool(true);
+        silenceMs = int(silenceSeconds(config) * 1000);
+        maxSeconds = maximumSeconds(config);
         pcm.clear();
+        transcript.clear();
         heardSpeech = false;
         stopQueued = false;
         quietSince = -1;
@@ -778,10 +1187,10 @@ struct Session : QObject {
                 fail(message, detail);
         };
         state = State::Recording;
-        const bool escape = QApplication::activeWindow() != nullptr;
-        showPill(true);
+        showPill(destination == "translator");
         pill->elapsed->setText("0:00");
-        pill->listening(stopOnSilence, escape);
+        pill->listening(stopOnSilence, silenceSeconds(config), escape);
+        pill->reveal();
         clock.start();
         tick.start();
         setButtons();
@@ -806,9 +1215,8 @@ struct Session : QObject {
         floor = std::min(floor * 1.01 + 1e-5, std::max<qreal>(level, 1e-4));
         smoothed = smoothed * .6 + level * .4;
         peak = std::max(peak, smoothed);
-        const qreal decibels = 20 * std::log10(std::max<qreal>(smoothed, 1e-5));
         if (pill)
-            pill->meter->push((decibels + 58) / 50);
+            pill->meter->push(meterLevel(smoothed));
         const qint64 now = pcm.size() * 1000 / bytesPerSecond;
         heardSpeech = heardSpeech || peak > std::max<qreal>(floor * 4, .012);
         if (smoothed > std::max({peak * .15, floor * 2.5, .006}))
@@ -831,9 +1239,9 @@ struct Session : QObject {
                 QString("%1:%2").arg(seconds / 60).arg(seconds % 60, 2, 10, QChar('0')));
             pill->dot->pulse = (1 + std::sin(ms / 260.0)) / 2;
             pill->dot->update();
-            if (seconds >= maximumSeconds)
+            if (seconds >= maxSeconds)
                 finish();
-        } else if (state == State::Transcribing) {
+        } else if (state == State::Transcribing || state == State::Translating) {
             pill->meter->sweep(ms / 140.0);
             pill->dot->pulse = (1 + std::sin(ms / 200.0)) / 2;
             pill->dot->update();
@@ -855,7 +1263,8 @@ struct Session : QObject {
         state = State::Transcribing;
         setButtons();
         if (pcm.size() < bytesPerSecond * 3 / 10) {
-            fail(UiText::tr("The recording is too short. Speak after the pill appears."));
+            fail(UiText::tr("The recording is too short. Speak after “Listening… speak now” "
+                            "appears."));
             return;
         }
         const auto &host = Modes::host();
@@ -871,17 +1280,18 @@ struct Session : QObject {
         file.close();
         file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
         pcm.clear();
-        pill->transcribing(UiText::tr("Speech to text runs on this computer"));
+        // The engine the last check found; the controller names the one that runs.
+        pill->transcribing(readiness.ready ? engineName(readiness.active) : QString(), escape);
         if (host.send)
             host.send({{"type", "dictate_transcribe"},
                        {"id", request},
                        {"path", path},
-                       {"language", options()["language"].toString("auto")}});
+                       {"language", spokenLanguage()}});
     }
     void cancel() {
         if (state == State::Recording && recorder)
             recorder->stop();
-        if (state == State::Transcribing && Modes::host().send)
+        if ((state == State::Transcribing || state == State::Translating) && Modes::host().send)
             Modes::host().send({{"type", "dictate_cancel"}});
         if (!path.isEmpty())
             QFile::remove(path);
@@ -905,29 +1315,93 @@ struct Session : QObject {
         if (!ensurePill()->isVisible())
             showPill(false);
         pill->failed(message, detail);
+        pill->reveal();
         if (Modes::host().status)
             Modes::host().status(message);
-        // Docked in a window, the failure waits for Try again, Open settings, Esc or ×. A
+        // Docked in a window, the failure waits for Try again, Open settings, Esc or Close. A
         // floating pill over other apps goes away on its own.
         if (!pill->isWindow())
             return;
-        expireFailure(request, 12000);
+        expireMessage(request, 12000);
     }
-    // A floating failure goes after `ms`, or as soon as the pointer leaves it after that.
-    void expireFailure(int failedRequest, int ms) {
-        QTimer::singleShot(ms, this, [this, failedRequest] {
-            if (state != State::Failed || request != failedRequest || !pill)
+    // A floating message goes after `ms`, or as soon as the pointer leaves it after that.
+    void expireMessage(int shownRequest, int ms) {
+        QTimer::singleShot(ms, this, [this, shownRequest] {
+            if (!showsMessage() || request != shownRequest || !pill)
                 return;
             if (pill->underMouse())
-                lingering = failedRequest;
+                lingering = shownRequest;
             else
                 reset();
         });
     }
+    // Says where the text went, briefly: in the window it went to, or at the bottom of the
+    // screen when it was copied for another app.
+    void showDone(const QString &message, const QString &text) {
+        state = State::Idle;
+        tick.stop();
+        setButtons();
+        // A floating pill moves into the window that now shows the text.
+        auto *received = destination == "translator" ? Modes::host().window : nullptr;
+        if (!ensurePill()->isVisible() || (pill->isWindow() && ownerWindow(received)))
+            showPill(false, received);
+        pill->done(message, text);
+        pill->reveal();
+        if (Modes::host().status && dockedIn && dockedIn == Modes::host().window)
+            Modes::host().status(message);
+        const int shown = ++doneShown;
+        QTimer::singleShot(pill->isWindow() ? 4000 : 2500, this, [this, shown] {
+            if (doneShown == shown && state == State::Idle && pill &&
+                pill->look == Pill::Look::Done)
+                pill->hide();
+        });
+    }
+    // On Wayland only the focused app may set the clipboard, and the user is in another app
+    // while dictating with the shortcut: the core then copies through data control.
+    void copy(const QString &text) const {
+        const auto &host = Modes::host();
+        if (QGuiApplication::platformName().startsWith("wayland") &&
+            !QApplication::activeWindow() && host.send) {
+            host.send({{"type", "dictate_copy"}, {"id", request}, {"text", text}});
+            return;
+        }
+        QGuiApplication::clipboard()->setText(text);
+    }
     void deliver(const QString &text) {
         const auto &host = Modes::host();
         QFile::remove(path);
+        const auto spoken = spokenLanguage();
+        if (destination == "copy_transcript") {
+            reset();
+            copy(text);
+            showDone(UiText::tr("Transcript copied. Paste it with %1.").arg(pasteKeys()),
+                     excerpt(text));
+            return;
+        }
+        if (destination == "copy_translation" && host.send) {
+            transcript = text;
+            state = State::Translating;
+            setButtons();
+            pill->translating(text);
+            pill->reveal();
+            host.send({{"type", "dictate_translate"},
+                       {"id", request},
+                       {"text", text},
+                       {"source", spoken}});
+            return;
+        }
         reset();
+        if (destination == "popup" && host.translateInPopup) {
+            // An open translator, even one behind other apps, takes the text instead of the
+            // popup, as it does for a selection: bring it forward to show it.
+            if (!host.translateInPopup(text, spoken)) {
+                destination = "translator";
+                if (host.window)
+                    Activation::bringToFront(host.window, {}, true);
+                showDone(UiText::tr("Inserted into the translator and translated."), {});
+            }
+            return;
+        }
         auto *window = host.window;
         auto *source = window ? window->findChild<QPlainTextEdit *>("sourceText") : nullptr;
         QString full = text;
@@ -935,8 +1409,9 @@ struct Session : QObject {
         // Continue the text the user is editing; a hidden translator starts afresh.
         if (source && window->isVisible())
             full = insertAt(source->toPlainText(), source->textCursor().position(), text, &end);
-        if (options()["auto_translate"].toBool(true) && host.translateText) {
-            host.translateText(full);
+        const bool translate = options()["auto_translate"].toBool(true);
+        if (translate && (host.translateDictated || host.translateText)) {
+            (host.translateDictated ? host.translateDictated : host.translateText)(full);
         } else if (source) {
             source->setPlainText(full);
             window->show();
@@ -949,6 +1424,25 @@ struct Session : QObject {
             source->setTextCursor(cursor);
             source->setFocus(Qt::OtherFocusReason);
         }
+        showDone(translate ? UiText::tr("Inserted into the translator and translated.")
+                           : UiText::tr("Inserted into the translator."),
+                 {});
+    }
+    // The copied translation arrived.
+    void translated(const QString &text) {
+        reset();
+        copy(text);
+        showDone(UiText::tr("Translation copied. Paste it with %1.").arg(pasteKeys()),
+                 excerpt(text));
+    }
+    // The transcript could not be translated: it is still worth something, so it is copied.
+    void untranslated(const QString &detail) {
+        const auto text = transcript;
+        reset();
+        copy(text);
+        fail(UiText::tr("Your speech was recognized, but it could not be translated. The "
+                        "transcript was copied instead."),
+             detail);
     }
 };
 
@@ -957,36 +1451,146 @@ Session &session() {
     return *instance;
 }
 
-QString engineSummary(const QJsonObject &message) {
-    QStringList lines;
-    const auto active = message["active"].toString();
-    for (const auto &value : message["engines"].toArray()) {
-        const auto engine = value.toObject();
-        const auto id = engine["id"].toString();
-        QString name = engine["label"].toString();
-        if (id == "custom")
-            name = UiText::tr("Custom command");
-        QString line;
-        if (engine["available"].toBool())
-            line = id == "whisper-cpp"
-                       ? UiText::tr("%1: %2 with %3")
-                             .arg(name, engine["detail"].toString(),
-                                  QFileInfo(engine["model"].toString()).fileName())
-                       : UiText::tr("%1: %2").arg(name, engine["detail"].toString());
-        else if (id == "whisper-cpp" && !engine["detail"].toString().isEmpty())
-            line = UiText::tr("%1: no ggml model found").arg(name);
-        else if (id == "custom")
-            line = UiText::tr("%1: not set").arg(name);
-        else
-            line = UiText::tr("%1: not found").arg(name);
-        if (id == active)
-            line = UiText::tr("%1 (in use)").arg(line);
-        lines << line;
+// Listens for a few seconds and shows the level only: nothing is saved or transcribed.
+class MicrophoneTest : public QWidget {
+    std::unique_ptr<Recorder> recorder;
+    QElapsedTimer clock;
+    QTimer timer;
+    qreal loudest = 0, smoothed = 0;
+    qsizetype received = 0;
+
+  public:
+    QPushButton *button;
+    LevelMeter *meter;
+    QLabel *result;
+
+    MicrophoneTest() {
+        setObjectName("dictateMicrophoneTest");
+        auto *layout = new QHBoxLayout(this);
+        layout->setContentsMargins(0, 4, 0, 0);
+        layout->setSpacing(12);
+        button = new GlassButton(UiText::tr("Test microphone"));
+        button->setObjectName("dictateTestMicrophone");
+        button->setToolTip(UiText::tr("Listens for %1 seconds and shows the level. Nothing is "
+                                      "recorded or transcribed.")
+                               .arg(testSeconds));
+        layout->addWidget(button);
+        meter = new LevelMeter;
+        meter->active = false;
+        layout->addWidget(meter);
+        result = new QLabel;
+        result->setObjectName("dictateTestResult");
+        result->setProperty("muted", true);
+        result->setWordWrap(true);
+        result->installEventFilter(this);
+        layout->addWidget(result, 1);
+        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+        timer.setInterval(50);
+        connect(&timer, &QTimer::timeout, this, [this] {
+            if (clock.elapsed() >= testSeconds * 1000)
+                stop();
+        });
+        connect(button, &QPushButton::clicked, this, [this] {
+            if (recorder)
+                stop();
+            else
+                start();
+        });
     }
-    if (active.isEmpty())
-        lines.prepend(UiText::tr("No engine is ready with the saved settings."));
-    return lines.join('\n');
-}
+    ~MicrophoneTest() override { drop(); }
+    // As WrappedBox: a fixed height for the wrapped result, which the settings form would
+    // otherwise keep at the height of the first, one-line message.
+    bool hasHeightForWidth() const override { return false; }
+    QSize minimumSizeHint() const override {
+        const int text = result->width() > 0 ? result->heightForWidth(result->width()) : 0;
+        return {QWidget::minimumSizeHint().width(),
+                std::max(button->sizeHint().height(), text) + layout()->contentsMargins().top()};
+    }
+    QSize sizeHint() const override {
+        return {QWidget::sizeHint().width(), minimumSizeHint().height()};
+    }
+    bool running() const { return bool(recorder); }
+    void say(const QString &text) {
+        result->setText(text);
+        updateGeometry();
+    }
+    void start() {
+        if (isBusy()) {
+            say(UiText::tr("Finish the dictation first."));
+            return;
+        }
+        if (const auto problem = Recorder::problem(); !problem.isEmpty()) {
+            say(problem);
+            return;
+        }
+        loudest = smoothed = 0;
+        received = 0;
+        meter->clear();
+        meter->active = true;
+        recorder = std::make_unique<Recorder>();
+        recorder->data = [this](const char *data, qsizetype size) {
+            received += size;
+            constexpr qsizetype window = bytesPerSecond / 20;
+            for (qsizetype offset = 0; offset < size; offset += window) {
+                const auto level = rms(data + offset, std::min(window, size - offset));
+                smoothed = smoothed * .6 + level * .4;
+                loudest = std::max(loudest, smoothed);
+                meter->push(meterLevel(smoothed));
+            }
+        };
+        recorder->failed = [this](QString message, QString detail) {
+            drop();
+            say(message);
+            result->setToolTip(detail);
+            finished();
+        };
+        button->setText(UiText::tr("Stop test"));
+        say(UiText::tr("Listening for %1 seconds… say something.").arg(testSeconds));
+        result->setToolTip({});
+        clock.start();
+        timer.start();
+        if (const auto error = recorder->start(); !error.isEmpty()) {
+            drop();
+            say(error);
+            finished();
+        }
+    }
+    void stop() {
+        if (!recorder)
+            return;
+        recorder->stop();
+        drop();
+        if (received < bytesPerSecond / 4)
+            say(UiText::tr("The microphone sent no sound. Check the input device in "
+                           "your sound settings."));
+        else if (loudest < .012)
+            say(UiText::tr("Only silence was heard. Speak louder, or check the "
+                           "input device and its volume in your sound settings."));
+        else
+            say(UiText::tr("The microphone works."));
+        finished();
+    }
+    bool eventFilter(QObject *watched, QEvent *event) override {
+        // New text or a new width can change the lines the result needs.
+        if (watched == result && event->type() == QEvent::Resize)
+            updateGeometry();
+        return QWidget::eventFilter(watched, event);
+    }
+    void drop() {
+        timer.stop();
+        if (recorder) {
+            recorder->data = nullptr;
+            recorder->failed = nullptr;
+            recorder->stop();
+            recorder.release()->deleteLater();
+        }
+    }
+    void finished() {
+        meter->active = false;
+        meter->update();
+        button->setText(UiText::tr("Test microphone"));
+    }
+};
 
 } // namespace
 
@@ -1021,19 +1625,22 @@ QString recorderFailure(const QString &detail, int exitCode) {
                       "again.");
 }
 
-QString engineFailure(const QString &detail) {
+QString engineFailure(const QString &detail, const QString &reason) {
+    // The controller's reason code works in every interface language; the English text is
+    // matched only for messages without one.
     const auto text = detail.toLower();
-    if (text.contains("no speech was recognized"))
+    if (reason == "no_speech" || text.contains("no speech was recognized"))
         return UiText::tr("No speech was recognized. Speak closer to the microphone and try "
                           "again.");
-    if (text.contains("no whisper.cpp model"))
+    if (reason == "no_model" || text.contains("no whisper.cpp model"))
         return UiText::tr("No whisper.cpp model was found. Choose a model file in settings.");
-    if (text.contains("no speech-to-text engine") || text.contains("was not found") ||
-        text.contains("custom dictation command") || text.contains("dictation language") ||
-        text.contains("model path"))
+    if (reason == "no_engine" || text.contains("no speech-to-text engine") ||
+        text.contains("was not found") || text.contains("custom dictation command") ||
+        text.contains("dictation language") || text.contains("model path"))
         return UiText::tr("Speech to text is not set up yet. Open settings to choose an "
                           "engine, or install Voxtype or whisper.cpp.");
-    if (text.contains("could not transcribe") || text.contains("ffmpeg"))
+    if (reason == "engine_failed" || reason == "audio" || text.contains("could not transcribe") ||
+        text.contains("ffmpeg"))
         return UiText::tr("The speech-to-text engine could not transcribe the recording. Try "
                           "again, or choose another engine in settings.");
     return UiText::tr("Dictation could not finish. Try again, or check the speech-to-text "
@@ -1086,18 +1693,21 @@ QString joinCommand(const QStringList &argv) {
 bool isRecording() { return session().state == State::Recording; }
 bool isBusy() { return session().state != State::Idle; }
 QWidget *pill() { return session().pill; }
+QString destination() { return session().destination; }
 
-void start() {
+static void toggle() {
     auto &current = session();
     switch (current.state) {
     case State::Recording:
         current.finish();
         break;
     case State::Transcribing:
+    case State::Translating:
         if (Modes::host().status)
             Modes::host().status(UiText::tr("Still transcribing the last dictation…"));
         break;
     case State::Failed:
+    case State::Setup:
         current.reset();
         current.begin();
         break;
@@ -1107,18 +1717,28 @@ void start() {
     }
 }
 
+void start() {
+    // The shortcut, the tray and the menu: no microphone button was pressed.
+    if (!isBusy() || session().showsMessage())
+        session().origin = nullptr;
+    toggle();
+}
+
 bool receive(const QJsonObject &message) {
     auto &current = session();
     const auto type = message["type"].toString();
     if (type == "dictate_engines") {
-        if (current.engineStatus)
-            current.engineStatus->setText(engineSummary(message));
+        current.engines(message);
         return true;
     }
-    const bool stale =
-        current.state != State::Transcribing || message["id"].toInt() != current.request;
+    const bool stale = message["id"].toInt() != current.request;
+    if (type == "dictate_progress") {
+        if (!stale && current.state == State::Transcribing && current.pill)
+            current.pill->transcribing(engineName(message["engine"].toString()), current.escape);
+        return true;
+    }
     if (type == "dictate_text") {
-        if (stale)
+        if (stale || current.state != State::Transcribing)
             return true;
         const auto text = message["text"].toString().trimmed();
         if (text.isEmpty())
@@ -1127,11 +1747,25 @@ bool receive(const QJsonObject &message) {
             current.deliver(text);
         return true;
     }
+    if (type == "dictate_translation") {
+        if (!stale && current.state == State::Translating)
+            current.translated(message["text"].toString());
+        return true;
+    }
     if (type == "dictate_error") {
-        if (!stale) {
+        if (stale)
+            return true;
+        const auto detail = message["text"].toString();
+        if (message["reason"].toString() == "clipboard") {
+            current.fail(UiText::tr("The text could not be copied to the clipboard."),
+                         message["detail"].toString());
+            return true;
+        }
+        if (current.state == State::Translating)
+            current.untranslated(detail);
+        else if (current.state == State::Transcribing) {
             QFile::remove(current.path);
-            const auto detail = message["text"].toString();
-            current.fail(engineFailure(detail), detail);
+            current.fail(engineFailure(detail, message["reason"].toString()), detail);
         }
         return true;
     }
@@ -1142,13 +1776,15 @@ void attachButton(QBoxLayout *layout, int index) {
     auto *button = new MicButton;
     layout->insertWidget(index, button);
     buttons.append(button);
+    session().setButtons();
     QObject::connect(button, &QPushButton::clicked, button, [button] {
-        // The pill docks in the window whose microphone was pressed.
-        if (session().state == State::Idle || session().state == State::Failed)
+        // The pill docks, and the text goes, in the window whose microphone was pressed.
+        if (!isBusy() || session().showsMessage())
             session().origin = button->window();
-        start();
+        toggle();
     });
-    // Follow the saved setting each time the translator or popup appears or is reactivated.
+    // Follow the saved setting each time the translator or popup appears or is reactivated,
+    // and find out (at most once a minute) whether speech to text is set up.
     struct Visibility : QObject {
         QPointer<QWidget> target;
         bool eventFilter(QObject *watched, QEvent *event) override {
@@ -1161,8 +1797,14 @@ void attachButton(QBoxLayout *layout, int index) {
                 for (auto *widget = target->parentWidget(); widget && !owned;
                      widget = widget->parentWidget())
                     owned = widget == host.window;
-                if (owned && host.config)
-                    target->setVisible(Modes::enabled(host.config(), "dictate"));
+                if (owned && host.config) {
+                    const bool enabled = Modes::enabled(host.config(), "dictate");
+                    target->setVisible(enabled);
+                    if (enabled) {
+                        session().checkEngines(false);
+                        session().setButtons();
+                    }
+                }
             }
             return QObject::eventFilter(watched, event);
         }
@@ -1176,6 +1818,7 @@ void attachButton(QBoxLayout *layout, int index) {
 }
 
 void addSettings(const Modes::SettingsPage &page, const QJsonObject &options) {
+    // Engine, with what was found for it.
     auto *engine = new GlassComboBox;
     engine->setObjectName("dictateEngine");
     engine->addItem(UiText::tr("Automatic"), "auto");
@@ -1183,7 +1826,33 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &options) {
     engine->addItem("whisper.cpp", "whisper-cpp");
     engine->addItem(UiText::tr("Custom command"), "custom");
     engine->setCurrentIndex(std::max(0, engine->findData(options["engine"].toString("auto"))));
+    engine->setToolTip(UiText::tr("Automatic uses Voxtype when it is installed, then whisper.cpp "
+                                  "with a model, then your custom command."));
     page.addField(UiText::tr("Speech-to-text engine"), engine);
+
+    auto *status = page.help(UiText::tr("Looking for speech-to-text engines…"));
+    status->setObjectName("dictateEngineStatus");
+    status->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    page.addWidget(new WrappedBox(status));
+    session().engineStatus = status;
+    auto *checkRow = new QWidget;
+    auto *checkLayout = new QHBoxLayout(checkRow);
+    checkLayout->setContentsMargins(0, 0, 0, 0);
+    auto *check = new GlassButton(UiText::tr("Check again"));
+    check->setObjectName("dictateCheck");
+    check->setToolTip(UiText::tr("Looks again for the engines the saved settings use. Save "
+                                 "first after changing them."));
+    checkLayout->addWidget(check);
+    checkLayout->addStretch();
+    page.addWidget(checkRow);
+    const auto lookForEngines = [status] {
+        status->setText(UiText::tr("Looking for speech-to-text engines…"));
+        status->parentWidget()->updateGeometry();
+        session().checkEngines(true);
+    };
+    QObject::connect(check, &QPushButton::clicked, status, lookForEngines);
+    // Opening the page answers "is it set up?" without a click.
+    QTimer::singleShot(0, status, lookForEngines);
 
     auto *model = new QWidget;
     auto *modelLayout = new QHBoxLayout(model);
@@ -1192,6 +1861,7 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &options) {
     modelPath->setObjectName("dictateModel");
     modelPath->setPlaceholderText(UiText::tr("Found automatically"));
     auto *browse = new GlassButton(UiText::tr("Choose…"));
+    browse->setObjectName("dictateModelBrowse");
     modelLayout->addWidget(modelPath, 1);
     modelLayout->addWidget(browse);
     page.addField(UiText::tr("whisper.cpp model"), model);
@@ -1215,48 +1885,76 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &options) {
     command->setObjectName("dictateCommand");
     command->setPlaceholderText("my-stt --input {wav} --language {language}");
     page.addField(UiText::tr("Custom command"), command);
-
     auto *commandHelp = page.help(
         UiText::tr("The custom command is run without a shell: {wav} is replaced by a 16 kHz "
                    "mono WAV file and {language} by the spoken language. It prints the text."));
     page.addWidget(commandHelp);
 
-    auto *checkRow = new QWidget;
-    auto *checkLayout = new QHBoxLayout(checkRow);
-    checkLayout->setContentsMargins(0, 4, 0, 0);
-    auto *check = new GlassButton(UiText::tr("Check engines"));
-    check->setObjectName("dictateCheck");
-    checkLayout->addWidget(check);
-    checkLayout->addStretch();
-    page.addWidget(checkRow);
-    auto *status = page.help(UiText::tr("Checks the saved settings for installed engines."));
-    status->setObjectName("dictateEngineStatus");
-    status->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    page.addWidget(status);
-    session().engineStatus = status;
-    QObject::connect(check, &QPushButton::clicked, status, [status] {
-        status->setText(UiText::tr("Looking for speech-to-text engines…"));
-        if (Modes::host().send)
-            Modes::host().send({{"type", "dictate_engines"}});
-    });
-
+    // Spoken language: detected, the translator's source language, or a chosen one.
+    auto *spokenMode = new GlassComboBox;
+    spokenMode->setObjectName("dictateLanguageMode");
+    spokenMode->addItem(UiText::tr("Detect automatically"), "auto");
+    spokenMode->addItem(UiText::tr("Same as the translator's source language"), "source");
+    spokenMode->addItem(UiText::tr("Choose a language"), "chosen");
+    const auto saved = options["language"].toString("auto");
+    spokenMode->setCurrentIndex(saved == "auto" ? 0 : saved == "source" ? 1 : 2);
+    page.addField(UiText::tr("Spoken language"), spokenMode);
     // The same searchable picker as the translator; its "Detect language" entry saves "auto".
     auto *language = new LanguagePicker(true);
     language->setObjectName("dictateLanguage");
     language->setAccessibleName(UiText::tr("Spoken language"));
     language->setToolTip(
         UiText::tr("Type to search by name or ISO code, or choose from the list."));
-    language->setValue(options["language"].toString("auto"));
-    page.addField(UiText::tr("Spoken language"), language);
+    language->setValue(saved == "source" ? QString("auto") : saved);
+    page.addField(UiText::tr("Language"), language);
 
-    auto *translate = new QCheckBox(UiText::tr("Translate after dictation"));
-    translate->setObjectName("dictateAutoTranslate");
-    translate->setChecked(options["auto_translate"].toBool(true));
-    page.addWidget(translate);
+    // How a recording ends.
     auto *silence = new QCheckBox(UiText::tr("Stop listening after a pause"));
     silence->setObjectName("dictateStopOnSilence");
     silence->setChecked(options["stop_on_silence"].toBool(true));
     page.addWidget(silence);
+    auto *pause = new GlassComboBox;
+    pause->setObjectName("dictateSilence");
+    const qreal pauseSaved = silenceSeconds(options);
+    for (const qreal value : {0.8, 1.0, 1.5, 2.0, 3.0, 5.0})
+        pause->addItem(UiText::tr("%1 s").arg(secondsText(value)), value);
+    if (pause->findData(pauseSaved) < 0)
+        pause->addItem(UiText::tr("%1 s").arg(secondsText(pauseSaved)), pauseSaved);
+    pause->setCurrentIndex(pause->findData(pauseSaved));
+    page.addField(UiText::tr("Pause length"), pause);
+    auto *longest = new GlassComboBox;
+    longest->setObjectName("dictateMaxLength");
+    const int longestSaved = maximumSeconds(options);
+    const auto duration = [](int seconds) {
+        return seconds % 60 == 0 ? UiText::tr("%1 min").arg(seconds / 60)
+                                 : UiText::tr("%1 s").arg(seconds);
+    };
+    for (const int value : {30, 60, 120, 300, 600})
+        longest->addItem(duration(value), value);
+    if (longest->findData(longestSaved) < 0)
+        longest->addItem(duration(longestSaved), longestSaved);
+    longest->setCurrentIndex(longest->findData(longestSaved));
+    page.addField(UiText::tr("Longest recording"), longest);
+
+    // What happens to the text.
+    auto *after = new GlassComboBox;
+    after->setObjectName("dictateAfter");
+    after->addItem(UiText::tr("Translate it in the translator window"), "translator");
+    after->addItem(UiText::tr("Show the translation in the compact popup"), "popup");
+    after->addItem(UiText::tr("Copy the transcript"), "copy_transcript");
+    after->addItem(UiText::tr("Copy the translation"), "copy_translation");
+    after->setCurrentIndex(std::max(0, after->findData(afterOption(options))));
+    page.addField(UiText::tr("After dictation"), after);
+    page.addWidget(page.help(
+        UiText::tr("For the Dictate shortcut and tray entry, used while you work in another app. "
+                   "The microphone buttons always put the text where you pressed them.")));
+    auto *translate = new QCheckBox(UiText::tr("Translate text dictated into the translator"));
+    translate->setObjectName("dictateAutoTranslate");
+    translate->setChecked(options["auto_translate"].toBool(true));
+    page.addWidget(translate);
+
+    auto *test = new MicrophoneTest;
+    page.addWidget(test);
 
     // Automatic needs no setup; the engine-specific fields appear once one is chosen.
     auto update = [=] {
@@ -1264,10 +1962,12 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &options) {
         page.setRowVisible(model, id == "whisper-cpp");
         page.setRowVisible(command, id == "custom");
         page.setRowVisible(commandHelp, id == "custom");
-        page.setRowVisible(checkRow, id != "auto");
-        page.setRowVisible(status, id != "auto");
+        page.setRowVisible(language, spokenMode->currentData().toString() == "chosen");
+        pause->setEnabled(silence->isChecked());
     };
     QObject::connect(engine, &QComboBox::currentIndexChanged, model, update);
+    QObject::connect(spokenMode, &QComboBox::currentIndexChanged, model, update);
+    QObject::connect(silence, &QCheckBox::toggled, model, update);
     update();
 
     page.collectors->append([=](QJsonObject &candidate) {
@@ -1279,10 +1979,14 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &options) {
         for (const auto &argument : splitCommand(command->text().trimmed()))
             argv.append(argument);
         mode["custom_command"] = argv;
+        const auto how = spokenMode->currentData().toString();
         const auto spoken = language->value().trimmed();
-        mode["language"] = spoken.isEmpty() ? QString("auto") : spoken;
+        mode["language"] = how != "chosen" ? how : spoken.isEmpty() ? QString("auto") : spoken;
         mode["auto_translate"] = translate->isChecked();
         mode["stop_on_silence"] = silence->isChecked();
+        mode["silence_seconds"] = pause->currentData().toDouble();
+        mode["max_seconds"] = longest->currentData().toInt();
+        mode["after"] = after->currentData().toString();
         modes["dictate"] = mode;
         candidate["modes"] = modes;
     });
