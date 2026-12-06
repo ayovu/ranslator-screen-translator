@@ -398,8 +398,9 @@ class HistoryPanel : public QFrame {
         setGeometry(area.adjusted(-shadowMargin, -shadowMargin, shadowMargin, shadowMargin + 4));
     }
     void updateSummary() {
-        summaryText = requestedSearches ? UiText::tr("%n searches", nullptr, total)
-                                        : UiText::tr("%n saved", nullptr, total);
+        // English has no plural catalog: "%n searches" read "1 searches". "%n saved" fits
+        // translations and searches alike, in every language.
+        summaryText = UiText::tr("%n saved", nullptr, total);
         if (!flashTimer.isActive())
             setSummary(total ? summaryText : QString());
         clearAll->setEnabled(total > 0);
