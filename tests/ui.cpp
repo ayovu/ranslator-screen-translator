@@ -3982,6 +3982,66 @@ class UiTests : public QObject {
         QVERIFY(!sourcePicker->isListVisible());
         QVERIFY(window.isVisible());
     }
+    // Real clicks and wheel turns reach the window (a QWindow) before the widget under the
+    // pointer. The open list must not take that for a click outside: it scrolls with the wheel
+    // and a click on a language chooses it.
+    void language_picker_list_takes_clicks_and_wheel_turns_through_the_window() {
+        Window window(defaults(), true);
+        window.launch({{"_window", true}});
+        if (QGuiApplication::platformName() == "offscreen")
+            QApplication::setActiveWindow(&window);
+        auto *target = picker(&window, "Translation language");
+        auto *source = window.findChild<QPlainTextEdit *>("sourceText");
+        QVERIFY(target && source);
+        // Opening the translator focuses its text, then again once events run: let that happen
+        // first.
+        QTRY_VERIFY(source->hasFocus());
+        QTest::qWait(20);
+        auto *top = target->window();
+        QVERIFY(top->windowHandle());
+        target->showPopup();
+        QVERIFY(target->isListVisible());
+        auto *view = target->listView();
+        auto *viewport = view->viewport();
+        QTRY_VERIFY(viewport->isVisible());
+        auto *bar = view->verticalScrollBar();
+        QVERIFY(bar->maximum() > bar->minimum());
+        const QPoint inList = viewport->mapTo(top, viewport->rect().center());
+        // Through the window system, as from the desktop: the window, then the list's viewport,
+        // which hands the turn on to its scroll bar.
+        const auto turn = [&](int delta) {
+            QTest::wheelEvent(top->windowHandle(), QPointF(inList), QPoint(0, delta));
+            QCoreApplication::processEvents();
+        };
+        // At the top the list cannot scroll up: the turn goes on to the window around it.
+        QCOMPARE(bar->value(), bar->minimum());
+        turn(120);
+        QVERIFY(target->isListVisible());
+        const int before = bar->value();
+        for (int down = 0; down < 3; ++down) {
+            turn(-120);
+            QVERIFY(target->isListVisible());
+        }
+        QTRY_VERIFY(bar->value() > before);
+        const auto found = view->model()->match(view->model()->index(0, 0), Qt::DisplayRole,
+                                                QString("German"), 1, Qt::MatchExactly);
+        QCOMPARE(found.size(), 1);
+        view->scrollTo(found.first());
+        const QPoint onGerman = viewport->mapTo(top, view->visualRect(found.first()).center());
+        QTest::mouseClick(top->windowHandle(), Qt::LeftButton, {}, onGerman);
+        QTRY_VERIFY(!target->isListVisible());
+        QCOMPARE(languageValue(target), QString("de"));
+        // A click outside the list, through the window too, closes it and keeps the language.
+        target->showPopup();
+        QVERIFY(target->isListVisible());
+        const QPoint onSource =
+            source->mapTo(top, QPoint(source->width() / 4, source->height() - 8));
+        QVERIFY(!target->listView()->viewport()->rect().contains(
+            target->listView()->viewport()->mapFrom(top, onSource)));
+        QTest::mouseClick(top->windowHandle(), Qt::LeftButton, {}, onSource);
+        QTRY_VERIFY(!target->isListVisible());
+        QCOMPARE(languageValue(target), QString("de"));
+    }
     void translate_as_you_type_waits_for_a_pause_and_skips_unchanged_text() {
         Window window(defaults(), true);
         window.launch({{"_window", true}});

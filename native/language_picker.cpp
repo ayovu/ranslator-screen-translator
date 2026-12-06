@@ -830,12 +830,33 @@ bool LanguagePicker::eventFilter(QObject *watched, QEvent *event) {
         return false;
     }
     if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::Wheel) {
+        // Real input reaches the window (a QWindow, not a widget) first, which passes it on to
+        // the widget under the pointer; a wheel turn the list cannot use (at its top or end)
+        // then goes on to the widgets around it, up to the window. Where the pointer is
+        // decides, not which object sees the event.
+        // The position is the global one: a scroll area hands its wheel turns on to its scroll
+        // bar with the viewport's local position unchanged.
         auto *widget = qobject_cast<QWidget *>(watched);
-        const bool inside = widget && (list->isAncestorOf(widget) || widget == list ||
-                                       isAncestorOf(widget) || widget == this);
+        if (!widget)
+            return false;
+        const QPointF global = event->type() == QEvent::Wheel
+                                   ? static_cast<QWheelEvent *>(event)->globalPosition()
+                                   : static_cast<QMouseEvent *>(event)->globalPosition();
+        const bool part = widget == list || list->isAncestorOf(widget) || widget == this ||
+                          isAncestorOf(widget);
+        bool inside = part;
+        if (auto *top = window(); !inside && top && widget->window() == top) {
+            const QPoint at = top->mapFromGlobal(global).toPoint();
+            inside = list->geometry().contains(at) ||
+                     QRect(mapTo(top, QPoint()), size()).contains(at);
+        }
         if (!inside) {
             closeList();
             finishTyping(false);
+        } else if (event->type() == QEvent::Wheel && widget != list &&
+                   !list->isAncestorOf(widget)) {
+            // Left over by the list (or the field): it must not scroll what lies beneath.
+            return true;
         }
     }
     return false;
