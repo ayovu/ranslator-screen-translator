@@ -478,6 +478,8 @@ pub fn run(config: Config, tx: Sender<Event>, rx: Receiver<Event>) {
     let mut app = new_app(config, tx.clone());
     // Only the running application keeps history; tests build an App without this.
     history::activate(history::default_path(), Arc::new(crate::emit));
+    // Limits changed in the settings file, or days passed, since the last run.
+    history::enforce_limits(&app.config);
     loop {
         let delay = Duration::from_millis(app.config.selection_delay_ms);
         let event = if let Some(deadline) = app.selection.deadline(delay) {
@@ -693,6 +695,7 @@ pub fn run(config: Config, tx: Sender<Event>, rx: Receiver<Event>) {
                                     app.resolved = provider::resolve_auto(&app.config);
                                     ocr::warm_up(&app.config);
                                     warm_up(&app.resolved);
+                                    history::enforce_limits(&app.config);
                                     crate::emit(
                                         json!({"type":"config_saved", "config":app.config}),
                                     );

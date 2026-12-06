@@ -180,8 +180,6 @@ void addSettings(const SettingsPage &original, const QJsonObject &config) {
             candidate["modes"] = modes;
         });
     }
-    // Translation history is not a mode; it has its own "History & privacy" heading here.
-    History::addSettings(page, config);
     Dictionary::addSettings(page, config);
 }
 } // namespace Modes

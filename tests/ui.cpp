@@ -1115,7 +1115,9 @@ class UiTests : public QObject {
         window.receive({{"type", "packs_list"}, {"id", id}, {"packs", catalog}});
         messages.clear();
         named(picker, "Use selected")->click();
-        QCOMPARE(settings->findChild<QLineEdit *>("ocrLanguages")->text(),
+        QCOMPARE(dynamic_cast<OcrLanguagesField *>(settings->findChild<QWidget *>("ocrLanguages"))
+                     ->codes()
+                     .join(QLatin1Char('+')),
                  "rus+eng+ukr+private_model");
         for (const auto &message : messages)
             QVERIFY(message["type"] != "install_packs");
@@ -1153,7 +1155,10 @@ class UiTests : public QObject {
         QVERIFY(!checks.last()->isChecked());
         QVERIFY(named(picker, "Use selected")->isEnabled());
         picker->reject();
-        QCOMPARE(settings->findChild<QLineEdit *>("ocrLanguages")->text(), "missing_custom");
+        QCOMPARE(dynamic_cast<OcrLanguagesField *>(settings->findChild<QWidget *>("ocrLanguages"))
+                     ->codes()
+                     .join(QLatin1Char('+')),
+                 "missing_custom");
         settings->close();
     }
     void installed_ocr_select_all_saves_all_models_and_respects_search() {
@@ -1192,6 +1197,198 @@ class UiTests : public QObject {
         for (const auto &message : messages)
             QVERIFY(message["type"] != "install_packs");
         settings->close();
+    }
+    void ocr_language_names_follow_tesseract_codes() {
+        QCOMPARE(ocrLanguageName("deu"), QString("German"));
+        QCOMPARE(ocrLanguageName("rus", "Russian"), QString("Russian"));
+        QCOMPARE(ocrLanguageName("chi_sim"), QString("Chinese (Simplified)"));
+        QCOMPARE(ocrLanguageName("chi_tra_vert"), QString("Chinese (Traditional) (vertical)"));
+        QCOMPARE(ocrLanguageName("srp_latn"), QString("Serbian (Latin)"));
+        QCOMPARE(ocrLanguageName("frk"), QString("German (Fraktur)"));
+        QCOMPARE(ocrLanguageName("equ"), QString("Math equations"));
+        // Codes Ranslator cannot name keep the catalog's name, or the code itself.
+        QCOMPARE(ocrLanguageName("private_model"), QString("private_model"));
+        QCOMPARE(ocrLanguageName("xyz_custom", "Custom script"), QString("Custom script"));
+        QFile release("/etc/os-release");
+        if (release.open(QIODevice::ReadOnly) && release.readAll().contains("ID=arch") &&
+            qEnvironmentVariableIsEmpty("FLATPAK_ID"))
+            QVERIFY(ocrInstallHint({"lat"}).contains("sudo pacman -S tesseract-data-lat"));
+        QVERIFY(!ocrInstallHint({"lat"}).isEmpty());
+    }
+    // OCR languages are a list of named languages, not a "deu+chi_sim" text field: in recognition
+    // order, with each missing model flagged and a way to get it.
+    void ocr_languages_field_orders_names_and_flags_missing_models() {
+        auto config = defaults();
+        config["ocr_engine"] = "tesseract";
+        config["ocr_languages"] = "deu+chi_sim+lat";
+        Window window(config, true);
+        messages.clear();
+        named(&window, "Open settings")->click();
+        auto *settings = window.findChild<QDialog *>();
+        named(settings, "Text recognition")->click();
+        auto *field =
+            dynamic_cast<OcrLanguagesField *>(settings->findChild<QWidget *>("ocrLanguages"));
+        QVERIFY(field);
+        QCOMPARE(field->codes(), (QStringList{"deu", "chi_sim", "lat"}));
+        // Settings asks which models are installed.
+        QVERIFY(std::any_of(messages.begin(), messages.end(),
+                            [](const QJsonObject &m) { return m["type"] == "list_packs"; }));
+        QJsonArray packs{QJsonObject{{"code", "deu"}, {"name", "German"}, {"installed", true}},
+                         QJsonObject{{"code", "chi_sim"},
+                                     {"name", "Chinese (Simplified)"},
+                                     {"installed", false},
+                                     {"downloadable", true},
+                                     {"bytes", 1000}},
+                         QJsonObject{{"code", "eng"}, {"name", "English"}, {"installed", true}}};
+        window.receive({{"type", "packs_list"}, {"id", 99999}, {"packs", packs}});
+        const auto settle = [] {
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        };
+        settle();
+        const auto rowText = [field](const QString &code) {
+            QStringList texts;
+            for (auto *label :
+                 field->findChild<QWidget *>("ocrLanguage_" + code)->findChildren<QLabel *>())
+                texts << label->text();
+            return texts.join(' ');
+        };
+        QVERIFY2(rowText("deu").contains("German · deu"), qPrintable(rowText("deu")));
+        QVERIFY(rowText("deu").contains("Installed"));
+        QVERIFY(field->findChild<QPushButton *>("ocrDownload_chi_sim"));
+        QVERIFY(field->findChild<QLabel *>("ocrMissing_lat"));
+        const auto note = field->findChild<QLabel *>("ocrLanguagesNote")->text();
+        QVERIFY2(note.contains("Latin") && note.contains("Chinese (Simplified)"), qPrintable(note));
+        // The order is the recognition priority.
+        named(field, "Recognize Chinese (Simplified) earlier")->click();
+        settle();
+        QCOMPARE(field->codes(), (QStringList{"chi_sim", "deu", "lat"}));
+        named(field, "Remove Latin")->click();
+        settle();
+        QCOMPARE(field->codes(), (QStringList{"chi_sim", "deu"}));
+        QVERIFY(!field->findChild<QLabel *>("ocrMissing_lat"));
+        // After a change the page lays the list out again: rows keep their height, none overlaps.
+        settings->show();
+        for (int round = 0; round < 5; ++round)
+            QCoreApplication::processEvents();
+        auto *first = field->findChild<QWidget *>("ocrLanguage_chi_sim");
+        auto *second = field->findChild<QWidget *>("ocrLanguage_deu");
+        QVERIFY2(first->height() >= 38 && second->y() >= first->geometry().bottom(),
+                 qPrintable(QString("%1 %2").arg(first->height()).arg(second->y())));
+        QVERIFY(second->geometry().bottom() <
+                field->findChild<QLabel *>("ocrLanguagesNote")->geometry().top());
+        QVERIFY(field->height() >= field->sizeHint().height());
+        named(settings, "Save")->click();
+        QCOMPARE(sent["config"].toObject()["ocr_languages"].toString(), QString("chi_sim+deu"));
+        // Download opens the language packs with the missing language already selected.
+        field->findChild<QPushButton *>("ocrDownload_chi_sim")->click();
+        auto *packsDialog = settings->findChild<QDialog *>();
+        QVERIFY(packsDialog);
+        window.receive({{"type", "packs_list"}, {"id", sent["id"]}, {"packs", packs}});
+        QVERIFY(!packsDialog->findChild<QCheckBox *>("ocrInstalledOnly")->isChecked());
+        QVERIFY(named(packsDialog, "Download and use"));
+        // The list names languages in the interface language and finds them by name.
+        auto *search = packsDialog->findChild<QLineEdit *>("ocrLanguageSearch");
+        search->setText("chinese");
+        auto checks =
+            packsDialog->findChild<QScrollArea *>("ocrModelList")->findChildren<QCheckBox *>();
+        QCOMPARE(std::count_if(checks.begin(), checks.end(),
+                               [](auto *check) { return !check->isHidden(); }),
+                 1);
+        packsDialog->reject();
+        // The last language cannot be removed: Tesseract needs one.
+        named(field, "Remove Chinese (Simplified)")->click();
+        settle();
+        QVERIFY(!named(field, "Remove German")->isEnabled());
+        settings->close();
+        if (auto *box = settings->findChild<QMessageBox *>("unsavedSettings"))
+            box->button(QMessageBox::Discard)->click();
+    }
+    // Scrolling a settings page with the pointer over a combo box, spin box or slider scrolls
+    // the page; the value changes only after a click or Tab focused the control.
+    void wheel_over_an_unfocused_control_scrolls_the_page_instead() {
+        QScrollArea area;
+        auto *content = new QWidget;
+        auto *layout = new QVBoxLayout(content);
+        auto *combo = new GlassComboBox;
+        combo->addItems({"One", "Two", "Three"});
+        auto *spin = new QSpinBox;
+        spin->setRange(0, 10);
+        spin->setValue(5);
+        auto *slider = new QSlider(Qt::Horizontal);
+        slider->setRange(0, 10);
+        slider->setValue(5);
+        auto *language = new LanguagePicker(false);
+        layout->addWidget(combo);
+        layout->addWidget(spin);
+        layout->addWidget(slider);
+        layout->addWidget(language);
+        layout->addSpacing(2000);
+        area.setWidget(content);
+        area.setWidgetResizable(true);
+        area.resize(320, 240);
+        area.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&area));
+        area.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&area));
+        // Qt would focus a WheelFocus control on the wheel itself.
+        QCOMPARE(combo->focusPolicy(), Qt::StrongFocus);
+        QCOMPARE(spin->focusPolicy(), Qt::StrongFocus);
+        const auto wheel = [](QWidget *target) {
+            const QPoint local = target->rect().center();
+            QWheelEvent event(local, target->mapToGlobal(local), {}, {0, -120}, Qt::NoButton,
+                              Qt::NoModifier, Qt::NoScrollPhase, false);
+            QApplication::sendEvent(target, &event);
+        };
+        auto *bar = area.verticalScrollBar();
+        const auto languageBefore = language->currentIndex();
+        for (QWidget *control : std::initializer_list<QWidget *>{
+                 combo, spin, spin->findChild<QLineEdit *>(), slider, language}) {
+            bar->setValue(0);
+            wheel(control);
+            QVERIFY2(bar->value() > 0, control->metaObject()->className());
+        }
+        QCOMPARE(combo->currentIndex(), 0);
+        QCOMPARE(spin->value(), 5);
+        QCOMPARE(slider->value(), 5);
+        QCOMPARE(language->currentIndex(), languageBefore);
+        // Focus the window gave on its own does not count.
+        combo->setFocus(Qt::ActiveWindowFocusReason);
+        wheel(combo);
+        QCOMPARE(combo->currentIndex(), 0);
+        // After a click or Tab, the wheel changes the control as usual.
+        spin->setFocus(Qt::TabFocusReason);
+        bar->setValue(0);
+        wheel(spin);
+        QCOMPARE(spin->value(), 4);
+        QCOMPARE(bar->value(), 0);
+        QTest::mouseClick(combo, Qt::LeftButton);
+        if (combo->view()->isVisible())
+            combo->hidePopup();
+        QTRY_VERIFY(combo->hasFocus());
+        wheel(combo);
+        QCOMPARE(combo->currentIndex(), 1);
+        // Outside a scrolling page (a translator's own pickers), the wheel works as before.
+        GlassComboBox alone;
+        alone.addItems({"One", "Two"});
+        alone.show();
+        wheel(&alone);
+        QCOMPARE(alone.currentIndex(), 1);
+        // Settings pages: scrolling over a control leaves it unchanged.
+        Window window(defaults(), true);
+        named(&window, "Open settings")->click();
+        auto *settings = window.findChild<QDialog *>();
+        named(settings, "History")->click();
+        auto *age = settings->findChild<QComboBox *>("historyKeepDays");
+        auto *entries = settings->findChild<QSpinBox *>("historyMaxEntries");
+        QVERIFY(age && entries);
+        const auto ageBefore = age->currentIndex();
+        const auto entriesBefore = entries->value();
+        wheel(age);
+        wheel(entries);
+        QCOMPARE(age->currentIndex(), ageBefore);
+        QCOMPARE(entries->value(), entriesBefore);
+        settings->close();
+        QVERIFY(!settings->findChild<QMessageBox *>("unsavedSettings"));
     }
     // Recognized words stay marked away from the pointer, quietly, so a page does not turn into
     // a grid of boxes; the pointer brings full outlines to the words near it.
@@ -7999,8 +8196,43 @@ class UiTests : public QObject {
         Modes::Host host;
         host.send = [&sentByPage](QJsonObject message) { sentByPage.append(message); };
         Modes::setHost(host);
-        Modes::addSettings(
-            rows, QJsonObject{{"history", QJsonObject{{"enabled", true}, {"max_entries", 300}}}});
+        // History has its own Settings page; settings saved before its limits existed show the
+        // defaults.
+        const QJsonObject saved{{"history", QJsonObject{{"enabled", true}, {"max_entries", 300}}}};
+        Modes::addSettings(rows, saved);
+        QVERIFY(!page.findChild<QCheckBox *>("historyEnabled"));
+        History::addSettings(rows, saved);
+        QCOMPARE(sentByPage.size(), 1);
+        QCOMPARE(sentByPage.takeFirst()["type"].toString(), "history_usage");
+        QCOMPARE(page.findChild<QComboBox *>("historyKeepDays")->currentData().toInt(), 0);
+        QCOMPARE(page.findChild<QComboBox *>("historyMaxMegabytes")->currentData().toInt(), 100);
+        QCOMPARE(page.findChild<QSpinBox *>("historyMaxEntries")->value(), 300);
+        QVERIFY(page.findChild<QCheckBox *>("historySaveTranslations")->isChecked());
+        QVERIFY(page.findChild<QCheckBox *>("historySaveSearches")->isChecked());
+        // The usage line follows `history_usage`; a change asks for it again.
+        History::receive({{"type", "history_usage"},
+                          {"entries", 12},
+                          {"starred", 2},
+                          {"searches", 3},
+                          {"bytes", 2'500'000},
+                          {"max_bytes", 100'000'000},
+                          {"directory", "/tmp/ranslator-history-test"}});
+        const auto usage = page.findChild<QLabel *>("historyUsage")->text();
+        QVERIFY2(usage.contains("12") &&
+                     usage.contains(
+                         QLocale().formattedDataSize(2'500'000, 1, QLocale::DataSizeSIFormat)) &&
+                     usage.contains(
+                         QLocale().formattedDataSize(100'000'000, 0, QLocale::DataSizeSIFormat)),
+                 qPrintable(usage));
+        History::receive({{"type", "history_changed"}});
+        QCOMPARE(sentByPage.size(), 1);
+        QCOMPARE(sentByPage.takeFirst()["type"].toString(), "history_usage");
+        page.findChild<QComboBox *>("historyKeepDays")
+            ->setCurrentIndex(page.findChild<QComboBox *>("historyKeepDays")->findData(30));
+        page.findChild<QComboBox *>("historyMaxMegabytes")
+            ->setCurrentIndex(page.findChild<QComboBox *>("historyMaxMegabytes")->findData(250));
+        page.findChild<QSpinBox *>("historyMaxEntries")->setValue(1000);
+        page.findChild<QCheckBox *>("historySaveSearches")->setChecked(false);
         // Each mode has a switch in its heading row, named after the mode, instead of an
         // "Enable %1" sentence; the object names and saved keys stay the same.
         for (const auto &id : {"screen_translate", "visual_search", "dictate"}) {
@@ -8034,8 +8266,15 @@ class UiTests : public QObject {
         QJsonObject candidate;
         for (const auto &collect : collectors)
             collect(candidate);
-        QCOMPARE(candidate["history"].toObject()["enabled"].toBool(), false);
-        QCOMPARE(candidate["history"].toObject()["max_entries"].toInt(), 300);
+        const auto history = candidate["history"].toObject();
+        QCOMPARE(history["enabled"].toBool(), false);
+        QCOMPARE(history["max_entries"].toInt(), 1000);
+        QCOMPARE(history["keep_days"].toInt(), 30);
+        QCOMPARE(history["max_megabytes"].toInt(), 250);
+        QCOMPARE(history["save_translations"].toBool(), true);
+        QCOMPARE(history["save_searches"].toBool(), false);
+        // History off: what to keep and the limits wait until it is on again.
+        QVERIFY(!page.findChild<QComboBox *>("historyKeepDays")->isEnabled());
         const auto modes = candidate["modes"].toObject();
         QCOMPARE(modes["visual_search"].toObject()["enabled"].toBool(), false);
         QCOMPARE(modes["dictate"].toObject()["enabled"].toBool(), true);

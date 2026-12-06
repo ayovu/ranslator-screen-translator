@@ -355,6 +355,16 @@ QList<QPointer<HistoryPanel>> &panels() {
     static QList<QPointer<HistoryPanel>> list;
     return list;
 }
+// Settings → History's usage lines, updated by `history_usage`.
+QList<QPointer<QLabel>> &usageLabels() {
+    static QList<QPointer<QLabel>> list;
+    return list;
+}
+// "1.4 MB", "820 KB": decimal units, as the disk space limit is set.
+QString bytesText(qint64 bytes) {
+    return QLocale().formattedDataSize(bytes, bytes < 10'000'000 ? 1 : 0,
+                                       QLocale::DataSizeSIFormat);
+}
 
 // The history sheet lives inside the translator window, like the language list: it never needs
 // a separate Wayland surface, and keyboard focus stays in the window.
@@ -461,8 +471,8 @@ class HistoryPanel : public QFrame {
                                             "picture, so you can open them again."));
         } else if (!enabled && total == 0) {
             emptyTitle->setText(UiText::tr("History is off"));
-            emptyDetail->setText(UiText::tr("Turn on “Keep translation history” in Settings → "
-                                            "Modes to find your translations here later."));
+            emptyDetail->setText(UiText::tr("Turn on “Keep history” in Settings → History to "
+                                            "find your translations here later."));
         } else if (!requestedQuery.trimmed().isEmpty()) {
             emptyTitle->setText(UiText::tr("No matches"));
             emptyDetail->setText(
@@ -912,8 +922,31 @@ void attachButton(QBoxLayout *layout, int index) {
 }
 
 bool receive(const QJsonObject &message) {
-    if (!message["type"].toString().startsWith("history_"))
+    const auto type = message["type"].toString();
+    if (!type.startsWith("history_"))
         return false;
+    if (type == "history_usage") {
+        const auto &labels = usageLabels();
+        for (const auto &label : labels)
+            if (label) {
+                label->setText(
+                    UiText::tr("Translations: %1 (starred: %2) · Image searches: %3 · Disk "
+                               "space: %4 of %5")
+                        .arg(message["entries"].toInteger())
+                        .arg(message["starred"].toInteger())
+                        .arg(message["searches"].toInteger())
+                        .arg(bytesText(message["bytes"].toInteger()),
+                             bytesText(message["max_bytes"].toInteger())));
+                label->setProperty("directory", message["directory"].toString());
+            }
+        return true;
+    }
+    // A new entry, a deletion or a limit applied after saving: the usage changed too.
+    if (type == "history_changed") {
+        usageLabels().removeAll(nullptr);
+        if (!usageLabels().isEmpty() && Modes::host().send)
+            Modes::host().send({{"type", "history_usage"}});
+    }
     const auto open = panels();
     for (const auto &panel : open)
         if (panel)
@@ -921,23 +954,112 @@ bool receive(const QJsonObject &message) {
     return true;
 }
 
+namespace {
+// A spin box whose number lines up with the other fields' text (see NumberField in ui.cpp).
+class CountField : public QSpinBox {
+    void inset() { lineEdit()->setTextMargins(12, 0, 2, 0); }
+
+  protected:
+    void resizeEvent(QResizeEvent *event) override {
+        QSpinBox::resizeEvent(event);
+        inset();
+    }
+    void showEvent(QShowEvent *event) override {
+        QSpinBox::showEvent(event);
+        inset();
+    }
+
+  public:
+    CountField() { inset(); }
+};
+} // namespace
+
 void addSettings(const Modes::SettingsPage &page, const QJsonObject &config) {
     const auto options = config["history"].toObject();
-    auto *heading = page.heading(UiText::tr("History & privacy"));
-    heading->setIndent(0);
-    page.addWidget(heading);
-    auto *keep = new QCheckBox(UiText::tr("Keep translation history"));
+    auto *keep = new QCheckBox(UiText::tr("Keep history"));
     keep->setObjectName("historyEnabled");
     keep->setChecked(options["enabled"].toBool(true));
     page.addWidget(keep);
     page.addWidget(page.help(
-        UiText::tr("Saves translations on this computer only, so you can search and reopen "
-                   "them with %1. Turning this off stops saving; existing entries stay until "
-                   "you clear them.")
+        UiText::tr("Saves history on this computer only, so you can search and reopen it with "
+                   "%1. Turning this off stops saving; existing entries stay until you clear "
+                   "them.")
             .arg(QKeySequence(Qt::CTRL | Qt::Key_H).toString(QKeySequence::NativeText))));
+
+    auto *kinds = page.heading(UiText::tr("What to keep"));
+    kinds->setIndent(0);
+    page.addWidget(kinds);
+    auto *translations = new QCheckBox(UiText::tr("Translations · the text and its translation"));
+    translations->setObjectName("historySaveTranslations");
+    translations->setChecked(options["save_translations"].toBool(true));
+    page.addWidget(translations);
+    auto *searches = new QCheckBox(
+        UiText::tr("Image searches · a picture of the searched area and the results link"));
+    searches->setObjectName("historySaveSearches");
+    searches->setChecked(options["save_searches"].toBool(true));
+    page.addWidget(searches);
+    page.addWidget(
+        page.help(UiText::tr("Search area keeps each picture at most 512 pixels wide. Snapshot and "
+                             "Translate screen keep no screenshots: only the text you translate is "
+                             "saved, as a translation.")));
+
+    auto *limits = page.heading(UiText::tr("Limits"));
+    limits->setIndent(0);
+    page.addWidget(limits);
+    auto *age = new GlassComboBox;
+    age->setObjectName("historyKeepDays");
+    age->setAccessibleName(UiText::tr("Keep history for"));
+    age->addItem(UiText::tr("Forever"), 0);
+    age->addItem(UiText::tr("1 day"), 1);
+    age->addItem(UiText::tr("7 days"), 7);
+    age->addItem(UiText::tr("30 days"), 30);
+    age->addItem(UiText::tr("90 days"), 90);
+    age->addItem(UiText::tr("1 year"), 365);
+    const int days = options["keep_days"].toInt(0);
+    if (age->findData(days) < 0)
+        age->addItem(UiText::tr("Days: %1").arg(days), days);
+    age->setCurrentIndex(age->findData(days));
+    page.addField(UiText::tr("Keep for"), age);
+    auto *count = new CountField;
+    count->setObjectName("historyMaxEntries");
+    count->setAccessibleName(UiText::tr("Most entries"));
+    count->setRange(10, 5000);
+    count->setSingleStep(50);
+    count->setValue(options["max_entries"].toInt(500));
+    page.addField(UiText::tr("Most entries"), count);
+    auto *space = new GlassComboBox;
+    space->setObjectName("historyMaxMegabytes");
+    space->setAccessibleName(UiText::tr("Most disk space"));
+    for (const int megabytes : {10, 50, 100, 250, 500, 1000})
+        space->addItem(bytesText(qint64(megabytes) * 1'000'000), megabytes);
+    const int megabytes = options["max_megabytes"].toInt(100);
+    if (space->findData(megabytes) < 0)
+        space->addItem(bytesText(qint64(megabytes) * 1'000'000), megabytes);
+    space->setCurrentIndex(space->findData(megabytes));
+    page.addField(UiText::tr("Most disk space"), space);
+    page.addWidget(page.help(
+        UiText::tr("When a limit is reached, the oldest entries are deleted first. Starred "
+                   "translations are never deleted by these limits, but they count toward the "
+                   "disk space. Image searches keep at most 200 entries.")));
+
+    auto *usage = page.help(UiText::tr("Checking how much history is saved…"));
+    usage->setObjectName("historyUsage");
+    usageLabels().append(usage);
+    page.addWidget(usage);
     auto *row = new QWidget;
     auto *rowLayout = new QHBoxLayout(row);
     rowLayout->setContentsMargins(0, 0, 0, 0);
+    auto *folder = new GlassButton(UiText::tr("Open folder"));
+    folder->setObjectName("historyOpenFolder");
+    folder->setCursor(Qt::PointingHandCursor);
+    rowLayout->addWidget(folder);
+    QObject::connect(folder, &QPushButton::clicked, usage, [usage] {
+        const auto directory = usage->property("directory").toString();
+        if (directory.isEmpty())
+            return;
+        QDir().mkpath(directory);
+        QDesktopServices::openUrl(QUrl::fromLocalFile(directory));
+    });
     auto *clear = new DestructiveButton(UiText::tr("Clear history…"));
     // Quiet until armed; the second press, which deletes, is red.
     clear->setDestructive(false);
@@ -946,6 +1068,16 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &config) {
     rowLayout->addWidget(clear);
     rowLayout->addStretch();
     page.addWidget(row);
+    if (Modes::host().send)
+        Modes::host().send({{"type", "history_usage"}});
+    const auto follow = [=] {
+        const bool on = keep->isChecked();
+        for (QWidget *field :
+             std::initializer_list<QWidget *>{translations, searches, age, count, space})
+            field->setEnabled(on);
+    };
+    QObject::connect(keep, &QCheckBox::toggled, keep, follow);
+    follow();
     // Two presses: the first asks, the second clears. The question expires on its own.
     auto *expire = new QTimer(clear);
     expire->setSingleShot(true);
@@ -975,11 +1107,14 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &config) {
             reset();
         });
     });
-    page.collectors->append([keep, options](QJsonObject &candidate) {
+    page.collectors->append([=](QJsonObject &candidate) {
         auto history = options;
         history["enabled"] = keep->isChecked();
-        if (!history.contains("max_entries"))
-            history["max_entries"] = 500;
+        history["save_translations"] = translations->isChecked();
+        history["save_searches"] = searches->isChecked();
+        history["keep_days"] = age->currentData().toInt();
+        history["max_entries"] = count->value();
+        history["max_megabytes"] = space->currentData().toInt();
         candidate["history"] = history;
     });
 }
