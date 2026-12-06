@@ -1,0 +1,787 @@
+# Ranslator: техническое устройство
+
+Технический спутник к [OVERVIEW.ru.md](OVERVIEW.ru.md). Описывает состояние коммита `44bad14`
+(ветка `claude/ranslator-design-modes-search-bc7fba`, версия `0.2.0`). Всё, что ниже названо
+фактом, взято из кода или документации репозитория со ссылкой; оценки помечены как
+**оценка**, а то, что не удалось проверить, — как **не проверено**.
+
+Содержание:
+
+1. [Общая схема](#общая-схема)
+2. [Протокол Rust ↔ Qt](#протокол-rust--qt)
+3. [Процессы и потоки](#процессы-и-потоки)
+4. [Один экземпляр, перезапуск, сигналы](#один-экземпляр-перезапуск-сигналы)
+5. [Внешние зависимости](#внешние-зависимости)
+6. [Потоки данных по функциям](#потоки-данных-по-функциям)
+7. [Где лежат данные](#где-лежат-данные)
+8. [Тесты и проверки](#тесты-и-проверки)
+9. [Что можно сделать быстрее / лучше](#что-можно-сделать-быстрее--лучше)
+10. [Глоссарий](#глоссарий)
+
+## Общая схема
+
+Ranslator — **один процесс** `ranslator`. Это Rust-бинарник, в который статически влинкована
+C++/Qt-библиотека `ranslator_ui` ([build.rs](../build.rs) собирает её через CMake и линкует
+`libranslator_ui.a` плюс Qt/KDE-библиотеки по списку `link-libraries.txt`, который пишет
+[native/CMakeLists.txt](../native/CMakeLists.txt)). `RANSLATOR_CORE_ONLY=1` собирает ядро без
+интерфейса (`cfg(core_only)`).
+
+```
+┌──────────────────────── процесс ranslator ───────────────────────────┐
+│ главный поток: Qt event loop (native/ui.cpp и др.)                    │
+│   окна, трей, оверлеи, сочетания, захват экрана, запись микрофона,    │
+│   WebEngine-панель                                                    │
+│        │ send(JSON) → callback on_ui_event          ▲ ranslator_ui_emit│
+│        ▼                                            │ (QueuedConnection)│
+│ поток controller (src/controller.rs): mpsc-цикл событий               │
+│   настройки, маршрутизация, очереди, отмена, сочетания (счёт нажатий) │
+│        │ std::thread::spawn                                           │
+│        ▼                                                              │
+│ рабочие потоки: перевод, OCR, карточки Snapshot, режимы, история,     │
+│   скачивание пакетов, прогрев Ollama, наблюдатели Wayland             │
+└───────────────────────────────────────────────────────────────────────┘
+   внешние процессы: tesseract, spectacle, flatpak-spawn, pw-record/parecord/arecord,
+   voxtype/whisper-cli/ffmpeg, CLI-рантаймы (codex, claude, opencode, agy), spd-say,
+   xdg-open, QtWebEngineProcess (только сборки с WebEngine)
+```
+
+### Что принадлежит Rust-ядру (`src/`)
+
+| Область | Файлы |
+| --- | --- |
+| Загрузка/валидация/атомарное сохранение настроек (0600), профили провайдеров, сочетания | [config.rs](../src/config.rs) |
+| Цикл событий, очереди перевода и OCR, поколения и отмена, счёт нажатий сочетаний, слушатель выделения | [controller.rs](../src/controller.rs), [state.rs](../src/state.rs) |
+| Провайдеры, Automatic-цепочка, кэш 32 результатов, блокировки, Ollama keep-alive/прогрев | [provider.rs](../src/provider.rs), [provider/](../src/provider/) |
+| Определение языка (whatlang + isolang) | [language.rs](../src/language.rs) |
+| OCR через процесс `tesseract` (или Apple Vision через `--vision-ocr`), слияние проходов | [ocr.rs](../src/ocr.rs) |
+| Каталог и установка OCR-пакетов с SHA-256 | [packs.rs](../src/packs.rs) |
+| Очередь карточек Snapshot (≤ 2 активных, ≤ 32 всего) | [snapshot.rs](../src/snapshot.rs) |
+| Режимы: Translate screen, Search area, Dictate | [modes/](../src/modes/) |
+| История переводов и поисков, лимиты | [history.rs](../src/history.rs) |
+| Словарные карточки | [dictionary.rs](../src/dictionary.rs) |
+| Запуск внешних программ: лимиты вывода 4 MiB, таймауты, kill группы процессов, мост во Flatpak-хост | [process.rs](../src/process.rs), [host.rs](../src/host.rs), [runtimes.rs](../src/runtimes.rs) |
+| Wayland: data-control (PRIMARY/буфер), KWin keystate (модификаторы) | [platform/linux.rs](../src/platform/linux.rs) |
+| Очистка брошенных папок со скриншотами | [tempdirs.rs](../src/tempdirs.rs) |
+| Очередь запросов списка моделей (≤ 2, только последний важен) | [discovery.rs](../src/discovery.rs) |
+
+### Что принадлежит Qt-интерфейсу (`native/`)
+
+| Область | Файлы |
+| --- | --- |
+| Главное окно, попап, Snapshot (оверлей, карточки, панель), Settings, трей, регистрация сочетаний, C ABI, единственный экземпляр, перезапуск, сигналы | [ui.cpp](../native/ui.cpp) (≈7300 строк) |
+| Общий материал, шрифты, тема, акцент, анимации | [design.cpp](../native/design.cpp), [appearance_linux.cpp](../native/appearance_linux.cpp) |
+| Захват: Spectacle, X11, выбор монитора, выбор области | [capture.cpp](../native/capture.cpp) |
+| Порталы: Screenshot, GlobalShortcuts, Background | [portal.cpp](../native/portal.cpp) |
+| Сочетания X11 (xcb, XInput) | [x11.cpp](../native/x11.cpp) |
+| Компаньон GNOME Shell | [gnome.cpp](../native/gnome.cpp), [integrations/gnome](../integrations/gnome/README.md) |
+| AT-SPI / AX выделение | [accessibility.cpp](../native/accessibility.cpp), `accessibility_macos.mm` |
+| Позиция попапа (KWin-скрипт, LayerShellQt) | [placement.cpp](../native/placement.cpp) |
+| Активация окон (xdg-activation токены) | [activation.cpp](../native/activation.cpp) |
+| Запуск программ хоста из бандла (восстановление `PATH`/`LD_LIBRARY_PATH`) | [desktop.cpp](../native/desktop.cpp) |
+| Режимы: контракт и маршрутизация | [modes.hpp](../native/modes.hpp), [modes.cpp](../native/modes.cpp) |
+| Translate screen и общий `BlockCanvas` | [screen_translate.cpp](../native/screen_translate.cpp) |
+| Search area: оверлей, панель результатов, WebEngine | [visual_search.cpp](../native/visual_search.cpp), [search_panel.cpp](../native/search_panel.cpp), [search_view.cpp](../native/search_view.cpp) |
+| Диктовка: рекордер, пилюля, уровень, тишина, WAV | [dictate.cpp](../native/dictate.cpp) |
+| История, словарь, выбор языка | [history.cpp](../native/history.cpp), [dictionary.cpp](../native/dictionary.cpp), [language_picker.cpp](../native/language_picker.cpp) |
+| Перевод интерфейса и сообщений ядра | [i18n.cpp](../native/i18n.cpp), [backend_messages.cpp](../native/backend_messages.cpp), `rust_messages.cpp` (генерируется) |
+| Автозапуск | [autostart.cpp](../native/autostart.cpp) |
+| macOS-адаптеры | `macos.mm`, `vision_macos.mm`, `accessibility_macos.mm` |
+
+## Протокол Rust ↔ Qt
+
+### C ABI
+
+Три функции ([main.rs](../src/main.rs), [ui.cpp](../native/ui.cpp)):
+
+- `ranslator_ui_run(config_json, callback, background, smoke_path) -> i32` — Rust вызывает её
+  из главного потока; она создаёт `QApplication` и крутит event loop до выхода.
+- `callback(const char *json)` — Qt → Rust. `send()` в `ui.cpp` сериализует `QJsonObject`,
+  Rust-сторона (`on_ui_event`) разбирает JSON и кладёт `Event::Ui` в канал `mpsc` контроллера.
+  Буфер «одолжен» только на время вызова.
+- `ranslator_ui_emit(const char *json)` — Rust → Qt, из любого потока. Данные копируются и
+  доставляются в главный поток через `QMetaObject::invokeMethod(..., Qt::QueuedConnection)`,
+  затем проходят `BackendMessages::translate` (перевод строк статуса/ошибок ядра на язык
+  интерфейса) и `Window::receive`.
+
+Каждое сообщение — JSON-объект с полем `type`. Стартовый JSON — это сериализованный `Config`
+плюс служебные поля `_arguments`, `_restart_after`, `_action`, `_image`, `_window`,
+`_settings`, `_quit`, `_design_preview`.
+
+### Маршрутизация
+
+- Сообщения `history_*` → `history::handle` (в отдельном потоке).
+- Сообщения с префиксом `screen_translate_`, `visual_search_`, `dictate_` → `modes::handle`
+  ([modes/mod.rs](../src/modes/mod.rs)); ответы с тем же префиксом получает
+  `<Mode>::receive` на стороне Qt ([modes.hpp](../native/modes.hpp)).
+- Остальное — в большом `match` в `controller::run`.
+
+### Примеры типов сообщений
+
+| Направление | Тип | Смысл |
+| --- | --- | --- |
+| Qt → Rust | `ready` | интерфейс поднят: определить Automatic, прогреть Ollama/Vision, запустить наблюдатель модификаторов KWin |
+| Qt → Rust | `shortcut {action}` / `action {action}` | сработало сочетание (считаются 1–3 нажатия) / нажата кнопка или пункт трея |
+| Qt → Rust | `translate {text, source, target, request_id}` | перевести текст из окна/попапа |
+| Qt → Rust | `selection {text, generation}` | выделение от AT-SPI или X11 (Wayland читает само ядро) |
+| Qt → Rust | `ocr {path}` / `ocr_selected {text}` | распознать снимок / перевести выбранные слова Snapshot |
+| Qt → Rust | `snapshot_start`, `snapshot_request`, `snapshot_cancel_region`, `snapshot_end` | жизненный цикл карточек Snapshot |
+| Qt → Rust | `save_config {config}`, `ui_state {...}` | сохранить настройки / запомнить состояние интерфейса (язык, движок поиска, приветствие) |
+| Qt → Rust | `list_models`, `list_runtimes`, `list_packs`, `install_packs`, `cancel_packs` | страница Settings |
+| Qt → Rust | `focus {active}`, `translator_shown`, `dismiss_popup`, `cancel`, `quit` | состояние окон |
+| Rust → Qt | `translation {text, source, target, provider, notice?, request_id}` / `error` / `busy` | результат перевода |
+| Rust → Qt | `selected`, `listening {mode, generation, accessibility}`, `read_selection`, `selection_missing` | выделение |
+| Rust → Qt | `capture`, `mode {mode}`, `mode_disabled {mode}`, `show_window`, `translate_clipboard` | запуск действий, принадлежащих интерфейсу |
+| Rust → Qt | `ocr {path, words}`, `snapshot_region {session, id, phase, …}` | слова OCR / фазы карточки (`source`, `translation`, `error`) |
+| Rust → Qt | `config_saved`, `config_error`, `provider`, `capability`, `models`, `runtimes`, `packs_*` | настройки и диагностика |
+| Rust → Qt | `dictionary_entry`, `history_items`, `history_changed`, `history_usage` | словарь, история |
+
+Протоколы режимов полностью описаны в [screen-translate.md](design/screen-translate.md#protocol),
+[visual-search.md](design/visual-search.md#protocol) и [dictation.md](design/dictation.md#protocol).
+
+## Процессы и потоки
+
+### Запуск ([main.rs](../src/main.rs))
+
+1. Снимается переменная `RANSLATOR_RESTART_AFTER` (она принадлежит только этому процессу).
+2. Разбираются аргументы. `--help`, `--doctor`, `--translate`, `--ocr` и (на macOS)
+   `--vision-ocr` работают без интерфейса и сразу выходят.
+3. `Config::load()`; формируется стартовый JSON.
+4. `tempdirs::clean_up_at_startup()` — удаляет брошенные `ranslator-snapshot-XXXXXX`, если
+   другой `ranslator` этого пользователя не запущен (проверка по `/proc/*/comm`); пропускается
+   во Flatpak и для `--smoke-test`, `--design-preview`, `--quit`.
+5. Стартует поток `controller::run` (он сразу активирует историю и применяет её лимиты).
+6. Главный поток вызывает `ranslator_ui_run`: `Placement::prepareApplication()`
+   (`AA_DontCreateNativeWidgetSiblings`, `AA_ShareOpenGLContexts` в сборках с WebEngine) →
+   `QApplication` → `I18n::install` → блокировка единственного экземпляра → обработчики
+   сигналов → `Design::initialize()` (стиль Fusion, регистрация встроенных шрифтов) →
+   `Window` → `ready` в ядро.
+7. После выхода из event loop Rust шлёт себе `quit`, дожидается контроллера и выходит.
+
+### Потоки ядра
+
+| Что | Как | Ограничение |
+| --- | --- | --- |
+| Цикл контроллера | `mpsc::Receiver`, `recv_timeout` до дедлайна «устоявшегося» выделения (без поллинга) | один поток |
+| Перевод (`jobs`) | `Jobs`: один активный поток, одна ожидающая задача; новая отменяет старую (`generation`) | новый запрос ждёт, пока старый поток *реально* закончится |
+| OCR снимка (`ocr_jobs`) | то же, отдельная очередь | 1 |
+| Карточки Snapshot (`regions`) | `snapshot::Queue` | 2 активных, 32 всего |
+| Список моделей | `discovery::Queue` | 2 активных, важен только последний |
+| Режимы | `std::thread::spawn` на запрос; Translate screen — 4 воркера перевода в `thread::scope` и 2 параллельных процесса Tesseract | новая сессия Translate screen отменяет старую |
+| История | поток на каждое `history_*` и на `enforce_limits`; запись — в потоке перевода | `Mutex` внутри процесса |
+| Наблюдатели Wayland | `wl-clipboard-rs` `Watcher` в своём потоке; KWin keystate в своём | — |
+| Прогрев Ollama / Vision | отдельный поток, одновременно не больше одного (`AtomicBool`) | — |
+
+Отмена — `Arc<AtomicBool>` (`process::Cancellation`). Внешние процессы запускаются в своей
+группе (`process_group(0)`) и при отмене/таймауте убиваются всей группой; вывод ограничен
+4 MiB, stderr — 16 КБ ([process.rs](../src/process.rs)). HTTP-запрос `ureq` прервать нельзя:
+отмена проверяется между чанками, повторами и шагами цепочки.
+
+### Внешние процессы
+
+| Процесс | Кто запускает | Когда |
+| --- | --- | --- |
+| `tesseract … stdout --psm 11 -c tessedit_create_tsv=1`, `OMP_THREAD_LIMIT=2` | [ocr.rs](../src/ocr.rs) | каждый OCR; модели подставляются симлинками во временную папку |
+| `spectacle --background --new-instance --nonotify --delay 0 --current/--fullscreen/--region --output …` | [capture.cpp](../native/capture.cpp) | каждый снимок на KDE (во Flatpak — через `flatpak-spawn --host --watch-bus`) |
+| `pw-record`/`parecord`/`arecord` | [dictate.cpp](../native/dictate.cpp) | запись диктовки и **Test microphone** |
+| `voxtype`, `whisper-cli`, своя команда, `ffmpeg` | [modes/dictate.rs](../src/modes/dictate.rs) через `host::run` | расшифровка (таймаут 180 с) |
+| `codex`, `claude`, `opencode`, `agy`, своя CLI | [runtimes.rs](../src/runtimes.rs) | провайдер `cli` |
+| `/bin/sh -c 'command -v …'` | `host::find_programs` | поиск рантаймов и движков диктовки |
+| `spd-say` | [ui.cpp](../native/ui.cpp) | кнопки Listen |
+| `xdg-open` (в бандлах) / `QDesktopServices` | [desktop.cpp](../native/desktop.cpp) | открыть ссылку в браузере |
+| `ranslator --vision-ocr` (macOS) | [ocr.rs](../src/ocr.rs) | Vision в дочернем процессе, чтобы работали таймаут и отмена |
+
+## Один экземпляр, перезапуск, сигналы
+
+### Единственный экземпляр ([ui.cpp](../native/ui.cpp), `instancePath`, `sendToInstance`)
+
+- Блокировка `QLockFile` и сокет `QLocalServer` (`UserAccessOption`) лежат в
+  `$XDG_RUNTIME_DIR` и называются `ranslator-<display>.lock` / `.socket`, где `<display>` —
+  `WAYLAND_DISPLAY` или `DISPLAY` (очищенный; длиннее 24 символов — 16 hex SHA-256). Так у
+  второй графической сессии или тестовой сессии свой экземпляр. Без runtime-каталога —
+  временная папка и имя пользователя.
+- Второй запуск (`ranslator --snapshot` из настроек сочетаний рабочего стола, пункт меню и
+  т.п.) не получает блокировку и отправляет одну строку JSON
+  `{_image, _action, _quit, _settings, _window, _activation_token?, _startup_id?}` в сокет
+  (3 попытки, ожидание соединения до 1 с), после чего выходит с кодом 0. Токен активации
+  пересылается, чтобы работающий экземпляр мог взять фокус на Wayland
+  ([activation.hpp](../native/activation.hpp)).
+
+### Перезапуск (Settings → Restart now)
+
+1. Старый процесс сохраняет настройки и запускает новый с теми же аргументами плюс
+   `--settings` и `RANSLATOR_RESTART_AFTER=<pid старого>`.
+2. Новый процесс (`main.rs` снимает переменную и передаёт `_restart_after`) отправляет
+   старому `{"_restarted": true}` и ждёт до 30 с, пока старый PID завершится (опрос
+   `/proc/<pid>/stat` каждые 50 мс, зомби считается завершённым), и только потом берёт
+   блокировку.
+3. Старый, получив `_restarted`, шлёт ядру `quit` и выходит. Если новый не отозвался за 15 с —
+   старый остаётся работать и показывает ошибку.
+
+Ожидание выхода старого (а не только сокета) гарантирует, что его захваты сочетаний, иконка в
+трее, сессия портала и запись настроек завершены. Покрыто [tests/restart.rs](../tests/restart.rs).
+Внутри Flatpak кнопка не предлагается.
+
+### Сигналы
+
+`SIGTERM`, `SIGINT`, `SIGHUP` обрабатываются как **Quit** в трее: обработчик пишет байт в
+`socketpair`, `QSocketNotifier` в event loop отправляет ядру `quit` и закрывает приложение.
+Сигнал, проигнорированный запустившим (`nohup`), остаётся проигнорированным; второй сигнал во
+время выхода завершает процесс сразу. При `quit` ядро останавливает очереди, отменяет
+скачивание пакетов и выгружает модели Ollama, которые держались «до выхода» (`keep_alive: 0`).
+
+## Внешние зависимости
+
+Обозначения: **сист.** — берётся из системы; **в пакете** — внутри бандла; **—** — не
+используется. «Arch (исходники)» — `scripts/install.sh`/`cargo build`; «AUR» — рецепт
+[ranslator-bin](../packaging/aur/ranslator-bin/PKGBUILD), который переупаковывает portable-архив
+в `/usr/lib/ranslator`; «Portable/AppImage» — [portable-сборка](../packaging/portable/README.md)
+в Ubuntu 22.04; «Flatpak» — обёртка того же AppDir; «macOS» — `scripts/package-macos.sh`.
+
+### Библиотеки, слинкованные с бинарником
+
+| Компонент | Для чего | Arch (исходники) | AUR / Portable / AppImage | Flatpak | macOS | Обяз.? | Если нет |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Qt 6 Widgets, Gui, Core (≥ 6.4) | весь интерфейс | сист. (`qt6-base`) | в пакете, Qt 6.12.0 собирается из исходников ([sources.json](../packaging/portable/sources.json)) | в пакете (тот же AppDir) | Homebrew Qt, `macdeployqt` | да | сборка невозможна |
+| Qt Network | только `QLocalServer`/`QLocalSocket` (единственный экземпляр); HTTP идёт через Rust | сист. | в пакете | в пакете | в пакете | да | — |
+| Qt DBus | порталы, KWin, KGlobalAccel, AT-SPI, GNOME-компаньон | сист. | в пакете | в пакете | — | да на Linux | — |
+| Qt Wayland (плагин платформы) | работа как Wayland-клиент | сист. (`qt6-wayland`), не линкуется | в пакете (плагины `wayland-*`) | в пакете | — | на Wayland | XWayland через `xcb` |
+| Qt Svg (плагины `qsvg`, `qsvgicon`) | SVG-иконки (приложение, трей, галочки) | сист. (`qt6-svg`), не линкуется | в пакете | в пакете | в пакете | желательно | **не проверено**: вероятно, пустые иконки |
+| Qt WebEngine (Widgets + Core) | панель результатов Search area | опционально (`qt6-webengine`), `RANSLATOR_WEBENGINE` по умолчанию ON | **выключен** (`RANSLATOR_WEBENGINE=0`) | выключен | выключен | нет | результаты открываются в браузере |
+| Qt Multimedia | альтернативный рекордер диктовки | только с `-DRANSLATOR_QT_MULTIMEDIA=ON` | — | — | — | нет | `pw-record`/`parecord`/`arecord` |
+| KF6 GlobalAccel | глобальные сочетания на KDE | сист. (`kglobalaccel`), опционально | в пакете, обязателен для релиза | в пакете | — | нет | X11-захваты, GNOME-компаньон, портал GlobalShortcuts, команды рабочего стола |
+| KF6 WindowSystem | размытие/контраст фона от KWin | сист. (`kwindowsystem`), опционально | в пакете, обязателен | в пакете | — | нет | непрозрачный материал |
+| LayerShellQt | попап и пилюля диктовки как layer-shell у указателя на Plasma Wayland | сист. (`layer-shell-qt`), ON если найден | **выключен** в portable (`RANSLATOR_REQUIRE_LINUX_INTEGRATIONS` ⇒ OFF) | выключен | — | нет | обычное окно, позицию выбирает KWin |
+| xcb, xcb-keysyms, xcb-xinput, xkbcommon | сочетания и модификаторы на X11 | сист., опционально | в пакете, обязательны | в пакете | — | нет | портал/команды |
+| Qt accessibility + AT-SPI мост | доступность собственного интерфейса | сист. | обязательны для релиза | в пакете | AX | для релиза | — |
+| ICU (через QtCore) | `QCollator` в выборе языка и пр. | сист. | в пакете (`libicudata.so.70` и др., ~35 МБ) | в пакете | Homebrew | да (как собрано) | — |
+| OpenSSL `libcrypto` (через QtCore/QtNetwork) | `QT_FEATURE_openssl_linked=ON` в portable Qt; сам интерфейс TLS не использует | сист. | в пакете (~4,5 МБ) | в пакете | — | нет по сути | — |
+| Шрифты Inter Variable 4.1 и Noto (CJK, Arabic, Devanagari, Hebrew, Bengali, Thai) | единый вид и глифы для письменностей | **встроены в бинарник** (Qt-ресурсы, [resources.qrc](../native/resources.qrc)) | встроены | встроены | встроены (плюс системные SF/PingFang) | да | — |
+| macOS-фреймворки AppKit, ApplicationServices, Carbon, CoreText, ImageIO, ScreenCaptureKit, QuartzCore, ServiceManagement, Vision | адаптеры macOS | — | — | — | сист. | на macOS | — |
+
+### Rust-крейты ([Cargo.toml](../Cargo.toml), всего 138 пакетов в `Cargo.lock`)
+
+| Крейт | Для чего | Примечание |
+| --- | --- | --- |
+| `ureq` 3.4 (+ `rustls`, `ring`, `webpki-roots`) | весь HTTP: провайдеры, загрузки Search area, пакеты OCR, Ollama | корневые сертификаты встроены (`webpki-roots`), системное хранилище не используется |
+| `serde`, `serde_json` | настройки, протокол | — |
+| `whatlang` 0.18, `isolang` 2 | определение и коды языков | — |
+| `wl-clipboard-rs` 0.9.4, `wayland-client`/`backend`/`scanner` | data-control (PRIMARY/буфер), протокол KWin keystate (вендорный [keystate.xml](../assets/protocols/keystate.xml)) | только Linux |
+| `sha2` | проверка OCR-пакетов | — |
+| `tempfile`, `libc`, `anyhow` | временные файлы, getuid/poll, ошибки | — |
+| `cmake` (build) | сборка `native/` | — |
+
+### Внешние программы и сервисы (во время работы)
+
+| Компонент | Для чего | Arch (исходники) | AUR / Portable / AppImage | Flatpak | macOS | Обяз.? | Если нет |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Tesseract | OCR | сист. (`tesseract`, на этой машине 5.5.5) | **в пакете**: бинарник из Ubuntu 22.04 (`libtesseract.so.4`, т.е. ветка 4.1) | в пакете | в `.app/Contents/Helpers` (Homebrew) | да для OCR (на macOS по умолчанию Vision) | ошибка «Could not start executable…»; `--doctor` показывает |
+| Модель `eng.traineddata` (tessdata_fast) | английский OCR | `~/.local/share/ranslator/tessdata` (install.sh) или `/usr/share/tessdata` | `usr/share/ranslator/tessdata` (`RANSLATOR_TESSDATA`) | `/app/share/ranslator/tessdata` | `Resources/tessdata` | да | — |
+| Остальные модели OCR | другие языки | пакеты дистрибутива или Language packs | Language packs в `$XDG_DATA_HOME/ranslator/tessdata` | то же в приватном каталоге | то же | нет | ошибка «OCR model 'xxx' is missing» с подсказкой |
+| Spectacle | прямой снимок на KDE (текущий монитор, весь стол, область) | сист., опционально | `optdepends` в AUR; хоста | через `flatpak-spawn --host` | — | нет | портал Screenshot |
+| xdg-desktop-portal (Screenshot, GlobalShortcuts, Background, Settings) | снимок, сочетания, автозапуск во Flatpak, тема/акцент | сист. | `optdepends` в AUR | сист. | — | нет | X11-захват, сочетания KDE/X11, Qt-палитра |
+| KWin (D-Bus `org.kde.KWin`, Scripting, keystate v5) | активный монитор, позиция указателя, модификаторные сочетания | сист. | сист. | `--talk-name=org.kde.KWin` | — | нет | монитор под курсором, обычное размещение, только обычные аккорды |
+| Wayland data-control (ext/wlr) | чтение PRIMARY, копирование в фоне | композитор | композитор | композитор | — | нет | AT-SPI; при копировании из фона — ошибка с советом |
+| AT-SPI (`at-spi2-core`) | выделение без data-control | сист. | `optdepends` | `--talk-name=org.a11y.Bus` | AX | нет | Snapshot |
+| GNOME-компаньон | снимки/сочетания/PRIMARY на GNOME | ставится явно | в пакете `install-ranslator-gnome-integration` | — | — | нет | портал + AT-SPI |
+| Ollama (`127.0.0.1:11434`) | локальный перевод, Automatic | ставится отдельно | `optdepends` в AUR | доступ к localhost хоста | ставится отдельно | нет | Automatic идёт онлайн |
+| `pw-record` / `parecord` / `arecord` | запись диктовки | сист. (PipeWire и т.д.) | хоста | хоста через `flatpak-spawn` | Qt Multimedia — только если собрано | нет | пилюля «Dictation needs setup» |
+| Voxtype / `whisper-cli` + ggml-модель / своя команда | распознавание речи | ставится отдельно | хоста | хоста | — | нет | «Dictation needs setup» |
+| `ffmpeg` | конвертация нестандартной записи | опционально | хоста | хоста | — | нет | ошибка с советом установить |
+| `spd-say` (speech-dispatcher) | кнопки Listen | опционально | хоста | хоста | — | нет | кнопок нет |
+| `flatpak-spawn` | запуск программ хоста из Flatpak | — | — | рантайм, `--talk-name=org.freedesktop.Flatpak` | — | во Flatpak | ошибка о запрещённом доступе |
+| CLI-рантаймы (Codex, Claude Code, OpenCode, `agy`) | провайдер `cli` | ставятся отдельно | хоста | хоста | — | нет | провайдер недоступен |
+| Онлайн-сервисы | Google, Yandex, MyMemory, DeepL, Lingva, LibreTranslate, Bing/Yandex/Google Lens/TinEye, `raw.githubusercontent.com` (пакеты) | — | — | `--share=network` | — | по выбору | ошибки/цепочка Automatic |
+
+Замечания:
+
+- **LayerShellQt в «нативном» AppImage.** [scripts/package-appimage.sh](../scripts/package-appimage.sh)
+  вне контейнера не задаёт `RANSLATOR_REQUIRE_LINUX_INTEGRATIONS`, поэтому по
+  [CMakeLists.txt](../native/CMakeLists.txt) LayerShellQt подключится, если найден на машине
+  сборки. [USER_GUIDE](USER_GUIDE.md#use) утверждает, что AppImage собирается без него —
+  **стоит проверить**, какой артефакт имеется в виду (portable — точно без).
+- **AppRun** ([packaging/appimage/AppRun](../packaging/appimage/AppRun)) направляет `PATH`,
+  `LD_LIBRARY_PATH`, плагины Qt в бандл и запоминает старые значения как
+  `RANSLATOR_HOST_*`; программы хоста (Spectacle, браузер, рекордеры, CLI) запускаются с
+  восстановленным окружением ([desktop.cpp](../native/desktop.cpp), [host.rs](../src/host.rs)),
+  иначе старый `libsystemd` бандла ломает системный `libmount`.
+- **Portable-бандл** проверяется на glibc ≤ 2.35 и не содержит EGL/GLX/Mesa; C++-рантайм
+  берётся у хоста ([packaging/portable/README.md](../packaging/portable/README.md)).
+
+## Потоки данных по функциям
+
+Ниже — шаги с файлами. Общее начало для всех действий по сочетанию: на KDE `KGlobalAccel`
+вызывает `QAction` → `Window::dispatchShortcut` → `{"type":"shortcut","action":id}` →
+`App::shortcut` считает нажатия (`TapCounter`, окно `tap_window_ms`) → `App::action`.
+Модификаторные сочетания на KWin приходят напрямую в ядро из `watch_modifiers`
+(`Event::Modifier`). Альтернативы: `x11.cpp`, `gnome.cpp`, `portal.cpp` (GlobalShortcuts), или
+второй процесс `ranslator --…`.
+
+### Translate selection (Wayland, KDE)
+
+1. `App::action("translate_selection")` → `read_selection()` → поток
+   `platform::linux::read_primary()` (data-control, до 2 с).
+2. `selection_read {text}` → `App::selected` → `{"type":"selected"}` в интерфейс и
+   `jobs.submit(Work::Translation{source:"auto", target: last_target, request_id:"selection-N"})`.
+3. Поток перевода: `translate_selection_aware` → `provider::translate_preferring` (если текст уже
+   на запомненном целевом языке — правило preferred/fallback) → `translate` → `chain` →
+   `cached` → `fetch` у провайдера.
+4. Там же: `history::record(origin="selection")`, затем `dictionary::Request::run` (после
+   отправки перевода).
+5. `Event::Completed` → если поколение актуально, `translation` уходит в интерфейс →
+   `Window::receive` показывает попап (или заполняет открытое окно); `Placement` узнаёт
+   указатель KWin-скриптом и ставит layer-shell поверхность.
+
+Без data-control ядро отвечает `read_selection_fallback`/`read_selection`, и интерфейс читает
+выделение через AT-SPI ([accessibility.cpp](../native/accessibility.cpp)). На X11 интерфейс
+слушает `QClipboard::selectionChanged` и шлёт `selection`.
+
+### Translate next selection / Auto translate
+
+`App::arm(Once|Continuous)` создаёт `SelectionWatch` (`wl-clipboard-rs` `Watcher` в отдельном
+потоке; первое, уже существующее выделение пропускается). Каждое изменение →
+`Event::Selection` → `SelectionState::offer`; цикл контроллера ждёт `recv_timeout` до дедлайна
+`selection_delay_ms`; `settle` отдаёт текст → `selected`. Пока фокус у окна Ranslator
+(`focus`), выделения игнорируются. Ошибка наблюдателя переключает на AT-SPI.
+
+### Snapshot
+
+1. `action("snapshot")` → ядро останавливает слушатель и очереди, шлёт `capture`.
+2. `Window::capture` ([ui.cpp](../native/ui.cpp)): `Capture::invocationScreen` (на KDE
+   спрашивает `org.kde.KWin.activeOutputName`, 250 мс), прячет свои окна.
+3. Снимок: Spectacle (`captureWithSpectacle`) → `Capture::waitForImage` опрашивает файл каждые
+   50 мс до стабильного размера и читаемого заголовка; иначе портал (`portal.cpp`), X11
+   (`grabWindow`), GNOME-компаньон, ScreenCaptureKit.
+4. `loadImage`: декодирование PNG (`QImageReader`), проверка ≤ 120 Мп, разрезка по мониторам
+   (`desktopCrops`), копирование файла в приватную папку `shots`, `snapshot_start {session}`,
+   по `SnapshotView` на монитор, `ocr {path}`.
+5. Ядро: `ocr_jobs` → `ocr::recognize` → процесс `tesseract` → TSV → слова (уверенность ≥ 20) →
+   `{"type":"ocr","words":…}`; интерфейс обводит слова.
+6. Выделение слов: одиночный режим → `ocr_selected {text}` → как выделение (попап). Режим
+   карточек → `snapshot_request {session, id, text | path+rect+offset, source, target}`; если
+   OCR ещё не готов, интерфейс сохраняет вырезку PNG и шлёт её путь.
+7. `snapshot::run`: при необходимости OCR вырезки → фаза `source` → `translate_preferring` →
+   `history::record(origin="snapshot")` → фаза `translation`. Поздние ответы закрытых
+   карточек отбрасываются (`Queue::accepts`).
+8. `Esc`/Cancel → `snapshot_end` отменяет всё для сессии.
+
+### Translate screen
+
+1. `action("screen_translate")` → `mode {screen_translate}` → `captureModeAction` → тот же
+   захват, но `loadImage` вызывает `Modes::captured("screen_translate", shot, screen)`.
+2. Оверлей ([screen_translate.cpp](../native/screen_translate.cpp)): `writeOcrImages` в
+   главном потоке — на экранах 1× увеличение ×2, PNG «quality 80» (zlib уровень 1), плюс
+   второй «тёмный» образ (светлый текст на тёмном → тёмный на белом), если такие области есть.
+   Замер: 230–320 мс от захвата до запроса ([screen-translate.md](design/screen-translate.md)).
+3. `screen_translate_request {session, path, dark_path?, target}` → поток
+   ([modes/screen_translate.rs](../src/modes/screen_translate.rs)): `ocr::recognize_passes`
+   (два процесса Tesseract параллельно, слияние `merge_passes` по IoU ≥ 0,3 / вложению 60 %) →
+   фильтр `plausible` → `group_lines` → `group_blocks` → `screen_translate_blocks` (геометрия
+   сразу) → маршрутизация по языку → пакеты `[n]` → 4 воркера → `screen_translate_block` на
+   каждый блок → `screen_translate_done {ocr_ms, translate_ms}`.
+4. `BlockCanvas` рисует блоки: патч Кунса фона, цвет глифов, подбор кегля, «мерцание»
+   ожидания. История не пишется. Последние распознанные блоки кэшируются по пути файла:
+   повторный запрос с тем же файлом (например, с другим целевым языком) не запускает OCR
+   снова.
+
+### Search area: от сочетания до записи в истории
+
+1. `action("visual_search")` → `mode` → захват → `Modes::captured("visual_search", …)` →
+   оверлей ([visual_search.cpp](../native/visual_search.cpp), `Capture::showOnScreen`).
+2. Пользователь выделяет область; **Search image**:
+   - **Bing/Yandex**: область ≤ 2048 px пишется PNG во временную папку →
+     `visual_search_upload {id, path, engine}` → поток в
+     [modes/visual_search.rs](../src/modes/visual_search.rs): чтение и **немедленное удаление**
+     файла → multipart-POST с браузерным User-Agent, без следования редиректам, таймаут 20 с →
+     проверка, что URL на домене движка → `visual_search_url {url}`.
+   - **Google Lens/TinEye без панели**: ядро ничего не загружает (`PASTE_ENGINES`), отвечает
+     `visual_search_url {paste:true}`; интерфейс копирует картинку в буфер и открывает страницу
+     движка в браузере (`Desktop::openUrl`, в бандлах `xdg-open` с окружением хоста).
+3. **С панелью** (сборка с WebEngine, `results_in_app`): `SearchPanel::Panel::search` создаёт
+   чип и (лениво, при первом поиске) профиль `ranslator-search`
+   ([search_view.cpp](../native/search_view.cpp)):
+   - Bing/Yandex: как выше, затем панель грузит URL результатов;
+   - Google Lens: страница WebEngine сама делает `QWebEngineHttpRequest` POST
+     `multipart/form-data` с `encoded_image` на `lens.google.com/upload?ep=ccm…`
+     ([search_panel.cpp](../native/search_panel.cpp), `lensUpload`); для «свежего» профиля
+     сначала открывается `google.com`, чтобы cookie-диалог появился до отправки;
+   - TinEye: открывается `tineye.com`, картинка вставляется в `input[type=file]` через
+     `DataTransfer` скриптом.
+   Каждая стадия под таймаутом 20 с; проба на cookie-диалог/капчу запускается после каждой
+   загрузки и каждые 700 мс, пока такой диалог открыт; страница показывается при 60 %
+   загрузки. Навигации вне домена движка уходят в браузер
+   (`SearchPanel::navigation`, `newWindow`).
+4. Когда результаты показаны (или браузерный поток открыл страницу), `SearchPanel::remember()`
+   пишет миниатюру ≤ 512 px во временную папку и шлёт
+   `history_search {path, engine, url (только Bing/Yandex), session}`.
+5. [history.rs](../src/history.rs): картинка перемещается в
+   `$XDG_DATA_HOME/ranslator/searches/<id>.png`, строка дописывается в `searches.jsonl`,
+   применяются лимиты; если история выключена — картинка удаляется.
+6. **Search text**: `visual_search_ocr` → OCR → `visual_search_text {text, url}` → браузер.
+   **Translate**: `ScreenTranslate::AreaTranslation` с собственной сессией
+   `screen_translate_request` (тот же воркер, что и Translate screen).
+
+### Диктовка
+
+1. Кнопка микрофона/сочетание/трей → `Modes::action("dictate")` ([dictate.cpp](../native/dictate.cpp)).
+   Готовность: `dictate_engines` (не чаще раза в минуту, при смене настроек и **Check again**) →
+   ядро ищет `voxtype`/`whisper-cli` через `/bin/sh` и ggml-модели в известных папках.
+2. Рекордер `QProcess` (`pw-record --raw --rate 16000 --channels 1 --format s16 -`, во Flatpak
+   через `flatpak-spawn --host`) → интерфейс читает PCM, считает уровень и тишину, при
+   остановке пишет WAV в папку `shots`.
+3. `dictate_transcribe {id, path, language}` → поток: выбор движка (`plan`), копирование и
+   нормализация в 16 кГц моно WAV в рабочей папке хоста (`host::workspace`; `ffmpeg` для
+   прочих форматов) → `host::run` движка → очистка вывода → `dictate_text`.
+4. Интерфейс вставляет текст в переводчик и шлёт обычный `translate`, или в попап, или
+   `dictate_copy` (копирование через data-control в ядре), или `dictate_translate` →
+   `dictate_translation` (история с origin `dictation`).
+
+### Перевод через провайдера (общая часть)
+
+`provider::translate` ([provider.rs](../src/provider.rs)): проверка размера (≤ 64 KiB) →
+`resolve_auto` (для уже разрешённого конфига — просто копия) → текст без букв возвращается
+без запроса → `chain` (Automatic без локальной модели: google → yandex → mymemory, с
+пропуском заблокированных 5 мин) → `cached` (32 записи, только машинный перевод) →
+`translate_with` → `fetch`:
+
+- Ollama: `POST /api/chat`, системный промпт, `temperature 0.1`, `num_predict 4096`,
+  `think:false`, `keep_alive` из настройки;
+- compatible: `POST {base}/chat/completions`;
+- Google: form-POST `translate_a/single?client=gtx`, чанки ≤ 4500 символов, общий `ureq::Agent`;
+- Yandex: GET эндпоинта Яндекс.Браузера, строки по одной, ≤ 1500 байт исходника, общий агент;
+- DeepL, MyMemory, Lingva, LibreTranslate — по [providers.md](design/providers.md);
+- `cli`: процесс через `host::run`, текст на stdin.
+
+Один повтор через 300 мс для 500/502/503 и разорванного соединения; таймауты не повторяются.
+
+### Настройки
+
+`save_config {config}` → `Config` валидируется и атомарно сохраняется (0600) → слушатель и
+очереди останавливаются, счётчики нажатий сбрасываются → `resolve_auto` → прогрев
+Vision/Ollama → лимиты истории → `config_saved` → интерфейс перерегистрирует сочетания и
+применяет тему. Состояние интерфейса (последний целевой язык, недавние языки, движок
+поиска, приветствие) сохраняется отдельно сообщением `ui_state`, без перезапуска работы.
+
+## Где лежат данные
+
+| Что | Путь | Права | Когда удаляется |
+| --- | --- | --- | --- |
+| Настройки | `$XDG_CONFIG_HOME/ranslator/config.json` (`RANSLATOR_CONFIG` переопределяет); во Flatpak — приватный конфиг | 0600, атомарная замена | никогда автоматически; `scripts/uninstall.sh` сохраняет |
+| История переводов | `$XDG_DATA_HOME/ranslator/history.jsonl` | 0600 | по лимитам (возраст/количество/объём) при старте, сохранении настроек и каждой новой записи; **Clear all** |
+| Поиски по картинке | `$XDG_DATA_HOME/ranslator/searches.jsonl`, `…/searches/<id>.png` (≤ 512 px) | файл 0600, папка 0700 | ≤ 200 поисков, лимиты истории; очистка истории; удаление записи удаляет картинку |
+| Модели OCR (Language packs) | `$XDG_DATA_HOME/ranslator/tessdata/` (+ `LICENSE`) | обычные | только вручную |
+| Профиль WebEngine | `$XDG_DATA_HOME/ranslator/web` (cookies, история, разрешения), `$XDG_CACHE_HOME/ranslator/web` (HTTP-кэш до 64 МБ) | — | **Settings → Modes → Clear search data** |
+| Скриншоты, вырезки, OCR-картинки Translate screen, PNG для загрузки, WAV диктовки | `QTemporaryDir` `/tmp/ranslator-snapshot-XXXXXX` (во Flatpak — `$XDG_CACHE_HOME/…/snapshot-XXXXXX`) | 0700 | файлы — сразу после чтения/загрузки/расшифровки; папка — при выходе; брошенные папки — при следующем старте (пустые или не менявшиеся сутки) |
+| Временный tessdata-вид | `tempfile::tempdir()` с симлинками моделей на каждый вызов Tesseract | — | после вызова |
+| Рабочая папка CLI/диктовки | `tempfile` во `/tmp`; во Flatpak `$XDG_CACHE_HOME/ranslator/runtime/job-*` | — | после задачи |
+| KWin-скрипты позиционирования | `/tmp/ranslator-kwin-XXXXXX` | — | при выходе |
+| Блокировка и сокет экземпляра | `$XDG_RUNTIME_DIR/ranslator-<display>.lock/.socket` | сокет только для пользователя | при выходе |
+| Автозапуск | `$XDG_CONFIG_HOME/autostart/io.github.ranslator.Ranslator.desktop` (нативно/AppImage); Flatpak — через портал Background | — | при выключении переключателя |
+| Сочетания на KDE | в KGlobalAccel (`kglobalshortcutsrc`, компонент `ranslator`) | — | управляет KDE |
+| В памяти | кэш 32 переводов, список блокировок сервисов, ID сессии Yandex, кэш 64 словарных статей | — | при выходе |
+
+Переводы не кэшируются на диске; история — единственная запись переведённого текста
+([USER_GUIDE](USER_GUIDE.md#configuration-and-maintenance)).
+
+## Тесты и проверки
+
+### `scripts/check-build.sh`
+
+[scripts/check-build.sh](../scripts/check-build.sh) последовательно запускает:
+
+1. `scripts/verify-fonts.py` — целостность и лицензии встроенных шрифтов;
+2. `scripts/update-translations.py check` и `tests/test_translations.py` — каталоги
+   интерфейса; при наличии Qt 6 `lupdate`/`lrelease` — `check --fresh` и тесты загрузчика
+   каталогов;
+3. `cargo fmt --check`, `cargo clippy --all-targets -D warnings`, `cargo test --all-targets`;
+4. CMake с `RANSLATOR_UI_TESTS`, `RANSLATOR_FONT_TESTS`, на Linux также `PORTAL`,
+   `ACCESSIBILITY`, `X11`, `GNOME`, `AUTOSTART` тесты; WebEngine по `RANSLATOR_WEBENGINE`;
+   `ctest`;
+5. `cargo build --release` и `--smoke-test` в `QT_QPA_PLATFORM=offscreen`.
+
+### Наборы тестов
+
+| Набор | Что | Объём |
+| --- | --- | --- |
+| Rust unit (в `src/`) | группировка блоков, пакеты `[n]`, очереди, история, WAV, движки диктовки, очистка tmp и т.д. | ≈ 85 `#[test]` |
+| `tests/core.rs` | сочетания, состояние выделения, конфиг | 40 |
+| `tests/providers.rs`, `provider_failures.rs` | провайдеры на локальных mock-серверах | 46 + 7 |
+| `tests/dictionary.rs`, `visual_search.rs`, `host_runtime.rs`, `history.rs`, `restart.rs` | словарь, загрузки, хост-процессы (и внутри Flatpak), история, перезапуск реальными процессами | 10, 6, 13, 1, 2 |
+| `native_interactions` (`tests/ui.cpp`) | взаимодействие виджетов offscreen; также прогон на русском каталоге для узких поверхностей | ≈ 160 слотов |
+| `dictation`, `host_programs`, `desktop_appearance`, `screenshot_portal`, `accessible_selection`, `x11_integration`, `shortcut_capture_x11`, `gnome_companion_protocol`, `autostart_registration`, `bundled_font_rendering`, `ui_catalogs` | отдельные исполняемые тесты на приватной D-Bus-сессии, Xvfb, offscreen | 6–23 слота каждый |
+
+Сетевые тесты используют локальные mock-серверы; «живые» тесты (`--ignored`, например
+загрузки в Bing/Yandex) запускаются вручную. Интеграционные скрипты для настоящих
+окружений (`check-desktop-ui.py` — headless KWin с двумя выходами, `check-multi-snapshot.py`,
+`check-wlroots-integration.py`, `check-portable-distros.py`, `check-flatpak-install.py` и др.)
+перечислены в [PORTABILITY.md](PORTABILITY.md).
+
+### Инструменты перевода интерфейса
+
+[TRANSLATING.md](TRANSLATING.md): `scripts/update-translations.py` (`update`, `check`,
+`compile`), `scripts/extract-rust-messages.py` (генерирует `native/rust_messages.cpp` из
+`bail!`/`context`/`json!` ядра, контекст `Messages`), `scripts/fill-translations.py`
+(экспорт/импорт недостающих строк в JSON). Каталоги: `translations/ranslator_en.ts` (шаблон),
+`ranslator_ru.ts` (1182 сообщения, незавершённых нет). `.qm` встраиваются в бинарник при
+сборке (нужен Qt 6 `lrelease`).
+
+## Что можно сделать быстрее / лучше
+
+Таблица — сводка; подробности ниже. Цифры без пометки взяты из репозитория или измерены
+мной по файлам без сборки и запуска; **оценки** — это оценки, их надо подтвердить замером
+по правилам [AGENT_GUIDE](AGENT_GUIDE.md#measure-optimizations).
+
+| # | Что | Где | Ожидаемый выигрыш | Трудоёмкость | Риск |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Подготовка OCR-картинок Translate screen/Search area в главном потоке | `writeOcrImages`, [screen_translate.cpp](../native/screen_translate.cpp) | UI не замирает на 230–320 мс; **оценка** −100…200 мс до запроса при несжатом формате | низкая–средняя | низкий |
+| 2 | Лишние кодирования/декодирования PNG в цепочке снимка | `loadImage`, `loadCapturedImage`, `addSnapshotView`, [ui.cpp](../native/ui.cpp) | **оценка** десятки–сотни мс на снимок 4K, меньше блокировок UI | низкая | низкий |
+| 3 | Ожидание файла Spectacle опросом 50 мс с двумя одинаковыми замерами | `Capture::waitForImage`, [capture.cpp](../native/capture.cpp) | 50–100 мс на снимок (по логике кода) | низкая | низкий |
+| 4 | Spectacle как отдельный процесс на каждый снимок | `captureWithSpectacle` | **оценка** сотни мс; **не проверено** | средняя | средний |
+| 5 | Слот перевода ждёт завершения устаревшего HTTP-запроса | `Jobs::dispatch`, [controller.rs](../src/controller.rs) | при наборе с медленным провайдером — до полного времени ответа старого запроса | средняя | средний |
+| 6 | Новый `ureq::Agent` на каждый запрос (нет переиспользования TLS) | `fetch`/`agent()`, [provider.rs](../src/provider.rs) | **оценка** 1–2 RTT + TLS-рукопожатие на запрос DeepL/MyMemory/LibreTranslate/Lingva/compatible | низкая | низкий |
+| 7 | Блокирующие вызовы в потоке контроллера | `ready`/`save_config` → `resolve_auto`; `list_runtimes` | до 5 с / 4 с задержки сочетаний в худшем случае | низкая | низкий |
+| 8 | OCR: процесс и загрузка модели на каждый вызов, 2 потока OpenMP | [ocr.rs](../src/ocr.rs) | полоски с перекрытием параллельно: **оценка** в разы на многоядерных; libtesseract: **оценка** −50…200 мс/вызов | средняя–высокая | средний |
+| 9 | WebEngine грузится динамическим линкером при каждом старте | [CMakeLists.txt](../native/CMakeLists.txt), [build.rs](../build.rs) | ≈ 25 мс и +28 МБ (замер владельца, в репозитории не записан) | средняя | средний |
+| 10 | Память WebEngine после поиска | профиль до выхода; скрытый оверлей держит ≤ 4 страницы и снимок | **не измерено**; потенциально сотни МБ | низкая–средняя | средний |
+| 11 | Встроенные шрифты (22,6 МБ) регистрируются целиком при старте | `Design::initialize`, [design.cpp](../native/design.cpp) | **оценка** до ~20 МБ RSS и время старта; бинарник −19,5 МБ, если CJK вынести файлом | низкая–средняя | низкий |
+| 12 | Вторичный запуск (`ranslator --snapshot`) поднимает почти всё приложение | [main.rs](../src/main.rs), `ranslator_ui_run` | **оценка** десятки мс на сочетание через команду; убирает межпроцессную гонку истории | средняя | низкий–средний |
+| 13 | Размер portable-бандла: ICU, OpenSSL, libarchive | [build-dependencies.py](../packaging/portable/build-dependencies.py) | −4,5 МБ (OpenSSL), до −35 МБ (ICU), ~−3 МБ (libarchive+libxml2) из 100 МБ `usr/lib` | средняя | средний (ICU) |
+| 14 | История перечитывается и парсится дважды на каждый перевод | `Store::record` + `enforce`, [history.rs](../src/history.rs) | мс на запись; меньше I/O при наборе | низкая | низкий |
+| 15 | Automatic определяется только при старте/сохранении | `resolve_auto` | приватность и задержка, а не скорость | низкая | низкий |
+
+### 1. Подготовка картинок для OCR вне главного потока и без сжатия
+
+**Что.** `writeOcrImages` синхронно масштабирует область ×2 (на экранах 1×), считает «тёмный»
+проход и пишет два PNG. В `native/` нет ни одного рабочего потока (`QtConcurrent`,
+`QThread`, `std::thread` не используются), так что всё это — в event loop. Замер из
+[screen-translate.md](design/screen-translate.md#measurements-x86-64-32-hardware-threads-arch-linux-tesseract-555-engdeurus-debug-build):
+230–320 мс «capture → request». **Как.** Вынести в `QtConcurrent::run`/`std::thread` и
+писать формат, который Tesseract (Leptonica) читает без zlib, — PGM/PPM или BMP. Увеличение
+×2 делается только при DPR < 1,5 и ширине ≤ 2600 px, так что типичный файл — 3840×2160:
+8,3 МБ в 8-битном сером PGM или 24,9 МБ в цветном PPM (арифметика), обычно на tmpfs.
+**Выигрыш.** Оверлей не замирает; **оценка** −100…200 мс. **Трудоёмкость** низкая–средняя.
+**Риск** низкий: всплеск RAM на tmpfs; проверить, что серый PGM даёт тот же OCR, что и PNG
+(второй, «тёмный» проход и так строится отдельно).
+
+### 2. Лишние PNG в цепочке снимка
+
+**Что** ([ui.cpp](../native/ui.cpp)): `loadImage` декодирует PNG от Spectacle в главном
+потоке, затем `QFile::copy` того же файла для OCR. Для X11/портала `loadCapturedImage`
+*кодирует* `QImage` в PNG (сжатие Qt по умолчанию) только чтобы `loadImage` тут же его
+*декодировал*. `openSnapshot` (переход из другого режима) снова кодирует весь кадр в PNG.
+Вырезки карточек до готовности OCR кодируются в PNG в главном потоке.
+**Как.** Передавать `QImage` напрямую в `loadImage`; файлы для Tesseract писать в фоне
+несжатыми; путь Spectacle — перемещать (`rename`), а не копировать.
+**Выигрыш.** **Оценка**: декодирование/кодирование 4K PNG — порядка 50–150 мс каждое;
+с 1–2 лишними проходами — десятки–сотни мс до появления оверлея. **Трудоёмкость** низкая.
+**Риск** низкий.
+
+### 3. Ожидание файла Spectacle
+
+**Что.** `waitForImage` проверяет файл раз в 50 мс и считает его готовым, только когда размер
+*дважды подряд* не изменился (`stable >= 1`) и заголовок читается. Даже если Spectacle уже
+вышел и файл полон, это добавляет 50–100 мс. **Как.** На `QProcess::finished` сразу
+проверить файл (`QImageReader::canRead` + размер), опрос оставить как запасной путь для
+передачи другому экземпляру. **Выигрыш** 50–100 мс на каждый снимок на KDE.
+**Трудоёмкость/риск** низкие.
+
+### 4. Снимок без запуска Spectacle
+
+**Что.** Каждый снимок на KDE запускает процесс `spectacle --new-instance` (полноценное
+KDE-приложение), который кодирует PNG, после чего Ranslator его декодирует. **Как.** KWin
+предоставляет D-Bus-интерфейс `org.kde.KWin.ScreenShot2` (`CaptureActiveScreen`/
+`CaptureScreen`), который отдаёт сырые пиксели через pipe; код уже использует
+`org.kde.KWin.activeOutputName` и ссылается на поведение `CaptureActiveScreen`. Насколько мне
+известно, KWin пускает к нему только приложения, чей `.desktop` объявляет
+`X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2` — **не проверено** для текущей
+версии Plasma и для Flatpak (у Flatpak уже есть `--talk-name=org.kde.KWin`).
+**Выигрыш.** **Оценка**: сотни мс (запуск процесса + PNG туда-обратно). **Трудоёмкость**
+средняя. **Риск** средний: авторизация, разные версии KWin; Spectacle оставить запасным
+путём.
+
+### 5. Устаревший HTTP-запрос держит слот перевода
+
+**Что.** `Jobs::submit` отменяет текущую задачу, но `dispatch` не стартует новую, пока
+`active` не сбросит `Event::Completed` — то есть пока поток старого запроса *не закончится*.
+HTTP-вызов `ureq` прервать нельзя (отмена проверяется только между чанками), поэтому при
+«переводе по мере набора» с медленным провайдером (LLM — секунды, в худшем случае таймаут
+90 с) новая версия текста ждёт ответа на старую, которую всё равно выбросят. То же для
+карточек Snapshot: [USER_GUIDE](USER_GUIDE.md#use) прямо говорит, что отправленный HTTP-запрос
+держит слот до завершения или таймаута. **Как.** Для HTTP-провайдеров освобождать слот сразу
+при отмене (результат и так отсекается по `generation`), ограничив число «висящих» потоков
+(например, 2). **Выигрыш.** Задержка набора перестаёт зависеть от длины предыдущего ответа.
+**Трудоёмкость** средняя. **Риск** средний: параллельные запросы к одному сервису (квоты,
+очередь Ollama — она обрабатывает запросы последовательно, так что для локальной модели
+выигрыш меньше).
+
+### 6. Переиспользование HTTP-соединений
+
+**Что.** `fetch` создаёт `agent(timeout)` на каждый запрос; у Google и Yandex уже есть
+статические агенты «чтобы переиспользовать TLS-соединение» (комментарий в
+[google.rs](../src/provider/google.rs)), а у DeepL, MyMemory, LibreTranslate, Lingva и
+OpenAI-совместимых API — нет. Каждый запрос — новое TCP+TLS-рукопожатие.
+**Как.** Один статический `ureq::Agent` (или по одному на провайдера) с таймаутом на запрос,
+как сделано для Google. **Выигрыш.** **Оценка**: 1–2 RTT + рукопожатие TLS на запрос
+(десятки–сотни мс для удалённых серверов), заметно при наборе текста и в Translate screen.
+**Трудоёмкость/риск** низкие (Ollama на localhost почти не выиграет).
+
+### 7. Не блокировать поток контроллера
+
+**Что.** На `ready` и `save_config` вызывается `provider::resolve_auto`, который синхронно
+делает `GET 127.0.0.1:11434/api/tags` с таймаутом 5 с. `list_runtimes` синхронно запускает
+`/bin/sh` (таймаут 4 с; во Flatpak — через `flatpak-spawn`). Пока они идут, контроллер не
+обрабатывает сочетания и сообщения. Обычно это миллисекунды (порт закрыт → отказ
+мгновенный), но зависший или стартующий Ollama даёт до 5 с «глухого» приложения.
+**Как.** Выполнять в потоке и присылать результат событием, как уже сделано для
+`list_models`. **Трудоёмкость/риск** низкие.
+
+### 8. OCR
+
+**Что** ([ocr.rs](../src/ocr.rs)): каждый вызов — новый процесс `tesseract`, загрузка моделей,
+`OMP_THREAD_LIMIT=2`; полный экран 1920×1080 — 0,33 с (1×) / 0,48 с (2×) на машине разработки
+([screen-translate.md](design/screen-translate.md)); прогрев есть только для Apple Vision.
+**Варианты.**
+- *Параллельные полосы.* Резать кадр на горизонтальные полосы с перекрытием и распознавать
+  несколькими процессами; дубликаты на стыках убирать уже существующей `merge_passes`/
+  `same_place`. **Оценка**: на 32-поточной машине разработки — кратное сокращение времени
+  OCR полного экрана; риск — разрезанные строки в зоне стыка (нужно перекрытие не меньше
+  высоты строки).
+- *libtesseract в процессе* с тёплым `TessBaseAPI` на набор языков. **Оценка** −50…200 мс на
+  вызов (сильнее для нескольких языков); минусы — новая линкуемая зависимость и потеря
+  изоляции падений.
+- Дешёвое: прочитать файлы моделей при старте (прогрев page cache) — помогает только при
+  холодном диске.
+
+### 9. Ленивая загрузка Qt WebEngine
+
+**Что.** В сборках из исходников `Qt6::WebEngineWidgets/Core` линкуются в основной
+бинарник, поэтому динамический загрузчик отображает и релоцирует `libQt6WebEngineCore` при
+*каждом* старте, хотя профиль и представления создаются только при первом поиске
+([visual-search.md](design/visual-search.md#results-in-the-overlay)). На этой машине
+`libQt6WebEngineCore.so.6.140.0` — 204 МБ на диске (измерено), плюс 15 МБ
+`/usr/share/qt6/resources`. Владелец намерил ≈ 25 мс старта и +28 МБ памяти (в репозитории
+не записано). **Как.** Вынести `search_view.cpp` (и WebEngine-часть панели) в отдельный
+модуль `MODULE`/плагин, загружаемый `QPluginLoader` при первом поиске; `AA_ShareOpenGLContexts`
+выставлять, только если модуль присутствует и `results_in_app` включён. **Трудоёмкость**
+средняя (интерфейс между панелью и видом уже абстрагирован: `load`, `reload`, `post`).
+**Риск** средний: установка модуля рядом с бинарником, RPATH; на пакеты не влияет (там
+WebEngine выключен).
+
+### 10. Память после поиска в панели
+
+**Что.** После первого поиска профиль WebEngine живёт до выхода (так задумано), а это
+процессы Chromium (GPU, сеть, рендереры). Когда ссылка уходит в браузер, оверлей
+«отходит в сторону» и **скрытым** держит кадр экрана в полном разрешении и до 4 живых
+страниц, пока не начнут новый Search area ([visual_search.cpp](../native/visual_search.cpp),
+`stepAside`/`conceal`; `livePages` в [search_panel.hpp](../native/search_panel.hpp)).
+**Как.** Через N минут скрытия освобождать страницы (`dropView`) — Bing/Yandex загрузятся по
+URL заново; для Google Lens/TinEye повторное открытие означает **повторную загрузку
+картинки**, поэтому для них, может быть, держать одну текущую страницу. **Выигрыш** **не
+измерен**; рендерер Chromium обычно занимает десятки–сотни МБ (**оценка**).
+**Трудоёмкость** низкая–средняя. **Риск** средний (повторные загрузки и капчи).
+
+### 11. Встроенные шрифты
+
+**Что.** В [resources.qrc](../native/resources.qrc) встроены Inter (0,88 МБ) и Noto (21,8 МБ, из
+них `NotoSansCJK-Regular.ttc` — 19,5 МБ); все регистрируются `addApplicationFont` в
+`Design::initialize()` при старте. CJK-коллекция сжимается gzip лишь до 79 % (измерено), что
+выше порога `rcc` (70 %), — и в установленном бинарнике 0.2 её имена шрифтов видны открытым
+текстом, т.е. она лежит несжатой. Насколько я знаю реализацию Qt, шрифт из ресурса читается
+в `QByteArray` целиком — **оценка** ~20 МБ кучи и время на разбор всех начертаний коллекции
+при каждом старте (проверить `heaptrack`). **Как.** Регистрировать CJK (и другие письменности)
+лениво — когда целевой язык или текст требует их; или ставить шрифты файлами в
+`share/ranslator/fonts` и отдавать путь (Qt/fontconfig сможет отображать файл); на Arch чаще
+всего уже есть системный `noto-fonts-cjk`. **Выигрыш** **оценка** до ~20 МБ RSS, бинарник
+−19,5 МБ (общий размер пакета тот же). **Риск** низкий: тест `bundled_font_rendering`
+уже проверяет отрисовку.
+
+### 12. Быстрый путь для вторичного запуска
+
+**Что.** `ranslator --snapshot` из сочетаний GNOME/других окружений: [main.rs](../src/main.rs)
+загружает конфиг, сканирует `/proc` (`tempdirs::other_instance_running`), **запускает
+контроллер** (а тот — `history::activate` и `enforce_limits` в потоке), затем
+`ranslator_ui_run` создаёт `QApplication` (подключение к Wayland) и ставит перевод
+интерфейса — и только потом обнаруживает занятую блокировку и пересылает строку в сокет.
+Кроме лишней работы, вторичный процесс может применить лимиты к `history.jsonl`
+одновременно с основным: `Mutex` истории работает только внутри процесса.
+**Как.** До старта контроллера и `QApplication` попробовать подключиться к сокету
+экземпляра (путь вычисляется так же, как `instancePath`) и, если он отвечает, переслать
+команду и выйти; не активировать историю во вторичном процессе. **Выигрыш** **оценка**
+десятки мс на нажатие + устранение гонки. **Трудоёмкость** средняя (логику пути и токенов
+активации придётся держать в одном месте). **Риск** низкий–средний.
+
+### 13. Размер переносимого бандла
+
+Измерено на установленной 0.2 (`~/.local/opt/ranslator`, распакованный portable): 139 МБ,
+из них `usr/lib` — 100 МБ (78 библиотек), бинарник `ranslator` — 28,4 МБ (включая ~22 МБ
+шрифтов), `usr/share` — 9,2 МБ. Крупнейшие: `libicudata.so.70` 28,8 МБ (+ `libicui18n` 3,8 и
+`libicuuc` 2,2 МБ), `libQt6Gui` 11,9, `libQt6Widgets` 9,9, `libQt6Core` 8,5, `libcrypto.so.3`
+4,5, `libtesseract.so.4` 3,3, `liblept` 2,8 МБ. По `readelf -d`: ICU и `libcrypto` нужны
+`libQt6Core`/`libQt6Network`; `libarchive` → `libxml2` тянет Tesseract.
+**Варианты.** (а) Собрать portable Qt без OpenSSL (`QT_FEATURE_openssl_linked=OFF`) — интерфейс
+не использует TLS (сетевые запросы идут через Rust/rustls; Qt Network нужен только для
+локального сокета): −4,5 МБ, риск низкий. (б) Qt без ICU: до −35 МБ, но `QCollator` в
+[language_picker.cpp](../native/language_picker.cpp) перейдёт на сортировку libc — риск
+средний, нужна проверка порядка языков. (в) Tesseract без `libarchive` (своя сборка) — ~−3 МБ.
+
+### 14. История: меньше перечитываний
+
+**Что.** `Store::record` читает и парсит весь `history.jsonl` (до 2 МБ, до 5000 записей), а
+затем `enforce` перечитывает и его, и `searches.jsonl` и делает `stat` до 200 картинок — на
+каждый успешный перевод. При наборе текста запись ещё и переписывает файл целиком
+(слияние «уточняющих» записей). **Как.** Держать в памяти счётчики размера/количества и
+последнюю запись; полный `enforce` — только при превышении лимита или по таймеру.
+**Выигрыш** миллисекунды и меньше записи на SSD; приоритет низкий.
+
+### 15. Автоматический режим, который замечает Ollama
+
+**Что.** `resolve_auto` вызывается только на `ready` и `save_config`. Запущенный позже Ollama
+не будет использован (текст продолжит уходить онлайн), а остановленный — даст ошибки.
+**Как.** Переопределять Automatic при `translator_shown` и после ошибки соединения с
+Ollama (в фоне, см. п. 7), сообщать о смене движка в строке статуса. **Выигрыш** —
+приватность и предсказуемость. **Риск** низкий.
+
+### Упрощения кода
+
+- [ui.cpp](../native/ui.cpp) — ≈ 7300 строк: Snapshot (`SnapshotView`, `SnapshotCard`,
+  панель), `QuickPopup`, `SettingsDialog`/страницы и `Window` в одном файле. Разделение по
+  файлам, как уже сделано для режимов, упростит ревью и сборку.
+- `modes.visual_search.results_size` и ответ `visual_search_ocr` с `purpose: translate` остались
+  от 0.2 и больше не используются ([visual-search.md](design/visual-search.md#options-modesvisual_search)).
+- В [modes/visual_search.rs](../src/modes/visual_search.rs) своя реализация base64, хотя крейт
+  `base64` уже есть в дереве зависимостей (через `ureq`).
+- Профиль релиза `opt-level = "s"` оптимизирует размер; горячие пути ядра в основном во внешних
+  процессах (Tesseract, HTTP), так что менять это без замера смысла нет.
+
+## Глоссарий
+
+| Имя | Значение |
+| --- | --- |
+| `translate_selection`, `once`, `continuous` | действия: перевести текущее выделение / следующее выделение (Translate next selection) / Auto translate; `ListenMode::{Off, Once, Continuous}` в [state.rs](../src/state.rs) |
+| `snapshot`, `show_window`, `translate_clipboard` | действия: Snapshot, показать/скрыть переводчик, перевести буфер |
+| `screen_translate`, `visual_search`, `dictate` | id режимов (`modes::IDS`): Translate screen, Search area, Dictate; префиксы их сообщений и ключи `modes.*` |
+| `auto`, `ollama`, `compatible`, `google`, `yandex`, `deepl`, `lingva`, `libretranslate`, `mymemory`, `cli` | id провайдеров (`provider::PROVIDERS`) |
+| `resolved` | копия конфига, где `auto` заменён реальным провайдером (`resolve_auto`); флаг `automatic` разрешает онлайн-цепочку |
+| `AUTOMATIC_ONLINE` | цепочка `google → yandex → mymemory` |
+| `BLOCK_PAUSE` | 5 минут пропуска сервиса, заблокировавшего сеть |
+| `request_id` | `selection-N`, `dictate-…`, прочее → источник записи в истории (`selection`, `dictation`, `window`; у карточек — `snapshot`) |
+| `generation` | номер поколения задачи/слушателя; устаревшие ответы отбрасываются |
+| `session` | id сессии Snapshot / Translate screen / набора результатов Search area |
+| `PASTE_ENGINES` | `google`, `tineye`: вне панели изображение не загружается ядром, пользователь вставляет его сам |
+| `livePages` / `maxResults` / `stageTimeout` | 4 живые страницы / 50 чипов / 20 с на стадию в панели результатов |
+| `preferred_language`, `fallback_language` | правило цели: текст на предпочтительном языке переводится на запасной |
+| `last_target`, `recent_targets` | целевой язык, выбранный вручную, и чипы недавних языков (`ui_state`) |
+| `popup_mode`, `translate_as_you_type` | компактный попап вместо окна; перевод по мере набора |
+| `selection_delay_ms`, `tap_window_ms`, `watch_clipboard` | пауза «устоявшегося» выделения (500), окно многократного нажатия (450), следить и за буфером |
+| `capture_mode` | `auto` (текущий монитор), `desktop`, `region`, `picker` (системный выбор) |
+| `ocr_languages`, `ocr_engine`, `tessdata_dir` | строка Tesseract `eng+deu`, `auto`/`tesseract` (Vision на macOS), своя папка моделей |
+| `ollama_keep_alive` | `5m`, `30m` (по умолчанию), `2h`, `quit` (= `-1`, выгрузка при выходе) |
+| `history.*` | `enabled`, `save_translations`, `save_searches`, `keep_days`, `max_entries`, `max_megabytes` |
+| `dictionary.*` | `enabled`, `online_lookup` |
+| `modes.visual_search.*` | `engine`, `text_engine`, `custom_text_url`, `action_after_select`, `results_in_app` |
+| `modes.dictate.*` | `engine`, `model_path`, `custom_command`, `language`, `auto_translate`, `stop_on_silence`, `silence_seconds`, `max_seconds`, `after` |
+| `modes.screen_translate.*` | `enabled`, `target`, `show_original_on_hover` |
+| `provider_profiles` | сохранённые черновики настроек по id провайдера или `cli/<runtime>` |
+| `RANSLATOR_CONFIG`, `RANSLATOR_API_KEY`, `RANSLATOR_UI_LANGUAGE`, `RANSLATOR_LAYER_SHELL`, `RANSLATOR_TESSDATA`, `RANSLATOR_RESTART_AFTER`, `RANSLATOR_HOST_*` | переменные окружения: путь конфига, ключ API, язык интерфейса, отключение layer-shell, папка моделей бандла, рукопожатие перезапуска, исходное окружение хоста в бандле |
+| `RANSLATOR_WEBENGINE`, `RANSLATOR_QT_MULTIMEDIA`, `RANSLATOR_LAYER_SHELL`, `RANSLATOR_REQUIRE_LINUX_INTEGRATIONS`, `RANSLATOR_CORE_ONLY` | переключатели сборки |
+| `BlockCanvas`, `AreaTranslation` | общая отрисовка переведённых блоков для Translate screen и Translate в Search area |
+| `Modes::Host`, `Modes::captured` | сервисы главного окна для режимов; передача снимка и выделения между режимами |
