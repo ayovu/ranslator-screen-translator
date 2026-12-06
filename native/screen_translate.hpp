@@ -18,8 +18,9 @@ namespace ScreenTranslate {
 class AreaTranslation {
   public:
     // Starts with `area` (pixels of `image`) of a screen with device pixel ratio `ratio`, into
-    // the Translate screen target language. `canvas` draws `image` into `frame()`. Null when
-    // the area cannot be prepared.
+    // the Translate screen target language. `canvas` draws `image` into `frame()`. Null without
+    // a canvas or an area. The images for OCR are written off the interface thread; when they
+    // cannot be written, the translation ends as failed().
     static std::unique_ptr<AreaTranslation> start(QWidget *canvas, const QImage &image,
                                                   double ratio, const QRect &area,
                                                   std::function<QRectF()> frame);

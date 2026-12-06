@@ -42,7 +42,7 @@ C++/Qt-библиотека `ranslator_ui` ([build.rs](../build.rs) собира
 └───────────────────────────────────────────────────────────────────────┘
    внешние процессы: tesseract, spectacle, flatpak-spawn, pw-record/parecord/arecord,
    voxtype/whisper-cli/ffmpeg, CLI-рантаймы (codex, claude, opencode, agy), spd-say,
-   xdg-open, QtWebEngineProcess (только сборки с WebEngine)
+   xdg-open, QtWebEngineProcess (сборки с WebEngine, начиная с первого поиска)
 ```
 
 ### Что принадлежит Rust-ядру (`src/`)
@@ -70,7 +70,8 @@ C++/Qt-библиотека `ranslator_ui` ([build.rs](../build.rs) собира
 | --- | --- |
 | Главное окно, попап, Snapshot (оверлей, карточки, панель), Settings, трей, регистрация сочетаний, C ABI, единственный экземпляр, перезапуск, сигналы | [ui.cpp](../native/ui.cpp) (≈7300 строк) |
 | Общий материал, шрифты, тема, акцент, анимации | [design.cpp](../native/design.cpp), [appearance_linux.cpp](../native/appearance_linux.cpp) |
-| Захват: Spectacle, X11, выбор монитора, выбор области | [capture.cpp](../native/capture.cpp) |
+| Захват: KWin ScreenShot2, Spectacle, X11, выбор монитора, выбор области | [capture.cpp](../native/capture.cpp), [kwin_screenshot.cpp](../native/kwin_screenshot.cpp) |
+| Фоновые задачи интерфейса (масштабирование и запись картинок для OCR) | [background.hpp](../native/background.hpp) |
 | Порталы: Screenshot, GlobalShortcuts, Background | [portal.cpp](../native/portal.cpp) |
 | Сочетания X11 (xcb, XInput) | [x11.cpp](../native/x11.cpp) |
 | Компаньон GNOME Shell | [gnome.cpp](../native/gnome.cpp), [integrations/gnome](../integrations/gnome/README.md) |
@@ -80,7 +81,7 @@ C++/Qt-библиотека `ranslator_ui` ([build.rs](../build.rs) собира
 | Запуск программ хоста из бандла (восстановление `PATH`/`LD_LIBRARY_PATH`) | [desktop.cpp](../native/desktop.cpp) |
 | Режимы: контракт и маршрутизация | [modes.hpp](../native/modes.hpp), [modes.cpp](../native/modes.cpp) |
 | Translate screen и общий `BlockCanvas` | [screen_translate.cpp](../native/screen_translate.cpp) |
-| Search area: оверлей, панель результатов, WebEngine | [visual_search.cpp](../native/visual_search.cpp), [search_panel.cpp](../native/search_panel.cpp), [search_view.cpp](../native/search_view.cpp) |
+| Search area: оверлей, панель результатов, WebEngine (на Linux — встроенный модуль, загружается при первом поиске) | [visual_search.cpp](../native/visual_search.cpp), [search_panel.cpp](../native/search_panel.cpp), [search_view.cpp](../native/search_view.cpp), [search_view_loader.cpp](../native/search_view_loader.cpp) |
 | Диктовка: рекордер, пилюля, уровень, тишина, WAV | [dictate.cpp](../native/dictate.cpp) |
 | История, словарь, выбор языка | [history.cpp](../native/history.cpp), [dictionary.cpp](../native/dictionary.cpp), [language_picker.cpp](../native/language_picker.cpp) |
 | Перевод интерфейса и сообщений ядра | [i18n.cpp](../native/i18n.cpp), [backend_messages.cpp](../native/backend_messages.cpp), `rust_messages.cpp` (генерируется) |
@@ -185,7 +186,7 @@ C++/Qt-библиотека `ranslator_ui` ([build.rs](../build.rs) собира
 | Процесс | Кто запускает | Когда |
 | --- | --- | --- |
 | `tesseract … stdout --psm 11 -c tessedit_create_tsv=1`, `OMP_THREAD_LIMIT=2` | [ocr.rs](../src/ocr.rs) | каждый OCR; модели подставляются симлинками во временную папку |
-| `spectacle --background --new-instance --nonotify --delay 0 --current/--fullscreen/--region --output …` | [capture.cpp](../native/capture.cpp) | каждый снимок на KDE (во Flatpak — через `flatpak-spawn --host --watch-bus`) |
+| `spectacle --background --new-instance --nonotify --delay 0 --current/--fullscreen/--region --output …` | [capture.cpp](../native/capture.cpp) | снимок области на KDE; текущий монитор и весь стол — только если KWin ScreenShot2 недоступен (во Flatpak — всегда, через `flatpak-spawn --host --watch-bus`) |
 | `pw-record`/`parecord`/`arecord` | [dictate.cpp](../native/dictate.cpp) | запись диктовки и **Test microphone** |
 | `voxtype`, `whisper-cli`, своя команда, `ffmpeg` | [modes/dictate.rs](../src/modes/dictate.rs) через `host::run` | расшифровка (таймаут 180 с) |
 | `codex`, `claude`, `opencode`, `agy`, своя CLI | [runtimes.rs](../src/runtimes.rs) | провайдер `cli` |
@@ -260,7 +261,7 @@ shims Volta/asdf/mise, Nix, Homebrew, `/usr/local/bin`). Каталог, кот�
 | Qt DBus | порталы, KWin, KGlobalAccel, AT-SPI, GNOME-компаньон | сист. | в пакете | в пакете | — | да на Linux | — |
 | Qt Wayland (плагин платформы) | работа как Wayland-клиент | сист. (`qt6-wayland`), не линкуется | в пакете (плагины `wayland-*`) | в пакете | — | на Wayland | XWayland через `xcb` |
 | Qt Svg (плагины `qsvg`, `qsvgicon`) | SVG-иконки (приложение, трей, галочки) | сист. (`qt6-svg`), не линкуется | в пакете | в пакете | в пакете | желательно | **не проверено**: вероятно, пустые иконки |
-| Qt WebEngine (Widgets + Core) | панель результатов Search area | опционально (`qt6-webengine`), `RANSLATOR_WEBENGINE` по умолчанию ON | **выключен** (`RANSLATOR_WEBENGINE=0`) | выключен | выключен | нет | результаты открываются в браузере |
+| Qt WebEngine (Widgets + Core) | панель результатов Search area | опционально (`qt6-webengine`), `RANSLATOR_WEBENGINE` по умолчанию ON; на Linux не линкуется с бинарником: модуль `ranslator_search_view` встроен в него и загружается при первом поиске | **выключен** (`RANSLATOR_WEBENGINE=0`) | выключен | выключен | нет | результаты открываются в браузере |
 | Qt Multimedia | альтернативный рекордер диктовки | только с `-DRANSLATOR_QT_MULTIMEDIA=ON` | — | — | — | нет | `pw-record`/`parecord`/`arecord` |
 | KF6 GlobalAccel | глобальные сочетания на KDE | сист. (`kglobalaccel`), опционально | в пакете, обязателен для релиза | в пакете | — | нет | X11-захваты, GNOME-компаньон, портал GlobalShortcuts, команды рабочего стола |
 | KF6 WindowSystem | размытие/контраст фона от KWin | сист. (`kwindowsystem`), опционально | в пакете, обязателен | в пакете | — | нет | непрозрачный материал |
@@ -291,9 +292,9 @@ shims Volta/asdf/mise, Nix, Homebrew, `/usr/local/bin`). Каталог, кот�
 | Tesseract | OCR | сист. (`tesseract`, на этой машине 5.5.5) | **в пакете**: бинарник из Ubuntu 22.04 (`libtesseract.so.4`, т.е. ветка 4.1) | в пакете | в `.app/Contents/Helpers` (Homebrew) | да для OCR (на macOS по умолчанию Vision) | ошибка «Could not start executable…»; `--doctor` показывает |
 | Модель `eng.traineddata` (tessdata_fast) | английский OCR | `~/.local/share/ranslator/tessdata` (install.sh) или `/usr/share/tessdata` | `usr/share/ranslator/tessdata` (`RANSLATOR_TESSDATA`) | `/app/share/ranslator/tessdata` | `Resources/tessdata` | да | — |
 | Остальные модели OCR | другие языки | пакеты дистрибутива или Language packs | Language packs в `$XDG_DATA_HOME/ranslator/tessdata` | то же в приватном каталоге | то же | нет | ошибка «OCR model 'xxx' is missing» с подсказкой |
-| Spectacle | прямой снимок на KDE (текущий монитор, весь стол, область) | сист., опционально | `optdepends` в AUR; хоста | через `flatpak-spawn --host` | — | нет | портал Screenshot |
+| Spectacle | прямой снимок области на KDE; текущего монитора и всего стола — если KWin ScreenShot2 недоступен | сист., опционально | `optdepends` в AUR; хоста | через `flatpak-spawn --host` | — | нет | портал Screenshot |
 | xdg-desktop-portal (Screenshot, GlobalShortcuts, Background, Settings) | снимок, сочетания, автозапуск во Flatpak, тема/акцент | сист. | `optdepends` в AUR | сист. | — | нет | X11-захват, сочетания KDE/X11, Qt-палитра |
-| KWin (D-Bus `org.kde.KWin`, Scripting, keystate v5) | активный монитор, позиция указателя, модификаторные сочетания | сист. | сист. | `--talk-name=org.kde.KWin` | — | нет | монитор под курсором, обычное размещение, только обычные аккорды |
+| KWin (D-Bus `org.kde.KWin`, Scripting, keystate v5, `org.kde.KWin.ScreenShot2`) | активный монитор, позиция указателя, модификаторные сочетания, снимок текущего монитора и всего стола без Spectacle (не во Flatpak; `RANSLATOR_KWIN_SCREENSHOT=0` выключает) | сист. | сист. | `--talk-name=org.kde.KWin` | — | нет | монитор под курсором, обычное размещение, только обычные аккорды, снимок через Spectacle |
 | Wayland data-control (ext/wlr) | чтение PRIMARY, копирование в фоне | композитор | композитор | композитор | — | нет | AT-SPI; при копировании из фона — ошибка с советом |
 | AT-SPI (`at-spi2-core`) | выделение без data-control | сист. | `optdepends` | `--talk-name=org.a11y.Bus` | AX | нет | Snapshot |
 | GNOME-компаньон | снимки/сочетания/PRIMARY на GNOME | ставится явно | в пакете `install-ranslator-gnome-integration` | — | — | нет | портал + AT-SPI |
@@ -362,17 +363,26 @@ shims Volta/asdf/mise, Nix, Homebrew, `/usr/local/bin`). Каталог, кот�
 1. `action("snapshot")` → ядро останавливает слушатель и очереди, шлёт `capture`.
 2. `Window::capture` ([ui.cpp](../native/ui.cpp)): `Capture::invocationScreen` (на KDE
    спрашивает `org.kde.KWin.activeOutputName`, 250 мс), прячет свои окна.
-3. Снимок: Spectacle (`captureWithSpectacle`) → `Capture::waitForImage` опрашивает файл каждые
-   50 мс до стабильного размера и читаемого заголовка; иначе портал (`portal.cpp`), X11
-   (`grabWindow`), GNOME-компаньон, ScreenCaptureKit.
-4. `loadImage`: декодирование PNG (`QImageReader`), проверка ≤ 120 Мп, разрезка по мониторам
-   (`desktopCrops`), копирование файла в приватную папку `shots`, `snapshot_start {session}`,
-   по `SnapshotView` на монитор, `ocr {path}`.
+3. Снимок. На Plasma Wayland (не во Flatpak) текущий монитор и весь стол снимает KWin
+   ([kwin_screenshot.cpp](../native/kwin_screenshot.cpp)): `org.kde.KWin.ScreenShot2`
+   `CaptureScreen`/`CaptureWorkspace` пишет сырые пиксели в pipe, который читается в фоновом
+   потоке, и картинка собирается без копирования. KWin сам не включает в снимок окна
+   Ranslator, поэтому пауза 120 мс на их уход с экрана на этом пути не нужна. При любой
+   ошибке — запасной путь; отказ или отсутствие интерфейса запоминаются до выхода. Иначе
+   Spectacle (`captureWithSpectacle`, а для выбора области — всегда он) →
+   `Capture::waitForImage` смотрит файл сразу и затем каждые 10 мс; PNG готов, когда записан
+   его последний чанк `IEND`, другой формат — когда размер не меняется 50 мс. Дальше портал
+   (`portal.cpp`), X11 (`grabWindow`), GNOME-компаньон, ScreenCaptureKit.
+4. `loadImage` декодирует файл (`QImageReader`) только для Spectacle и портала; снимки в
+   памяти (KWin, X11, GNOME, macOS, переход из другого режима) сразу идут в `showImage`.
+   Проверка ≤ 120 Мп, разрезка по мониторам (`desktopCrops`), `snapshot_start {session}`, по
+   `SnapshotView` на монитор. Картинка для OCR в приватной папке `shots` — копия файла
+   Spectacle или BMP, записанный в фоновом потоке (`recognizeLater`); затем `ocr {path}`.
 5. Ядро: `ocr_jobs` → `ocr::recognize` → процесс `tesseract` → TSV → слова (уверенность ≥ 20) →
    `{"type":"ocr","words":…}`; интерфейс обводит слова.
 6. Выделение слов: одиночный режим → `ocr_selected {text}` → как выделение (попап). Режим
    карточек → `snapshot_request {session, id, text | path+rect+offset, source, target}`; если
-   OCR ещё не готов, интерфейс сохраняет вырезку PNG и шлёт её путь.
+   OCR ещё не готов, интерфейс сохраняет вырезку BMP и шлёт её путь.
 7. `snapshot::run`: при необходимости OCR вырезки → фаза `source` → `translate_preferring` →
    `history::record(origin="snapshot")` → фаза `translation`. Поздние ответы закрытых
    карточек отбрасываются (`Queue::accepts`).
@@ -382,10 +392,14 @@ shims Volta/asdf/mise, Nix, Homebrew, `/usr/local/bin`). Каталог, кот�
 
 1. `action("screen_translate")` → `mode {screen_translate}` → `captureModeAction` → тот же
    захват, но `loadImage` вызывает `Modes::captured("screen_translate", shot, screen)`.
-2. Оверлей ([screen_translate.cpp](../native/screen_translate.cpp)): `writeOcrImages` в
-   главном потоке — на экранах 1× увеличение ×2, PNG «quality 80» (zlib уровень 1), плюс
-   второй «тёмный» образ (светлый текст на тёмном → тёмный на белом), если такие области есть.
-   Замер: 230–320 мс от захвата до запроса ([screen-translate.md](design/screen-translate.md)).
+2. Оверлей ([screen_translate.cpp](../native/screen_translate.cpp)) появляется сразу со
+   статусом ожидания; `prepareOcrImages` работает в фоновом пуле интерфейса
+   ([background.hpp](../native/background.hpp), 2 потока): на экранах 1× увеличение ×2,
+   несжатый BMP, плюс второй «тёмный» образ (светлый текст на тёмном → тёмный на белом), если
+   такие области есть. Результат, пришедший после закрытия оверлея, смены режима или области,
+   отбрасывается, а его файлы удаляются. Замер во вложенном KWin 1600×1000 (медианы): от
+   начала захвата до запроса — 60 мс через KWin; было 450 мс со Spectacle и подготовкой в
+   главном потоке (см. [пункты 1–4](#1-подготовка-картинок-для-ocr-вне-главного-потока-и-без-сжатия)).
 3. `screen_translate_request {session, path, dark_path?, target}` → поток
    ([modes/screen_translate.rs](../src/modes/screen_translate.rs)): `ocr::recognize_passes`
    (два процесса Tesseract параллельно, слияние `merge_passes` по IoU ≥ 0,3 / вложению 60 %) →
@@ -412,7 +426,10 @@ shims Volta/asdf/mise, Nix, Homebrew, `/usr/local/bin`). Каталог, кот�
      движка в браузере (`Desktop::openUrl`, в бандлах `xdg-open` с окружением хоста).
 3. **С панелью** (сборка с WebEngine, `results_in_app`): `SearchPanel::Panel::search` создаёт
    чип и (лениво, при первом поиске) профиль `ranslator-search`
-   ([search_view.cpp](../native/search_view.cpp)):
+   ([search_view.cpp](../native/search_view.cpp)); на Linux перед этим из памяти загружается
+   встроенный модуль WebEngine ([search_view_loader.cpp](../native/search_view_loader.cpp),
+   ≈ 33 мс), а если он не загрузился, этот поиск предлагает браузер, а следующие сразу идут
+   туда:
    - Bing/Yandex: как выше, затем панель грузит URL результатов;
    - Google Lens: страница WebEngine сама делает `QWebEngineHttpRequest` POST
      `multipart/form-data` с `encoded_image` на `lens.google.com/upload?ep=ccm…`
@@ -528,7 +545,7 @@ Automatic не закончилось, поток перевода сам смо
 | `tests/providers.rs`, `provider_failures.rs` | провайдеры на локальных mock-серверах | 46 + 7 |
 | `tests/dictionary.rs`, `visual_search.rs`, `host_runtime.rs`, `history.rs`, `restart.rs` | словарь, загрузки, хост-процессы (и внутри Flatpak), история, перезапуск реальными процессами | 10, 6, 13, 1, 2 |
 | `native_interactions` (`tests/ui.cpp`) | взаимодействие виджетов offscreen; также прогон на русском каталоге для узких поверхностей | ≈ 160 слотов |
-| `dictation`, `host_programs`, `desktop_appearance`, `screenshot_portal`, `accessible_selection`, `x11_integration`, `shortcut_capture_x11`, `gnome_companion_protocol`, `autostart_registration`, `bundled_font_rendering`, `ui_catalogs` | отдельные исполняемые тесты на приватной D-Bus-сессии, Xvfb, offscreen | 6–23 слота каждый |
+| `dictation`, `host_programs`, `desktop_appearance`, `screenshot_portal`, `kwin_screenshot` (поддельный KWin ScreenShot2), `search_view_module` (загрузка встроенного модуля WebEngine), `accessible_selection`, `x11_integration`, `shortcut_capture_x11`, `gnome_companion_protocol`, `autostart_registration`, `bundled_font_rendering`, `ui_catalogs` | отдельные исполняемые тесты на приватной D-Bus-сессии, Xvfb, offscreen | 2–23 слота каждый |
 
 Сетевые тесты используют локальные mock-серверы; «живые» тесты (`--ignored`, например
 загрузки в Bing/Yandex) запускаются вручную. Интеграционные скрипты для настоящих
@@ -551,18 +568,24 @@ Automatic не закончилось, поток перевода сам смо
 мной по файлам без сборки и запуска; **оценки** — это оценки, их надо подтвердить замером
 по правилам [AGENT_GUIDE](AGENT_GUIDE.md#measure-optimizations).
 
-| # | Что | Где | Ожидаемый выигрыш | Трудоёмкость | Риск |
+Пункты 1–4, 9 и 10 **сделаны**; их цифры — замеры до и после, медианы нескольких запусков
+(4–9) во вложенном KWin 6.8.3 (1600×1000, без сети, заглушка Google, журнал шагов
+`RANSLATOR_TIMING=1`, release-сборка). Время считается от начала захвата (сочетания) или
+запуска процесса; «блок UI» — самый долгий непрерывный блок главного потока за этот путь.
+Абсолютные числа на другой машине будут другими, соотношения — ориентир.
+
+| # | Что | Где | Выигрыш: ожидаемый или **измеренный** | Трудоёмкость | Риск |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Подготовка OCR-картинок Translate screen/Search area в главном потоке | `writeOcrImages`, [screen_translate.cpp](../native/screen_translate.cpp) | UI не замирает на 230–320 мс; **оценка** −100…200 мс до запроса при несжатом формате | низкая–средняя | низкий |
-| 2 | Лишние кодирования/декодирования PNG в цепочке снимка | `loadImage`, `loadCapturedImage`, `addSnapshotView`, [ui.cpp](../native/ui.cpp) | **оценка** десятки–сотни мс на снимок 4K, меньше блокировок UI | низкая | низкий |
-| 3 | Ожидание файла Spectacle опросом 50 мс с двумя одинаковыми замерами | `Capture::waitForImage`, [capture.cpp](../native/capture.cpp) | 50–100 мс на снимок (по логике кода) | низкая | низкий |
-| 4 | Spectacle как отдельный процесс на каждый снимок | `captureWithSpectacle` | **оценка** сотни мс; **не проверено** | средняя | средний |
+| 1 | **Сделано:** OCR-картинки Translate screen/Search area готовятся в фоне, BMP вместо PNG | `prepareOcrImages`, [screen_translate.cpp](../native/screen_translate.cpp), [background.hpp](../native/background.hpp) | **измерено** (Spectacle): блок UI 133 → 12 мс; оверлей 449 → 321 мс, запрос 450 → 365 мс, готово 651 → 566 мс | низкая–средняя | низкий |
+| 2 | **Сделано:** снимки в памяти идут в вид без PNG; картинки для OCR — BMP, в фоне | `showImage`, `loadCapturedImage`, `recognizeLater`, `openSnapshot`, [ui.cpp](../native/ui.cpp) | отдельно не измерено; нужен для пункта 4 (см. там) | низкая | низкий |
+| 3 | **Сделано:** файл Spectacle проверяется сразу и каждые 10 мс, PNG готов по чанку `IEND` | `Capture::waitForImage`, [capture.cpp](../native/capture.cpp) | **измерено**: выход Spectacle → файл принят ≈ 98 → 0,2 мс; Snapshot через Spectacle показан 332 → 237 мс | низкая | низкий |
+| 4 | **Сделано:** монитор и весь стол снимаются через KWin ScreenShot2, Spectacle — запасной путь | [kwin_screenshot.cpp](../native/kwin_screenshot.cpp), `captureWithKWin` в [ui.cpp](../native/ui.cpp) | **измерено**: запрос → пиксели ≈ 5 мс вместо ≈ 320 мс; Translate screen готово 651 → 261 мс; Snapshot показан 332 → 9 мс | средняя | средний |
 | 5 | **Сделано.** Слот перевода ждал завершения устаревшего HTTP-запроса | `Jobs::dispatch`, [controller.rs](../src/controller.rs) | замер: новый перевод за спиной ответа в 3 с — 2,70 с → 0,54–0,66 мс | средняя | средний |
 | 6 | **Сделано.** Новый `ureq::Agent` на каждый запрос (нет переиспользования TLS) | [provider/http.rs](../src/provider/http.rs) | **оценка** 1–2 RTT + TLS-рукопожатие на запрос DeepL/MyMemory/LibreTranslate/Lingva/compatible; **не измерено** | низкая | низкий |
 | 7 | **Сделано.** Блокирующие вызовы в потоке контроллера | `ready`/`save_config` → `resolve_auto`; `list_runtimes` | замер: от старта до ответа на первый запрос при зависшем Ollama 5,12 с → 0,27 мс | низкая | низкий |
 | 8 | OCR: процесс и загрузка модели на каждый вызов, 2 потока OpenMP | [ocr.rs](../src/ocr.rs) | полоски с перекрытием параллельно: **оценка** в разы на многоядерных; libtesseract: **оценка** −50…200 мс/вызов | средняя–высокая | средний |
-| 9 | WebEngine грузится динамическим линкером при каждом старте | [CMakeLists.txt](../native/CMakeLists.txt), [build.rs](../build.rs) | ≈ 25 мс и +28 МБ (замер владельца, в репозитории не записан) | средняя | средний |
-| 10 | Память WebEngine после поиска | профиль до выхода; скрытый оверлей держит ≤ 4 страницы и снимок | **не измерено**; потенциально сотни МБ | низкая–средняя | средний |
+| 9 | **Сделано:** WebEngine — модуль, встроенный в бинарник и загружаемый при первом поиске | [CMakeLists.txt](../native/CMakeLists.txt), [search_view_loader.cpp](../native/search_view_loader.cpp), [embed_module.cmake](../native/embed_module.cmake) | **измерено**: запуск → готов 105,5 → 82,5 мс; простой: RSS 176 → 135 МБ, PSS 101,7 → 82,2 МБ; первый поиск +12 мс | средняя | средний |
+| 10 | **Сделано:** через минуту, когда панель никто не видит, остаётся только страница текущего результата | `idleRelease`, [search_panel.cpp](../native/search_panel.cpp) | **измерено** на заглушке Google: после 3 поисков 7 → 4 процесса, PSS 717 → 690 МБ; на настоящих страницах больше | низкая | низкий–средний |
 | 11 | Встроенные шрифты (22,6 МБ) регистрируются целиком при старте | `Design::initialize`, [design.cpp](../native/design.cpp) | **оценка** до ~20 МБ RSS и время старта; бинарник −19,5 МБ, если CJK вынести файлом | низкая–средняя | низкий |
 | 12 | Вторичный запуск (`ranslator --snapshot`) поднимает почти всё приложение | [main.rs](../src/main.rs), `ranslator_ui_run` | **оценка** десятки мс на сочетание через команду (гонка истории уже закрыта `flock`) | средняя | низкий–средний |
 | 13 | Размер portable-бандла: ICU, OpenSSL, libarchive | [build-dependencies.py](../packaging/portable/build-dependencies.py) | −4,5 МБ (OpenSSL), до −35 МБ (ICU), ~−3 МБ (libarchive+libxml2) из 100 МБ `usr/lib` | средняя | средний (ICU) |
@@ -571,53 +594,81 @@ Automatic не закончилось, поток перевода сам смо
 
 ### 1. Подготовка картинок для OCR вне главного потока и без сжатия
 
-**Что.** `writeOcrImages` синхронно масштабирует область ×2 (на экранах 1×), считает «тёмный»
-проход и пишет два PNG. В `native/` нет ни одного рабочего потока (`QtConcurrent`,
-`QThread`, `std::thread` не используются), так что всё это — в event loop. Замер из
+**Было.** `writeOcrImages` синхронно масштабировал область ×2 (на экранах 1×), считал «тёмный»
+проход и писал два PNG прямо в event loop: рабочих потоков в `native/` не было. Замер из
 [screen-translate.md](design/screen-translate.md#measurements-x86-64-32-hardware-threads-arch-linux-tesseract-555-engdeurus-debug-build):
-230–320 мс «capture → request». **Как.** Вынести в `QtConcurrent::run`/`std::thread` и
-писать формат, который Tesseract (Leptonica) читает без zlib, — PGM/PPM или BMP. Увеличение
-×2 делается только при DPR < 1,5 и ширине ≤ 2600 px, так что типичный файл — 3840×2160:
-8,3 МБ в 8-битном сером PGM или 24,9 МБ в цветном PPM (арифметика), обычно на tmpfs.
-**Выигрыш.** Оверлей не замирает; **оценка** −100…200 мс. **Трудоёмкость** низкая–средняя.
-**Риск** низкий: всплеск RAM на tmpfs; проверить, что серый PGM даёт тот же OCR, что и PNG
-(второй, «тёмный» проход и так строится отдельно).
+230–320 мс «capture → request».
+**Сделано.** `prepareOcrImages` выполняется в маленьком пуле интерфейса
+([background.hpp](../native/background.hpp): `Background::run`, 2 потока, результат
+возвращается в главный поток). Оверлей открывается сразу со статусом ожидания. Каждая
+подготовка несёт свой номер: результат для закрытого оверлея, сменившегося режима или другой
+области отбрасывается, а его файлы удаляются. Картинки пишутся несжатым BMP: Tesseract читает
+те же пиксели (TSV на тестовых картинках совпал полностью), а запись и чтение намного быстрее
+PNG.
+**Замер** (Translate screen через Spectacle, медианы 7–8 запусков): захват → оверлей
+449 → 321 мс, → запрос 450 → 365 мс, → готово 651 → 566 мс; самый долгий блок UI
+133 → 12 мс.
+**Риск** низкий: BMP крупнее PNG (кадр 4K — около 25 МБ на файл, арифметика), пока идёт OCR,
+на tmpfs. Тест `screen_translate_prepares_its_images_off_the_interface_thread` в
+`tests/ui.cpp`.
 
 ### 2. Лишние PNG в цепочке снимка
 
-**Что** ([ui.cpp](../native/ui.cpp)): `loadImage` декодирует PNG от Spectacle в главном
-потоке, затем `QFile::copy` того же файла для OCR. Для X11/портала `loadCapturedImage`
-*кодирует* `QImage` в PNG (сжатие Qt по умолчанию) только чтобы `loadImage` тут же его
-*декодировал*. `openSnapshot` (переход из другого режима) снова кодирует весь кадр в PNG.
-Вырезки карточек до готовности OCR кодируются в PNG в главном потоке.
-**Как.** Передавать `QImage` напрямую в `loadImage`; файлы для Tesseract писать в фоне
-несжатыми; путь Spectacle — перемещать (`rename`), а не копировать.
-**Выигрыш.** **Оценка**: декодирование/кодирование 4K PNG — порядка 50–150 мс каждое;
-с 1–2 лишними проходами — десятки–сотни мс до появления оверлея. **Трудоёмкость** низкая.
+**Было** ([ui.cpp](../native/ui.cpp)): `loadCapturedImage` *кодировал* снимок в памяти (X11,
+GNOME, macOS) в PNG только чтобы `loadImage` тут же его *декодировал*; `openSnapshot` (переход
+из другого режима) снова кодировал весь кадр в PNG; вырезки карточек до готовности OCR
+кодировались в PNG в главном потоке.
+**Сделано.** Снимок в памяти (KWin, X11, GNOME, macOS, переход из другого режима) сразу идёт
+в `showImage`; `loadImage` декодирует только файлы (Spectacle, портал). Картинка для OCR
+Snapshot — BMP, записанный в фоне (`recognizeLater`; файл Spectacle по-прежнему просто
+копируется), вырезки карточек — тоже BMP.
+**Замер.** Отдельно не измерялся: главное здесь то, что снимок KWin (пункт 4) не проходит через
+PNG; вместе с ним Snapshot показан через 9 мс вместо 332 мс. Тест
+`snapshot_writes_its_text_recognition_image_off_the_interface_thread`.
 **Риск** низкий.
 
 ### 3. Ожидание файла Spectacle
 
-**Что.** `waitForImage` проверяет файл раз в 50 мс и считает его готовым, только когда размер
-*дважды подряд* не изменился (`stable >= 1`) и заголовок читается. Даже если Spectacle уже
-вышел и файл полон, это добавляет 50–100 мс. **Как.** На `QProcess::finished` сразу
-проверить файл (`QImageReader::canRead` + размер), опрос оставить как запасной путь для
-передачи другому экземпляру. **Выигрыш** 50–100 мс на каждый снимок на KDE.
-**Трудоёмкость/риск** низкие.
+**Было.** `waitForImage` проверял файл раз в 50 мс и считал его готовым, только когда размер
+*дважды подряд* не изменился: даже если Spectacle уже вышел и файл полон, +50–100 мс.
+**Сделано.** Первая проверка — сразу (а запускается ожидание при выходе Spectacle), дальше
+каждые 10 мс. PNG готов, как только заканчивается чанком `IEND` (Spectacle к выходу его уже
+записал); другой формат — когда размер не меняется 50 мс; заголовок по-прежнему проверяет
+`QImageReader`. Событий файловой системы не понадобилось: ожидание и так укладывается в первую
+проверку.
+**Замер** (Snapshot через Spectacle, `RANSLATOR_KWIN_SCREENSHOT=0`, медианы 8 запусков): выход
+Spectacle → файл принят ≈ 98 → 0,2 мс; снимок показан 332 → 237 мс, слова обведены
+432 → 336 мс.
+**Риск** низкий. Тест `wait_for_image` проверяет, что недописанный PNG ждёт, а готовый файл
+берётся с первой проверки.
 
 ### 4. Снимок без запуска Spectacle
 
-**Что.** Каждый снимок на KDE запускает процесс `spectacle --new-instance` (полноценное
-KDE-приложение), который кодирует PNG, после чего Ranslator его декодирует. **Как.** KWin
-предоставляет D-Bus-интерфейс `org.kde.KWin.ScreenShot2` (`CaptureActiveScreen`/
-`CaptureScreen`), который отдаёт сырые пиксели через pipe; код уже использует
-`org.kde.KWin.activeOutputName` и ссылается на поведение `CaptureActiveScreen`. Насколько мне
-известно, KWin пускает к нему только приложения, чей `.desktop` объявляет
-`X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2` — **не проверено** для текущей
-версии Plasma и для Flatpak (у Flatpak уже есть `--talk-name=org.kde.KWin`).
-**Выигрыш.** **Оценка**: сотни мс (запуск процесса + PNG туда-обратно). **Трудоёмкость**
-средняя. **Риск** средний: авторизация, разные версии KWin; Spectacle оставить запасным
-путём.
+**Было.** Каждый снимок на KDE запускал `spectacle --new-instance` (полноценное
+KDE-приложение, ≈ 220 мс до готового PNG во вложенном KWin), который кодировал PNG, после чего
+Ranslator его декодировал. Перед захватом, если окна Ranslator были видны, — ещё 120 мс, чтобы
+они ушли с экрана.
+**Сделано** ([kwin_screenshot.cpp](../native/kwin_screenshot.cpp), `captureWithKWin` в
+[ui.cpp](../native/ui.cpp)). На Plasma Wayland вне Flatpak текущий монитор
+(`CaptureScreen` по имени выхода, без имени — `CaptureActiveScreen`) и весь стол
+(`CaptureWorkspace`) снимает `org.kde.KWin.ScreenShot2`: Ranslator передаёт конец pipe, KWin
+пишет в него сырые пиксели и отвечает форматом и размером. Pipe читается в фоновом потоке
+одновременно с вызовом (иначе вызов и запись ждут друг друга), картинка собирается из буфера
+без копирования. KWin по умолчанию (`hide-caller-windows`) не включает в снимок окна
+вызывающего процесса, поэтому 120 мс ожидания на этом пути нет; проверено снимком — окна
+переводчика в кадре нет. Выбор области остаётся за Spectacle. Ошибка, тишина 4 с или неверный
+ответ → Spectacle или портал (после 120 мс, если окна были видны); отказ доступа или отсутствие
+интерфейса запоминаются до выхода. `RANSLATOR_KWIN_SCREENSHOT=0` выключает путь. В KWin 6.8.3
+интерфейс доступен без `X-KDE-DBUS-Restricted-Interfaces`; где KWin откажет, сработает
+запасной путь.
+**Замер** (медианы 6–9 запусков): запрос → пиксели ≈ 5 мс вместо ≈ 220 мс Spectacle и ≈ 100 мс
+ожидания файла. Translate screen: оверлей 321 → 9 мс, запрос 365 → 60 мс, готово
+566 → 261 мс (до пунктов 1–4: 449, 450, 651 мс). С открытым окном переводчика: оверлей
+597 → 10 мс, готово 811 → 261 мс. Snapshot: показан 332 → 9 мс, слова обведены 432 → 114 мс.
+Режим «весь стол» и Search area проверены вручную во вложенном KWin.
+**Риск** средний: другие версии KWin могут ограничить доступ или изменить формат ответа
+(неизвестный формат → запасной путь). Тест `kwin_screenshot` на поддельном KWin: разбор ответа,
+отказ, молчание, поздняя запись, короткие данные.
 
 ### 5. Устаревший HTTP-запрос держит слот перевода
 
@@ -706,31 +757,55 @@ OpenAI-совместимых API — нет. Каждый запрос — но
 
 ### 9. Ленивая загрузка Qt WebEngine
 
-**Что.** В сборках из исходников `Qt6::WebEngineWidgets/Core` линкуются в основной
-бинарник, поэтому динамический загрузчик отображает и релоцирует `libQt6WebEngineCore` при
+**Было.** В сборках из исходников `Qt6::WebEngineWidgets/Core` линковались в основной
+бинарник, поэтому динамический загрузчик отображал и релоцировал `libQt6WebEngineCore` при
 *каждом* старте, хотя профиль и представления создаются только при первом поиске
 ([visual-search.md](design/visual-search.md#results-in-the-overlay)). На этой машине
-`libQt6WebEngineCore.so.6.140.0` — 204 МБ на диске (измерено), плюс 15 МБ
-`/usr/share/qt6/resources`. Владелец намерил ≈ 25 мс старта и +28 МБ памяти (в репозитории
-не записано). **Как.** Вынести `search_view.cpp` (и WebEngine-часть панели) в отдельный
-модуль `MODULE`/плагин, загружаемый `QPluginLoader` при первом поиске; `AA_ShareOpenGLContexts`
-выставлять, только если модуль присутствует и `results_in_app` включён. **Трудоёмкость**
-средняя (интерфейс между панелью и видом уже абстрагирован: `load`, `reload`, `post`).
-**Риск** средний: установка модуля рядом с бинарником, RPATH; на пакеты не влияет (там
-WebEngine выключен).
+`libQt6WebEngineCore.so.6.140.0` — 204 МБ на диске, плюс 15 МБ `/usr/share/qt6/resources`.
+**Сделано.** На Linux `search_view.cpp` собирается отдельным модулем `ranslator_search_view`
+(`MODULE`, скрытые символы, `-z defs`; наружу — одна функция `ranslator_search_view_install`,
+[search_view.hpp](../native/search_view.hpp)). Его байты встраиваются в исполняемый файл
+([embed_module.cmake](../native/embed_module.cmake), `.incbin`, ≈ 250 КБ), так что ставить
+рядом ничего не нужно и модуль всегда соответствует бинарнику; бандлы и пакеты не меняются (там
+WebEngine выключен). При первом поиске
+[search_view_loader.cpp](../native/search_view_loader.cpp) пишет его в анонимный файл в памяти
+(`memfd_create`) и загружает `QLibrary` по `/proc/self/fd/N`; модуль получает от Ranslator
+User-Agent, `Accept-Language` и язык интерфейса через таблицу функций. **Clear search data** до
+первого поиска просто удаляет файлы, не загружая WebEngine. Если модуль не загрузился
+(например, `qt6-webengine` удалили после сборки), этот поиск предлагает открыть браузер, а
+следующие сразу идут туда. `AA_ShareOpenGLContexts` по-прежнему выставляется до `QApplication`
+в сборках с WebEngine: WebEngine, загруженный после создания приложения, требует его заранее. На других ОС
+WebEngine линкуется как раньше.
+**Замер** (медианы 8 чередующихся запусков; процесс без дочерних): запуск → готов
+105,5 → 82,5 мс; в простое RSS 176 → 135 МБ, PSS 101,7 → 82,2 МБ; в `DT_NEEDED` бинарника
+WebEngine больше нет. Первый поиск на заглушке Google (до показа результатов, медианы 4 запусков
+со свежим процессом): 535 → 547 мс (+12 мс), из них загрузка модуля — 33 мс с блоком UI ≈ 30 мс;
+самый долгий блок UI за первый поиск 354 → 393 мс. Память после поиска та же (≈ 687 МБ PSS
+вместе с процессами WebEngine).
+**Риск** средний: загрузка из `memfd` — только Linux; если она не удалась, результаты уходят в
+браузер, а в журнал пишется причина. Тест `search_view_module`: до первого вида WebEngine не
+загружен (по `/proc/self/maps`), очистка данных работает без него и через модуль.
 
 ### 10. Память после поиска в панели
 
-**Что.** После первого поиска профиль WebEngine живёт до выхода (так задумано), а это
+**Было.** После первого поиска профиль WebEngine живёт до выхода (так задумано), а это
 процессы Chromium (GPU, сеть, рендереры). Когда ссылка уходит в браузер, оверлей
 «отходит в сторону» и **скрытым** держит кадр экрана в полном разрешении и до 4 живых
 страниц, пока не начнут новый Search area ([visual_search.cpp](../native/visual_search.cpp),
 `stepAside`/`conceal`; `livePages` в [search_panel.hpp](../native/search_panel.hpp)).
-**Как.** Через N минут скрытия освобождать страницы (`dropView`) — Bing/Yandex загрузятся по
-URL заново; для Google Lens/TinEye повторное открытие означает **повторную загрузку
-картинки**, поэтому для них, может быть, держать одну текущую страницу. **Выигрыш** **не
-измерен**; рендерер Chromium обычно занимает десятки–сотни МБ (**оценка**).
-**Трудоёмкость** низкая–средняя. **Риск** средний (повторные загрузки и капчи).
+**Сделано.** Когда панель скрыта (закрыта или её оверлей отошёл в сторону), запускается таймер
+`SearchPanel::idleRelease` (60 с); по нему страницы всех результатов, кроме текущего,
+освобождаются (`dropView`), как при вытеснении сверх `livePages`. Показ панели таймер
+останавливает. Текущая страница остаётся, так что возврат к последнему результату — без
+повторной загрузки; к старому чипу — загрузка заново (для Google Lens/TinEye это повторная
+отправка картинки). Профиль и кадр экрана не тронуты.
+**Замер** (заглушка Google, 3 поиска в одном оверлее): 7 процессов WebEngine, PSS всего дерева
+717 МБ; через 67 с после закрытия панели — 4 процесса, 690 МБ (−27,5 МБ PSS, ушли 3
+рендерера; сумма RSS −634 МБ, но она многократно считает общие страницы). Страницы заглушки
+крошечные, на настоящих Google/Yandex выигрыш больше.
+**Риск** низкий–средний: повторные загрузки и, возможно, капчи при возврате к старому чипу
+после минуты простоя. Тесты `search_panel_keeps_only_the_current_page_while_nobody_sees_it` и
+`search_panel_without_a_web_view_points_to_the_browser`.
 
 ### 11. Встроенные шрифты
 

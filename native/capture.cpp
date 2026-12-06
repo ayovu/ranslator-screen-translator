@@ -136,36 +136,58 @@ Command spectacleCommand(const QString &mode, const QString &path) {
     command.arguments.append(spectacleArguments(mode, path));
     return command;
 }
+// 1 when `path` is a PNG that ends with its IEND chunk, 0 when it is a PNG without it yet, -1 when
+// it is no PNG.
+static int pngComplete(const QString &path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return -1;
+    static const QByteArray signature("\x89PNG\r\n\x1a\n", 8);
+    if (file.read(8) != signature)
+        return -1;
+    static const QByteArray end("\0\0\0\0IEND\xae\x42\x60\x82", 12);
+    return file.size() >= 8 + 12 && file.seek(file.size() - 12) && file.read(12) == end ? 1 : 0;
+}
+
 void waitForImage(QObject *owner, const QString &path, int timeoutMs,
                   std::function<void(bool)> done) {
     struct State {
         QElapsedTimer elapsed;
         qint64 size = -1;
         int stable = 0;
+        bool finished = false;
     };
     auto state = std::make_shared<State>();
     state->elapsed.start();
     auto *timer = new QTimer(owner);
-    timer->setInterval(50);
+    timer->setInterval(10);
     auto check = [timer, state, path, timeoutMs, done = std::move(done)] {
+        if (state->finished)
+            return;
         const QFileInfo info(path);
         const qint64 size = info.exists() ? info.size() : -1;
-        // A complete image has a readable header and a size that stopped growing.
         state->stable = size > 0 && size == state->size ? state->stable + 1 : 0;
         state->size = size;
         bool ready = false;
-        if (state->stable >= 1) {
+        // A PNG is complete once its last chunk is written (Spectacle has usually written it by
+        // the time it exits); another image once its size stopped growing for 50 ms.
+        const int png = size > 0 ? pngComplete(path) : -1;
+        if (png == 1 || (png < 0 && state->stable >= 5)) {
             QImageReader reader(path);
             ready = reader.canRead() && reader.size().isValid();
         }
         if (!ready && state->elapsed.elapsed() < timeoutMs)
             return;
+        state->finished = true;
         timer->stop();
         timer->deleteLater();
         done(ready);
     };
-    QObject::connect(timer, &QTimer::timeout, owner, check);
+    auto shared = std::make_shared<decltype(check)>(std::move(check));
+    QObject::connect(timer, &QTimer::timeout, owner, [shared] { (*shared)(); });
     timer->start();
+    // The first look is at once, not after an interval.
+    QTimer::singleShot(0, timer, [shared] { (*shared)(); });
 }
 QString temporaryDirectoryTemplate() {
     if (!QFile::exists("/.flatpak-info"))

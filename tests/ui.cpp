@@ -1,4 +1,5 @@
 #include "../native/ui.cpp"
+#include "../native/background.hpp"
 #include "../native/dictate.hpp"
 #include "../native/search_panel.hpp"
 #include "../native/visual_search.hpp"
@@ -4917,6 +4918,8 @@ class UiTests : public QObject {
             if (auto *overlay = VisualSearch::overlay())
                 overlay->close();
             QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            // Images still being written for a closed overlay are removed when they arrive.
+            Background::settle();
             Modes::setHost({});
         }
     };
@@ -5175,7 +5178,9 @@ class UiTests : public QObject {
         if (QGuiApplication::platformName() == "offscreen")
             QApplication::setActiveWindow(overlay);
         drag(overlay, {{100, 100}, {300, 250}});
-        // "Translate the text" after selecting translates the area in place.
+        // "Translate the text" after selecting translates the area in place, once its OCR
+        // images are written.
+        Background::settle();
         const auto request = host.sent.last();
         QCOMPARE(request["type"].toString(), "screen_translate_request");
         Modes::receive({{"type", "screen_translate_error"},
@@ -5230,6 +5235,7 @@ class UiTests : public QObject {
         QVERIFY(result && status && copy && open && !result->isVisible());
         const auto start = [&] {
             translate->click();
+            Background::settle();
             const auto request = host.sent.last();
             [&] { QCOMPARE(request["type"].toString(), "screen_translate_request"); }();
             return request;
@@ -6202,6 +6208,88 @@ class UiTests : public QObject {
         QVERIFY(!QApplication::clipboard()->image().isNull());
         closeVisualSearch();
     }
+    // Each page is a web renderer process: once nobody has seen the panel for a while, only the
+    // current result keeps its page, so coming back shows it at once; the others load again.
+    void search_panel_keeps_only_the_current_page_while_nobody_sees_it() {
+        using SearchPanel::State;
+        FakeSearchViews views;
+        const int previousIdle = std::exchange(SearchPanel::idleRelease, 100);
+        const auto restoreIdle =
+            qScopeGuard([previousIdle] { SearchPanel::idleRelease = previousIdle; });
+        VisualSearchHost host({{"engine", "yandex"}});
+        auto *overlay = openVisualSearch();
+        auto *panel = panelOf(overlay);
+        const auto results = [](int n) {
+            return QString("https://yandex.com/images/search?rpt=imageview&cbir_id=y%1").arg(n);
+        };
+        const auto reply = [&host](const QString &url) {
+            const auto upload = host.sent.last();
+            QCOMPARE(upload["type"].toString(), "visual_search_upload");
+            QVERIFY(Modes::receive({{"type", "visual_search_url"},
+                                    {"id", upload["id"]},
+                                    {"engine", upload["engine"]},
+                                    {"url", url}}));
+        };
+        drag(overlay, {{100, 40}, {300, 180}});
+        visualAction(overlay, "search")->click();
+        reply(results(1));
+        views.view()->arrive(QUrl(results(1)));
+        int number = 1;
+        for (const QRect area : {QRect(420, 30, 150, 120), QRect(20, 20, 60, 60)}) {
+            drag(overlay, {area.topLeft(), area.bottomRight()});
+            reply(results(++number));
+            views.view()->arrive(QUrl(results(number)));
+        }
+        auto *current = views.view();
+        QCOMPARE(views.registry.live.size(), 3);
+        // In sight, every page stays.
+        QTest::qWait(250);
+        QCOMPARE(views.registry.live.size(), 3);
+        // The overlay steps aside for the browser: after a while only the current page is left.
+        QVERIFY(!current->navigationRequested(QUrl("https://example.com/flag"), true));
+        QTRY_VERIFY(!overlay->isVisible());
+        QTRY_COMPARE(views.registry.live.size(), 1);
+        QCOMPARE(views.registry.live.first(), current);
+        VisualSearch::start();
+        QVERIFY(overlay->isVisible() && panel->isVisible());
+        QCOMPARE(panel->state(), State::Showing);
+        QVERIFY(current->widget()->isVisible());
+        // An older result loads its results URL again, without a new upload.
+        const int created = views.registry.created, sent = host.sent.size();
+        panel->findChild<QAbstractButton *>("searchPanelResult1")->click();
+        QCOMPARE(views.registry.created, created + 1);
+        QCOMPARE(views.view()->loads, QList<QUrl>{QUrl(results(1))});
+        QCOMPARE(host.sent.size(), sent);
+        views.view()->arrive(QUrl(results(1)));
+        QCOMPARE(views.registry.live.size(), 2);
+        // Closed and opened again in time: nothing goes.
+        panel->dismiss();
+        QTest::qWait(30);
+        panel->present();
+        QTest::qWait(250);
+        QCOMPARE(views.registry.live.size(), 2);
+        closeVisualSearch();
+        QCOMPARE(views.registry.live.size(), 0);
+    }
+    // A web view that cannot start (its module did not load) ends the search with a state that
+    // points to the browser instead of an empty panel.
+    void search_panel_without_a_web_view_points_to_the_browser() {
+        using SearchPanel::State;
+        FakeSearchViews views;
+        SearchPanel::createView = [](QWidget *) -> SearchPanel::View * { return nullptr; };
+        VisualSearchHost host({{"engine", "google"}});
+        auto *overlay = openVisualSearch();
+        auto *panel = panelOf(overlay);
+        drag(overlay, {{100, 40}, {300, 180}});
+        visualAction(overlay, "search")->click();
+        QCOMPARE(panel->state(), State::Unavailable);
+        QCOMPARE(panel->findChild<QLabel *>("searchPanelStateTitle")->text(),
+                 UiText::tr("%1 is not available right now").arg("Google Lens"));
+        QCOMPARE(panel->findChild<QLabel *>("searchPanelStateDetail")->text(),
+                 UiText::tr("The results view could not start. Choose Open in browser."));
+        QVERIFY(panel->findChild<QAbstractButton *>("searchPanelBrowser")->isEnabled());
+        closeVisualSearch();
+    }
     // Bing shows results only to the session that uploaded the image, and its start page to
     // any other: the panel's own page uploads, as Bing's upload button does, and keeps the
     // results link it is sent to. A start page instead of results is searched once more, then
@@ -7110,6 +7198,7 @@ class UiTests : public QObject {
         painter.end();
         messages.clear();
         ScreenTranslate::captured(screen, QGuiApplication::primaryScreen());
+        Background::settle();
         QWidget *overlay = nullptr;
         for (auto *widget : QApplication::topLevelWidgets())
             if (widget->objectName() == "screenTranslateOverlay" && widget->isVisible())
@@ -7304,6 +7393,7 @@ class UiTests : public QObject {
         host.translateText = [&handed](QString text) { handed << text; };
         Modes::setHost(host);
         ScreenTranslate::captured(screen, QGuiApplication::primaryScreen());
+        Background::settle();
         QPointer<QWidget> reopened;
         for (auto *widget : QApplication::topLevelWidgets())
             if (widget->objectName() == "screenTranslateOverlay" && widget->isVisible())
@@ -7373,6 +7463,7 @@ class UiTests : public QObject {
                      UiText::tr("Translate this area in place; Whole screen extends it"));
         segment(search, "visualSearchModes", "screen_translate");
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        Background::settle();
         QVERIFY(!VisualSearch::overlay());
         QVERIFY(captures.isEmpty());
         QPointer<QWidget> translated = translateView();
@@ -7425,11 +7516,13 @@ class UiTests : public QObject {
         Modes::captured("screen_translate", visualSearchScreen({800, 600}),
                         QGuiApplication::primaryScreen(),
                         QRect(100, 100, 200, 150));
+        Background::settle();
         translated = translateView();
         QVERIFY(translated);
         const auto areaRequest = host.sent.last();
         QCOMPARE(QImage(areaRequest["path"].toString()).size(), QSize(400, 300));
         translated->findChild<QPushButton *>("screenTranslateWholeScreen")->click();
+        Background::settle();
         const auto wholeRequest = host.sent.last();
         QCOMPARE(wholeRequest["type"].toString(), "screen_translate_request");
         QVERIFY(wholeRequest["session"] != areaRequest["session"]);
@@ -7479,6 +7572,7 @@ class UiTests : public QObject {
                              qAbs(copied.height() - expected.height()) <= 2,
                          qPrintable(QString("%1x%2").arg(copied.width()).arg(copied.height())));
             } else {
+                Background::settle();
                 QCOMPARE(host.sent.last()["type"].toString(), "screen_translate_request");
                 const QImage read(host.sent.last()["path"].toString());
                 QCOMPARE(read.size(), expected.size() * 2);
@@ -7510,18 +7604,86 @@ class UiTests : public QObject {
                 view = found;
         QVERIFY(view);
         auto guard = qScopeGuard([view] { view->close(); });
+        // The screen is written for text recognition off the interface thread.
+        Background::settle();
         QStringList types;
-        QJsonObject region;
+        QJsonObject region, ocr;
         for (const auto &message : messages) {
             types << message["type"].toString();
             if (message["type"] == "snapshot_request")
                 region = message;
+            if (message["type"] == "ocr")
+                ocr = message;
         }
         QVERIFY2(!types.contains("capture"), qPrintable(types.join(',')));
         QVERIFY(types.contains("snapshot_start") && types.contains("ocr"));
         QCOMPARE(region["rect"].toArray(), (QJsonArray{100, 100, 200, 150}));
         QVERIFY(QImage(region["path"].toString()).size() == QSize(224, 174));
         QVERIFY(view->findChild<QWidget *>("snapshotCard1"));
+        // Tesseract reads the same pixels the view shows, from an uncompressed file.
+        const auto path = ocr["path"].toString();
+        QVERIFY(path.endsWith(".bmp"));
+        QCOMPARE(QImage(path).convertToFormat(QImage::Format_RGB32),
+                 visualSearchScreen({800, 600}).convertToFormat(QImage::Format_RGB32));
+    }
+    // A screenshot taken in memory (KWin, X11, GNOME, another mode) opens at once; the file for
+    // text recognition follows, and a Snapshot closed before it is written leaves no file.
+    void snapshot_writes_its_text_recognition_image_off_the_interface_thread() {
+        Window window(defaults(), true);
+        auto openFromSearch = [] {
+            VisualSearch::captured(visualSearchScreen({800, 600}),
+                                   QGuiApplication::primaryScreen());
+            auto *search = VisualSearch::overlay();
+            search->resize(800, 600);
+            for (auto *button :
+                 search->findChild<QWidget *>("visualSearchModes")->findChildren<QPushButton *>())
+                if (button->property("overlayMode") == "snapshot")
+                    button->click();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            SnapshotView *view = nullptr;
+            for (auto *widget : QApplication::topLevelWidgets())
+                if (auto *found = dynamic_cast<SnapshotView *>(widget); found && found->isVisible())
+                    view = found;
+            return view;
+        };
+        auto ocrRequests = [this] {
+            QStringList paths;
+            for (const auto &message : messages)
+                if (message["type"] == "ocr")
+                    paths << message["path"].toString();
+            return paths;
+        };
+        messages.clear();
+        auto *view = openFromSearch();
+        QVERIFY(view);
+        view->close();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        Background::settle();
+        QVERIFY(ocrRequests().isEmpty());
+        // Open, written, recognized: the words reach the view and the file goes away.
+        messages.clear();
+        view = openFromSearch();
+        QVERIFY(view);
+        auto guard = qScopeGuard([&view] {
+            if (view)
+                view->close();
+        });
+        Background::settle();
+        const auto paths = ocrRequests();
+        QCOMPARE(paths.size(), 1);
+        QVERIFY(QFile::exists(paths.first()));
+        // The image of the closed Snapshot was deleted once written.
+        QCOMPARE(QFileInfo(paths.first()).dir().entryList({"*.bmp"}, QDir::Files).size(), 1);
+        window.receive({{"type", "ocr"},
+                        {"path", paths.first()},
+                        {"words", QJsonArray{QJsonObject{{"x", 10},
+                                                         {"y", 10},
+                                                         {"width", 80},
+                                                         {"height", 20},
+                                                         {"line", "1"},
+                                                         {"text", "Alpha"}}}}});
+        QVERIFY(!QFile::exists(paths.first()));
+        QCOMPARE(view->accessibleDescription(), QString("Alpha"));
     }
     // Switching between Search area and Snapshot again and again keeps the selected area to
     // the pixel, also on scaled screens.
@@ -7688,6 +7850,7 @@ class UiTests : public QObject {
             painter.end();
             messages.clear();
             ScreenTranslate::captured(screen, QGuiApplication::primaryScreen());
+            Background::settle();
             QPointer<QWidget> overlay;
             for (auto *widget : QApplication::topLevelWidgets())
                 if (widget->objectName() == "screenTranslateOverlay" && widget->isVisible())
@@ -7817,6 +7980,8 @@ class UiTests : public QObject {
         QElapsedTimer preparing;
         preparing.start();
         ScreenTranslate::captured(screen, QGuiApplication::primaryScreen());
+        qInfo("capture to overlay: %lld ms", preparing.elapsed());
+        Background::settle();
         qInfo("capture to request: %lld ms", preparing.elapsed());
         QWidget *overlay = nullptr;
         for (auto *widget : QApplication::topLevelWidgets())
@@ -7848,6 +8013,118 @@ class UiTests : public QObject {
                 overlay->grab().save(probe + "/screen-translate-replay-pending.png");
         }
         overlay->grab().save(probe + "/screen-translate-replay.png");
+    }
+    // The OCR images are written off the interface thread: the overlay opens at once over the
+    // frozen screen and its request follows. Images that went stale (the overlay closed, Whole
+    // screen started over, the Search area translation was dropped) never send a request, and
+    // their files are removed; a target chosen meanwhile is the one requested.
+    void screen_translate_prepares_its_images_off_the_interface_thread() {
+        VisualSearchHost host;
+        const auto files = [&host] {
+            return QDir(host.directory.path()).entryList({"screen-translate-*"}, QDir::Files);
+        };
+        const auto requests = [&host] {
+            QList<QJsonObject> found;
+            for (const auto &message : host.sent)
+                if (message["type"].toString() == "screen_translate_request")
+                    found << message;
+            return found;
+        };
+        const auto translateView = [] {
+            QPointer<QWidget> found;
+            for (auto *widget : QApplication::topLevelWidgets())
+                if (widget->objectName() == "screenTranslateOverlay" && widget->isVisible())
+                    found = widget;
+            return found;
+        };
+        const auto close = [](QPointer<QWidget> overlay) {
+            if (overlay)
+                overlay->close();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        };
+        const QImage screen = visualSearchScreen({800, 600});
+        ScreenTranslate::captured(screen, QGuiApplication::primaryScreen());
+        QPointer<QWidget> overlay = translateView();
+        QVERIFY(overlay);
+        QCOMPARE(overlay->findChild<QLabel *>("screenTranslateStatus")->text(),
+                 UiText::tr("Reading the screen…"));
+        QVERIFY(requests().isEmpty());
+        Background::settle();
+        QCOMPARE(requests().size(), 1);
+        // An uncompressed copy, enlarged twice on this 1x screen: the same pixels as before.
+        const auto first = requests().last();
+        QVERIFY(first["path"].toString().endsWith(".bmp"));
+        const QImage expected =
+            screen.scaled(screen.size() * 2, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        QCOMPARE(QImage(first["path"].toString()).convertToFormat(QImage::Format_RGB32),
+                 expected.convertToFormat(QImage::Format_RGB32));
+        close(overlay);
+        QVERIFY(files().isEmpty());
+
+        // Closed before its images are there: no request, and no file is left behind.
+        ScreenTranslate::captured(screen, QGuiApplication::primaryScreen());
+        close(translateView());
+        Background::settle();
+        QCOMPARE(requests().size(), 1);
+        QVERIFY(files().isEmpty());
+
+        // A target chosen while the images are written is the one requested, once.
+        ScreenTranslate::captured(screen, QGuiApplication::primaryScreen());
+        overlay = translateView();
+        auto *target = overlay->findChild<QComboBox *>("screenTranslateTarget");
+        target->setCurrentIndex(target->findData("de"));
+        emit target->activated(target->currentIndex());
+        QCOMPARE(requests().size(), 1);
+        Background::settle();
+        QCOMPARE(requests().size(), 2);
+        QCOMPARE(requests().last()["target"].toString(), QString("de"));
+        close(overlay);
+
+        // Whole screen before the area's images are there: only the whole screen is requested.
+        Modes::captured("screen_translate", screen, QGuiApplication::primaryScreen(),
+                        QRect(100, 100, 200, 150));
+        overlay = translateView();
+        QCOMPARE(overlay->findChild<QLabel *>("screenTranslateStatus")->text(),
+                 UiText::tr("Reading the selected area…"));
+        overlay->findChild<QPushButton *>("screenTranslateWholeScreen")->click();
+        Background::settle();
+        QCOMPARE(requests().size(), 3);
+        QCOMPARE(QImage(requests().last()["path"].toString()).size(), QSize(1600, 1200));
+        QCOMPARE(files().size(), requests().last().contains("dark_path") ? 2 : 1);
+        close(overlay);
+        QVERIFY(files().isEmpty());
+
+        // Images that cannot be written leave the overlay open with the reason.
+        const QString missing = host.directory.filePath("missing/folder");
+        Modes::Host unwritable = Modes::host();
+        unwritable.temporaryDirectory = [missing] { return missing; };
+        Modes::setHost(unwritable);
+        ScreenTranslate::captured(screen, QGuiApplication::primaryScreen());
+        overlay = translateView();
+        Background::settle();
+        QCOMPARE(requests().size(), 3);
+        QVERIFY(overlay && overlay->isVisible());
+        QCOMPARE(overlay->findChild<QLabel *>("screenTranslateStatus")->text(),
+                 UiText::tr("Could not prepare screenshot."));
+        close(overlay);
+        Modes::Host writable = Modes::host();
+        writable.temporaryDirectory = [&host] { return host.directory.path(); };
+        Modes::setHost(writable);
+
+        // Search area's Translate dropped before its images are there sends nothing either.
+        auto *search = openVisualSearch();
+        drag(search, {{100, 100}, {300, 250}});
+        visualAction(search, "translate")->click();
+        drag(search, {{400, 300}, {600, 450}});
+        Background::settle();
+        QCOMPARE(requests().size(), 3);
+        QVERIFY(files().isEmpty());
+        visualAction(search, "translate")->click();
+        Background::settle();
+        QCOMPARE(requests().size(), 4);
+        closeVisualSearch();
+        Background::settle();
+        QVERIFY(files().isEmpty());
     }
     void screen_translate_settings_save_target_and_hover() {
         QList<std::function<void(QJsonObject &)>> collectors;
@@ -7906,6 +8183,29 @@ class UiTests : public QObject {
         result = -1;
         Capture::waitForImage(this, broken.fileName(), 300, [&](bool ready) { result = ready; });
         QTRY_COMPARE_WITH_TIMEOUT(result, 0, 2000);
+        // A PNG whose header is readable but whose end is not written yet keeps waiting, even
+        // when its size stays the same for a while.
+        QByteArray png;
+        QBuffer buffer(&png);
+        QVERIFY(buffer.open(QIODevice::WriteOnly));
+        QVERIFY(image.save(&buffer, "PNG"));
+        QFile partial(directory.filePath("partial.png"));
+        QVERIFY(partial.open(QIODevice::WriteOnly));
+        partial.write(png.left(png.size() - 12));
+        partial.flush();
+        result = -1;
+        Capture::waitForImage(this, partial.fileName(), 3000, [&](bool ready) { result = ready; });
+        QTest::qWait(200);
+        QCOMPARE(result, -1);
+        partial.write(png.right(12));
+        partial.close();
+        QTRY_COMPARE_WITH_TIMEOUT(result, 1, 1000);
+        // A complete file is taken at the first look instead of after a polling interval.
+        result = -1;
+        Capture::waitForImage(this, path, 3000, [&](bool ready) { result = ready; });
+        QCOMPARE(result, -1);
+        QCoreApplication::processEvents();
+        QCOMPARE(result, 1);
     }
     void spectacle_hand_off_failures_and_repeats_end_visibly_and_reset_the_purpose() {
 #ifdef Q_OS_LINUX

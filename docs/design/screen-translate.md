@@ -100,7 +100,14 @@ noisy photo with a caption, orange/green buttons, dark footer. OCR at 2× (3840�
 | Translation, Google, 25 blocks | — | 2.6 s (unknown-language blocks one by one, 4 workers) |
 
 Upscaling stays 2× on 1× screens: it costs about 0.15 s of OCR and recognises more small text.
-PNGs are written with zlib level 1 (quality 80).
+The images are now prepared on a small worker pool (`native/background.hpp`) while the overlay
+already shows its busy status, and written as uncompressed BMP, which Tesseract reads to the same
+TSV as the PNGs. Measured later in a nested KWin (1600×1000, release build, medians of 7–9 runs,
+`RANSLATOR_TIMING=1`), from the start of the capture: through Spectacle the request went out
+after 365 ms instead of 450 ms and the interface thread was blocked for at most 12 ms instead of
+133 ms; through KWin's ScreenShot2 the request goes out after 60 ms and the whole screen is
+translated (no-network provider) after 261 ms instead of 651 ms. A preparation whose overlay
+closed, or whose mode or area changed, is dropped and its files removed.
 
 Remaining limitations: text Tesseract does not read at all stays (a word below confidence 20
 leaves a gap that splits a line; text on mid-tone gradients such as a yellow-to-blue banner is

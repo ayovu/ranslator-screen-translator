@@ -4,9 +4,10 @@
 // choice), cache and history live under <data>/ranslator/web and <cache>/ranslator/web, apart
 // from any browser. Its user agent reads as Chrome on a phone, so engines send the layout that
 // fits the panel, and it asks for pages in the interface language. Nothing here is created at
-// startup, so no web engine process runs until the user searches.
+// startup, so no web engine process runs until the user searches; on Linux this file is a module
+// that is not even loaded before (search_view.hpp).
+#include "search_view.hpp"
 #include "i18n.hpp"
-#include "search_panel.hpp"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -36,15 +37,6 @@
 
 namespace SearchPanel {
 namespace {
-QString storagePath() {
-    return QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation))
-        .filePath("ranslator/web");
-}
-QString cachePath() {
-    return QDir(QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation))
-        .filePath("ranslator/web");
-}
-
 QPointer<QWebEngineProfile> shared;
 // Cookie names and domains the profile holds, so a search can tell whether Google has been
 // visited before. Values are never kept.
@@ -63,8 +55,8 @@ QWebEngineProfile *profile() {
     // <data>/Ranslator/ranslator/QtWebEngine directory appears. Pages get no camera, location
     // or notifications, and nothing of that is remembered.
     QWebEngineProfileBuilder builder;
-    builder.setPersistentStoragePath(storagePath())
-        .setCachePath(cachePath())
+    builder.setPersistentStoragePath(webStoragePath())
+        .setCachePath(webCachePath())
         .setPersistentCookiesPolicy(QWebEngineProfile::ForcePersistentCookies)
         .setHttpCacheType(QWebEngineProfile::DiskHttpCache)
         .setHttpCacheMaximumSize(cacheSize)
@@ -73,8 +65,8 @@ QWebEngineProfile *profile() {
     auto *created = builder.createProfile(name, qApp);
 #else
     auto *created = new QWebEngineProfile(name, qApp);
-    created->setPersistentStoragePath(storagePath());
-    created->setCachePath(cachePath());
+    created->setPersistentStoragePath(webStoragePath());
+    created->setCachePath(webCachePath());
     created->setPersistentCookiesPolicy(QWebEngineProfile::ForcePersistentCookies);
     created->setHttpCacheType(QWebEngineProfile::DiskHttpCache);
     created->setHttpCacheMaximumSize(cacheSize);
@@ -265,7 +257,10 @@ bool Page::acceptNavigationRequest(const QUrl &url, NavigationType, bool mainFra
     return owner->navigation(url, mainFrame);
 }
 
-void clearStoredData() {
+} // namespace
+
+View *createWebView(QWidget *parent) { return new WebView(parent); }
+void clearWebData() {
     if (shared) {
         // In use this session: clear through the engine, which owns the files.
         shared->cookieStore()->deleteAllCookies();
@@ -275,13 +270,11 @@ void clearStoredData() {
         return;
     }
     // Not loaded: the files can simply go, without starting the web engine.
-    QDir(storagePath()).removeRecursively();
-    QDir(cachePath()).removeRecursively();
+    QDir(webStoragePath()).removeRecursively();
+    QDir(webCachePath()).removeRecursively();
 }
-} // namespace
-
-std::function<View *(QWidget *)> createView = [](QWidget *parent) -> View * {
-    return new WebView(parent);
-};
-std::function<void()> clearData = clearStoredData;
+#ifndef RANSLATOR_SEARCH_VIEW_MODULE
+std::function<View *(QWidget *)> createView = createWebView;
+std::function<void()> clearData = clearWebData;
+#endif
 } // namespace SearchPanel
