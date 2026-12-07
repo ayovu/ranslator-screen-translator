@@ -1386,7 +1386,11 @@ mod tests {
     }
 
     /// Two stores on one file stand for two Ranslator processes: each opens the lock file
-    /// itself, so their `flock`s exclude each other just as separate processes' do.
+    /// itself, so their `flock`s exclude each other just as separate processes' do. The other
+    /// process stars and unstars an entry over and over, with a short pause between rewrites as
+    /// any process doing work has: one that takes the lock back the moment it lets it go holds
+    /// it all the time, and a writer that waited [`PROCESS_LOCK_WAIT`] for it writes without it
+    /// (see the next test).
     #[test]
     fn a_second_process_rewriting_the_history_never_loses_appended_translations() {
         let dir = tempfile::tempdir().unwrap();
@@ -1407,6 +1411,7 @@ mod tests {
                 while !done.load(std::sync::atomic::Ordering::Relaxed) {
                     pinned = !pinned;
                     assert!(starred.pin(&id, pinned).unwrap());
+                    std::thread::sleep(std::time::Duration::from_micros(500));
                 }
             });
             let recorder = Store::new(&path);
