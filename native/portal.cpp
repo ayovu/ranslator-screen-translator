@@ -1,14 +1,18 @@
 #include "portal.hpp"
 #include "actions.hpp"
+#include "file_chooser.hpp"
 #ifdef Q_OS_LINUX
 #include <QDBusConnection>
 #include <QDBusInterface>
 #include <QDBusMetaType>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
+#include <QFile>
 #include <QJsonArray>
+#include <QPointer>
 #include <QSet>
 #include <QTimer>
+#include <QUrl>
 #include <QUuid>
 
 static constexpr auto service = "org.freedesktop.portal.Desktop";
@@ -25,9 +29,37 @@ const QDBusArgument &operator>>(const QDBusArgument &a, PortalShortcut &s) {
     a.endStructure();
     return a;
 }
+QDBusArgument &operator<<(QDBusArgument &a, const PortalFilterRule &rule) {
+    a.beginStructure();
+    a << rule.type << rule.pattern;
+    a.endStructure();
+    return a;
+}
+const QDBusArgument &operator>>(const QDBusArgument &a, PortalFilterRule &rule) {
+    a.beginStructure();
+    a >> rule.type >> rule.pattern;
+    a.endStructure();
+    return a;
+}
+QDBusArgument &operator<<(QDBusArgument &a, const PortalFilter &filter) {
+    a.beginStructure();
+    a << filter.name << filter.rules;
+    a.endStructure();
+    return a;
+}
+const QDBusArgument &operator>>(const QDBusArgument &a, PortalFilter &filter) {
+    a.beginStructure();
+    a >> filter.name >> filter.rules;
+    a.endStructure();
+    return a;
+}
 Portal::Portal(QObject *parent) : QObject(parent) {
     qDBusRegisterMetaType<PortalShortcut>();
     qDBusRegisterMetaType<QList<PortalShortcut>>();
+    qDBusRegisterMetaType<PortalFilterRule>();
+    qDBusRegisterMetaType<QList<PortalFilterRule>>();
+    qDBusRegisterMetaType<PortalFilter>();
+    qDBusRegisterMetaType<QList<PortalFilter>>();
     auto bus = QDBusConnection::sessionBus();
     bus.connect(service, QString(), "org.freedesktop.portal.Request", "Response", this,
                 SLOT(response(uint, QVariantMap, QDBusMessage)));
@@ -76,8 +108,8 @@ void Portal::finish(const QSharedPointer<Request> &request, uint code, const QVa
     auto reply = std::move(request->reply);
     reply(code, results);
 }
-void Portal::request(QString interface, QString method, QVariantList args, Reply reply,
-                     int timeoutMs) {
+QSharedPointer<Portal::Request> Portal::request(QString interface, QString method,
+                                                QVariantList args, Reply reply, int timeoutMs) {
     QString token = "r" + QUuid::createUuid().toString(QUuid::Id128);
     QString sender = QDBusConnection::sessionBus().baseService().mid(1).replace('.', '_');
     QString path = "/org/freedesktop/portal/desktop/request/" + sender + "/" + token;
@@ -109,12 +141,74 @@ void Portal::request(QString interface, QString method, QVariantList args, Reply
         }
         call->deleteLater();
     });
-    QTimer::singleShot(timeoutMs, this, [this, request] {
-        if (!request->active)
+    if (timeoutMs > 0)
+        QTimer::singleShot(timeoutMs, this, [this, request] {
+            if (!request->active)
+                return;
+            closePortalObject(request->path, "org.freedesktop.portal.Request");
+            finish(request, 2,
+                   {{"error", "The desktop portal did not respond within two minutes."}});
+        });
+    return request;
+}
+QVariantMap Portal::fileChooserOptions(const FileChooser::Request &chooser) {
+    QVariantMap options;
+    QList<PortalFilter> filters;
+    for (const auto &filter : chooser.filters) {
+        PortalFilter entry{filter.name, {}};
+        for (const auto &pattern : filter.patterns) {
+            // Portal patterns are case-sensitive: "*.png" becomes "*.[pP][nN][gG]".
+            QString rule;
+            for (const auto character : pattern)
+                rule += character.toLower() != character.toUpper()
+                            ? QString("[%1%2]").arg(character.toLower(), character.toUpper())
+                            : QString(character);
+            entry.rules.append({0, rule});
+        }
+        if (!entry.name.isEmpty() && !entry.rules.isEmpty())
+            filters.append(entry);
+    }
+    if (!filters.isEmpty()) {
+        options["filters"] = QVariant::fromValue(filters);
+        options["current_filter"] = QVariant::fromValue(filters.first());
+    }
+    // File system paths are byte strings ending in NUL (ay).
+    if (!chooser.folder.isEmpty())
+        options["current_folder"] = QFile::encodeName(chooser.folder).append('\0');
+    if (chooser.save && !chooser.name.isEmpty())
+        options["current_name"] = chooser.name;
+    return options;
+}
+std::function<void()> Portal::chooseFile(const QString &parentWindow,
+                                         const FileChooser::Request &chooser,
+                                         std::function<void(uint, QString)> done) {
+    const auto handle = request(
+        "org.freedesktop.portal.FileChooser", chooser.save ? "SaveFile" : "OpenFile",
+        {parentWindow, chooser.title, fileChooserOptions(chooser)},
+        [done](uint code, const QVariantMap &results) {
+            if (code == 1)
+                return done(1, {});
+            if (code != 0)
+                return done(2, results.value("error").toString());
+            const auto uris = results.value("uris").toStringList();
+            const QUrl url(uris.value(0));
+            if (url.isLocalFile() && !url.toLocalFile().isEmpty())
+                return done(0, url.toLocalFile());
+            done(2, uris.isEmpty()
+                        ? QString("The desktop portal returned no file.")
+                        : "The desktop portal returned a file that is not local: " + uris.first());
+        },
+        0);
+    return [portal = QPointer<Portal>(this), weak = handle.toWeakRef()] {
+        const auto request = weak.toStrongRef();
+        if (!portal || !request || !request->active)
             return;
+        request->active = false;
+        portal->pending.remove(request->path);
+        if (portal->pending.isEmpty())
+            portal->earlyResponses.clear();
         closePortalObject(request->path, "org.freedesktop.portal.Request");
-        finish(request, 2, {{"error", "The desktop portal did not respond within two minutes."}});
-    });
+    };
 }
 void Portal::setAutostart(bool enabled, std::function<void(bool, QString)> done, int timeoutMs) {
     request(
@@ -306,5 +400,11 @@ void Portal::screenshot(std::function<void(QString, QString)> done, const QStrin
 void Portal::bindShortcuts(const QJsonObject &, std::function<void(QString)>,
                            std::function<void(QString)> error) {
     error("Global shortcuts require the native platform adapter.");
+}
+QVariantMap Portal::fileChooserOptions(const FileChooser::Request &) { return {}; }
+std::function<void()> Portal::chooseFile(const QString &, const FileChooser::Request &,
+                                         std::function<void(uint, QString)> done) {
+    done(2, "The file chooser portal requires Linux.");
+    return [] {};
 }
 #endif

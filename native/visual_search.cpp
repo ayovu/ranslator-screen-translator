@@ -11,6 +11,7 @@
 #include "capture.hpp"
 #include "design.hpp"
 #include "desktop.hpp"
+#include "file_chooser.hpp"
 #include "i18n.hpp"
 #include "screen_translate.hpp"
 #include "search_panel.hpp"
@@ -23,7 +24,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
-#include <QFileDialog>
+#include <QFileInfo>
 #include <QHBoxLayout>
 #include <QJsonObject>
 #include <QKeyEvent>
@@ -46,11 +47,6 @@
 
 namespace VisualSearch {
 std::function<bool(const QUrl &)> openUrl = [](const QUrl &url) { return Desktop::openUrl(url); };
-std::function<QString(QWidget *, const QString &)> savePath = [](QWidget *parent,
-                                                                 const QString &suggested) {
-    return QFileDialog::getSaveFileName(parent, UiText::tr("Save selected area"), suggested,
-                                        UiText::tr("Images (*.png *.jpg *.webp)"));
-};
 
 namespace {
 using SearchPanel::engineName;
@@ -939,22 +935,28 @@ class Overlay final : public QWidget {
         if (!selected)
             return;
         const auto picture = selectedImage();
-        const QString folder = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
-        const QString suggested = QDir(folder).filePath(
-            QString("Ranslator %1.png")
-                .arg(QDateTime::currentDateTime().toString("yyyy-MM-dd hh.mm.ss")));
-        const QString path = savePath(this, suggested);
-        if (path.isEmpty()) {
-            activateWindow();
-            setFocus();
-            return;
-        }
-        if (!picture.save(path)) {
-            setStatus(UiText::tr("Could not save the image. Choose another folder."), true);
-            return;
-        }
-        close();
-        notify(UiText::tr("Image saved."));
+        FileChooser::Request request;
+        request.save = true;
+        request.title = UiText::tr("Save selected area");
+        request.filters = {{UiText::tr("Images"), {"*.png", "*.jpg", "*.webp"}}};
+        request.folder = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
+        request.name = QString("Ranslator %1.png")
+                           .arg(QDateTime::currentDateTime().toString("yyyy-MM-dd hh.mm.ss"));
+        // The dialog belongs to the overlay: it stays above the frozen screen and closes with it.
+        FileChooser::choose(this, request, [this, picture](const QString &path) {
+            if (path.isEmpty()) {
+                activateWindow();
+                setFocus();
+                return;
+            }
+            // A name without an extension (some portal dialogs do not add one) is saved as PNG.
+            if (!picture.save(path, QFileInfo(path).suffix().isEmpty() ? "PNG" : nullptr)) {
+                setStatus(UiText::tr("Could not save the image. Choose another folder."), true);
+                return;
+            }
+            close();
+            notify(UiText::tr("Image saved."));
+        });
     }
     void pasteFallback() {
         if (fallbackUrl.isEmpty())

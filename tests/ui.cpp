@@ -1,6 +1,7 @@
 #include "../native/ui.cpp"
 #include "../native/background.hpp"
 #include "../native/dictate.hpp"
+#include "../native/file_chooser.hpp"
 #include "../native/search_panel.hpp"
 #include "../native/visual_search.hpp"
 #include <QAccessible>
@@ -5287,10 +5288,10 @@ class UiTests : public QObject {
         overlay = openVisualSearch();
         drag(overlay, {{10, 10}, {90, 70}});
         const auto target = host.directory.filePath("saved.png");
-        const auto previous = VisualSearch::savePath;
-        auto restore = qScopeGuard([previous] { VisualSearch::savePath = previous; });
-        VisualSearch::savePath = [target](QWidget *, const QString &suggested) {
-            return suggested.endsWith(".png") ? target : QString();
+        auto restore = qScopeGuard([] { FileChooser::present = nullptr; });
+        FileChooser::present = [target](QWidget *, const FileChooser::Request &request,
+                                        FileChooser::Done done) {
+            done(request.save && request.name.endsWith(".png") ? target : QString());
         };
         QTest::keySequence(overlay, QKeySequence::Save);
         QCOMPARE(QImage(target).size(), QSize(80, 60));
@@ -10346,6 +10347,403 @@ class UiTests : public QObject {
         }
         Design::configure(defaults());
     }
+
+    // ==== File chooser (native/file_chooser.cpp) ================================================
+    // Open image, Save selected area and the whisper.cpp model ask FileChooser. Offscreen it shows
+    // Qt's dialog with a style sheet of its own (never a portal); tests of the call sites answer
+    // through FileChooser::present instead.
+  private:
+    static double chooserContrast(const QColor &a, const QColor &b) {
+        const auto linear = [](double v) {
+            return v <= .04045 ? v / 12.92 : std::pow((v + .055) / 1.055, 2.4);
+        };
+        const auto luminance = [&linear](const QColor &c) {
+            return .2126 * linear(c.redF()) + .7152 * linear(c.greenF()) +
+                   .0722 * linear(c.blueF());
+        };
+        const auto x = luminance(a), y = luminance(b);
+        return (std::max(x, y) + .05) / (std::min(x, y) + .05);
+    }
+    // The first opaque background behind `widget` (its own, or its ancestors' up to the window).
+    static QColor chooserBackground(QWidget *widget) {
+        for (auto *w = widget; w; w = w->isWindow() ? nullptr : w->parentWidget()) {
+            const auto color = w->palette().color(QPalette::Active, w->backgroundRole());
+            if (color.alpha() == 255)
+                return color;
+        }
+        return {};
+    }
+    struct ChooserRecorder {
+        QList<QWidget *> parents;
+        QList<FileChooser::Request> requests;
+        QList<FileChooser::Done> answers;
+        ChooserRecorder() {
+            FileChooser::present = [this](QWidget *parent, const FileChooser::Request &request,
+                                          FileChooser::Done done) {
+                parents.append(parent);
+                requests.append(request);
+                answers.append(std::move(done));
+            };
+        }
+        ~ChooserRecorder() { FileChooser::present = nullptr; }
+    };
+
+  private slots:
+    void file_chooser_fallback_dialog_is_opaque_and_readable_in_both_themes() {
+        auto restore = qScopeGuard([] { Design::configure(defaults()); });
+        for (const bool dark : {false, true}) {
+            auto config = defaults();
+            config["appearance"] = dark ? "dark" : "light";
+            Design::configure(config);
+            QCOMPARE(Design::theme().dark, dark);
+            QWidget parent;
+            parent.resize(320, 200);
+            parent.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&parent));
+            QTemporaryDir folder;
+            QVERIFY(folder.isValid());
+            FileChooser::Request request;
+            request.save = true;
+            request.title = "Synthetic save";
+            request.filters = {{"Images", {"*.png", "*.jpg"}}, {"All files", {"*"}}};
+            // A folder that does not exist yet starts the dialog in the nearest one that does.
+            request.folder = folder.filePath("missing/deeper");
+            request.name = "synthetic.png";
+            auto *dialog = FileChooser::fallbackDialog(&parent, request);
+            QVERIFY(dialog->testOption(QFileDialog::DontUseNativeDialog));
+            QCOMPARE(dialog->windowTitle(), request.title);
+            QCOMPARE(dialog->acceptMode(), QFileDialog::AcceptSave);
+            QCOMPARE(dialog->nameFilters(), QStringList({"Images (*.png *.jpg)", "All files (*)"}));
+            QCOMPARE(dialog->defaultSuffix(), QString("png"));
+            QCOMPARE(dialog->directory().absolutePath(), QDir(folder.path()).absolutePath());
+            // Modal for, and kept above, the window that asked, also a Qt::Tool overlay.
+            QCOMPARE(dialog->windowHandle()->transientParent(), parent.windowHandle());
+            dialog->resize(720, 480);
+            dialog->show();
+            QVERIFY(QTest::qWaitForWindowExposed(dialog));
+            QCOMPARE(dialog->findChild<QLineEdit *>("fileNameEdit")->text(), request.name);
+
+            // Every pixel is opaque, and the window has the interface's brightness.
+            const auto image = dialog->grab().toImage().convertToFormat(QImage::Format_ARGB32);
+            int translucent = 0;
+            for (int y = 0; y < image.height(); ++y)
+                for (int x = 0; x < image.width(); ++x)
+                    translucent += qAlpha(image.pixel(x, y)) != 255;
+            QCOMPARE(translucent, 0);
+            const auto window = dialog->palette().color(QPalette::Window);
+            QCOMPARE(window.lightness() < 128, dark);
+            QCOMPARE(QColor(image.pixel(2, image.height() - 2)), window);
+
+            // Text is readable on every control, against what is drawn behind it.
+            int checked = 0;
+            for (auto *widget : dialog->findChildren<QWidget *>()) {
+                if (!widget->isVisible() ||
+                    !(qobject_cast<QAbstractItemView *>(widget) ||
+                      qobject_cast<QLineEdit *>(widget) || qobject_cast<QComboBox *>(widget) ||
+                      qobject_cast<QPushButton *>(widget) || qobject_cast<QLabel *>(widget) ||
+                      qobject_cast<QHeaderView *>(widget)))
+                    continue;
+                if (auto *button = qobject_cast<QPushButton *>(widget);
+                    button && (button->isDefault() || !button->isEnabled()))
+                    continue;
+                const auto text =
+                    widget->palette().color(QPalette::Active, widget->foregroundRole());
+                const auto background = chooserBackground(widget);
+                QVERIFY2(background.isValid(), widget->metaObject()->className());
+                QVERIFY2(
+                    chooserContrast(text, background) >= 4.5,
+                    qPrintable(QString("%1 %2: %3 on %4")
+                                   .arg(widget->metaObject()->className(), widget->objectName(),
+                                        text.name(), background.name())));
+                ++checked;
+            }
+            QVERIFY(checked >= 10);
+            // Item views draw their own opaque background (not the application's glass).
+            for (auto *view : dialog->findChildren<QAbstractItemView *>()) {
+                if (!view->isVisible() || view->viewport()->height() < 8)
+                    continue;
+                const auto pixels = view->viewport()->grab().toImage();
+                const QColor empty(pixels.pixel(pixels.width() - 3, pixels.height() - 3));
+                QCOMPARE(empty.alpha(), 255);
+                QCOMPARE(empty.lightness() < 128, dark);
+            }
+            // The file name completer's list is a window of its own, styled as the dialog.
+            for (auto *edit : dialog->findChildren<QLineEdit *>())
+                if (edit->completer() && edit->completer()->popup())
+                    QCOMPARE(edit->completer()->popup()->styleSheet(), dialog->styleSheet());
+            QVERIFY(!dialog->styleSheet().contains('@'));
+            delete dialog;
+        }
+    }
+    void file_chooser_palette_follows_the_interface_brightness_with_readable_colors() {
+        auto restore = qScopeGuard([] { Design::configure(defaults()); });
+        const auto desktop = QGuiApplication::palette();
+        const bool desktopDark = desktop.color(QPalette::Window).lightness() < 128;
+        for (const bool dark : {false, true}) {
+            auto config = defaults();
+            config["appearance"] = dark ? "dark" : "light";
+            Design::configure(config);
+            const auto palette = FileChooser::dialogPalette(dark);
+            QCOMPARE(palette.color(QPalette::Window).lightness() < 128, dark);
+            for (const auto &[front, back] :
+                 QList<std::pair<QPalette::ColorRole, QPalette::ColorRole>>{
+                     {QPalette::WindowText, QPalette::Window},
+                     {QPalette::Text, QPalette::Base},
+                     {QPalette::Text, QPalette::AlternateBase},
+                     {QPalette::ButtonText, QPalette::Button}}) {
+                QCOMPARE(palette.color(back).alpha(), 255);
+                QVERIFY(chooserContrast(palette.color(front), palette.color(back)) >= 4.5);
+            }
+            if (dark == desktopDark) {
+                // The desktop's own colors when they fit, as its dialogs look.
+                QVERIFY(palette == desktop);
+            } else {
+                QCOMPARE(palette.color(QPalette::Highlight), Design::theme().accent);
+                QVERIFY(chooserContrast(palette.color(QPalette::HighlightedText),
+                                        palette.color(QPalette::Highlight)) >= 4.5);
+            }
+        }
+    }
+    void file_chooser_uses_qt_dialog_when_a_portal_dialog_could_be_covered() {
+        QVERIFY(FileChooser::portalCanParent(nullptr, {}));
+        QWidget plain;
+        QVERIFY(FileChooser::portalCanParent(&plain, {}));
+        plain.resize(200, 120);
+        plain.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&plain));
+        auto *field = new QLineEdit(&plain);
+        QVERIFY(FileChooser::portalCanParent(field, {}));
+        QWidget fullscreen;
+        fullscreen.showFullScreen();
+        QVERIFY(QTest::qWaitForWindowExposed(&fullscreen));
+        QVERIFY(!FileChooser::portalCanParent(&fullscreen, {}));
+        QVERIFY(FileChooser::portalCanParent(&fullscreen, "wayland:synthetic"));
+        QWidget above(nullptr, Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
+        above.resize(200, 120);
+        above.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&above));
+        QVERIFY(!FileChooser::portalCanParent(&above, {}));
+        QVERIFY(FileChooser::portalCanParent(&above, "x11:1a2b"));
+        // The Search area overlay is both.
+        VisualSearchHost host;
+        auto *overlay = openVisualSearch();
+        QVERIFY(overlay);
+        QVERIFY(!FileChooser::portalCanParent(overlay, {}));
+    }
+    void file_chooser_answers_once_and_closes_with_its_parent_or_a_newer_request() {
+        QWidget parent;
+        parent.resize(320, 200);
+        parent.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&parent));
+        QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        const auto picture = folder.filePath("synthetic.png");
+        QVERIFY(flagImage().save(picture));
+        FileChooser::Request request;
+        request.title = "Synthetic open";
+        request.filters = {{"Images", {"*.png"}}};
+        request.folder = folder.path();
+        QStringList answers;
+        const auto dialogOf = [](QWidget *owner) {
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            const auto dialogs = owner->findChildren<QFileDialog *>("fileChooserDialog");
+            return dialogs.size() == 1 ? dialogs.first() : nullptr;
+        };
+
+        // Accepting answers with the chosen path, once; the dialog is modal for the window.
+        FileChooser::choose(&parent, request, [&](const QString &path) { answers << path; });
+        auto *dialog = dialogOf(&parent);
+        QVERIFY(dialog && dialog->isVisible());
+        QCOMPARE(dialog->windowModality(), Qt::WindowModal);
+        QCOMPARE(dialog->windowTitle(), request.title);
+        QCOMPARE(dialog->directory().absolutePath(), QDir(folder.path()).absolutePath());
+        dialog->selectFile(picture);
+        static_cast<QDialog *>(dialog)->accept(); // QFileDialog::accept() is protected.
+        QCOMPARE(answers, QStringList{picture});
+        QVERIFY(!dialogOf(&parent));
+        QVERIFY(!parent.findChild<QObject *>("fileChooserSession"));
+
+        // Cancelling answers with an empty path.
+        FileChooser::choose(&parent, request, [&](const QString &path) { answers << path; });
+        dialogOf(&parent)->reject();
+        QCOMPARE(answers, QStringList({picture, QString()}));
+
+        // A newer request closes the dialog still open, which never answers.
+        int stale = 0;
+        FileChooser::choose(&parent, request, [&](const QString &) { ++stale; });
+        QPointer<QFileDialog> first = dialogOf(&parent);
+        QVERIFY(first);
+        FileChooser::choose(&parent, request, [&](const QString &path) { answers << path; });
+        auto *second = dialogOf(&parent);
+        QVERIFY(!first && second && second->isVisible());
+        second->reject();
+        QCOMPARE(stale, 0);
+        QCOMPARE(answers.size(), 3);
+
+        // An answer may ask again at once.
+        FileChooser::choose(&parent, request, [&](const QString &path) {
+            answers << path;
+            FileChooser::choose(&parent, request,
+                                [&](const QString &next) { answers << "again:" + next; });
+        });
+        dialogOf(&parent)->reject();
+        auto *again = dialogOf(&parent);
+        QVERIFY(again && again->isVisible());
+        again->reject();
+        QCOMPARE(answers.last(), QString("again:"));
+        QCOMPARE(answers.size(), 5);
+
+        // Closing the window that asked closes its dialog without an answer.
+        auto *owner = new QWidget;
+        owner->show();
+        QVERIFY(QTest::qWaitForWindowExposed(owner));
+        bool answered = false;
+        FileChooser::choose(owner, request, [&](const QString &) { answered = true; });
+        QPointer<QFileDialog> orphan = dialogOf(owner);
+        QVERIFY(orphan);
+        delete owner;
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(!orphan);
+        QVERIFY(!answered);
+    }
+    void file_chooser_open_image_asks_for_pictures_and_opens_the_answer() {
+        Window window(defaults(), true);
+        ChooserRecorder chooser;
+        auto *menu =
+            window.findChild<QPushButton *>("moreActions")->findChild<QMenu *>("moreActionsMenu");
+        QAction *open = nullptr;
+        for (auto *action : menu->actions())
+            if (action->text() == UiText::tr("Open image…"))
+                open = action;
+        QVERIFY(open);
+        open->trigger();
+        QCOMPARE(chooser.requests.size(), 1);
+        QCOMPARE(chooser.parents.first(), &window);
+        const auto request = chooser.requests.first();
+        QVERIFY(!request.save);
+        QCOMPARE(request.title, UiText::tr("Translate text in an image"));
+        QCOMPARE(request.filters.size(), 1);
+        QCOMPARE(request.filters.first().name, UiText::tr("Images"));
+        for (const auto &pattern : {"*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp"})
+            QVERIFY2(request.filters.first().patterns.contains(pattern), pattern);
+        auto *status = window.findChild<QLabel *>("status");
+        const auto before = status->text();
+        chooser.answers.first()(QString());
+        QCOMPARE(status->text(), before);
+        // The newer of two requests is the one that counts.
+        open->trigger();
+        open->trigger();
+        QCOMPARE(chooser.answers.size(), 3);
+        QTemporaryDir folder;
+        QFile file(folder.filePath("not-a-picture.png"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("synthetic text, not a picture");
+        file.close();
+        chooser.answers.at(1)(file.fileName());
+        QCOMPARE(status->text(), before);
+        chooser.answers.at(2)(file.fileName());
+        QVERIFY2(status->text().contains(UiText::tr("Image is invalid or exceeds 120 megapixels.")),
+                 qPrintable(status->text()));
+    }
+    void file_chooser_save_area_suggests_a_name_and_saves_when_answered_later() {
+        VisualSearchHost host;
+        auto *overlay = openVisualSearch();
+        drag(overlay, {{10, 10}, {90, 70}});
+        ChooserRecorder chooser;
+        QTest::keySequence(overlay, QKeySequence::Save);
+        QCOMPARE(chooser.requests.size(), 1);
+        QCOMPARE(chooser.parents.first(), overlay);
+        const auto request = chooser.requests.first();
+        QVERIFY(request.save);
+        QCOMPARE(request.title, UiText::tr("Save selected area"));
+        QCOMPARE(request.folder,
+                 QStandardPaths::writableLocation(QStandardPaths::PicturesLocation));
+        QVERIFY2(QRegularExpression(R"(^Ranslator \d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d\.png$)")
+                     .match(request.name)
+                     .hasMatch(),
+                 qPrintable(request.name));
+        QCOMPARE(request.filters.first().patterns, QStringList({"*.png", "*.jpg", "*.webp"}));
+        // Cancelled: the overlay and its selection stay; nothing is written.
+        chooser.answers.first()(QString());
+        QCOMPARE(VisualSearch::overlay(), overlay);
+        QVERIFY(!host.statuses.contains(UiText::tr("Image saved.")));
+        // Answered later: the area is saved then.
+        QTest::keySequence(overlay, QKeySequence::Save);
+        const auto target = host.directory.filePath("later.png");
+        chooser.answers.at(1)(target);
+        QCOMPARE(QImage(target).size(), QSize(80, 60));
+        QCOMPARE(host.statuses.last(), UiText::tr("Image saved."));
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        // A name without an extension (from a portal dialog that adds none) is saved as PNG.
+        overlay = openVisualSearch();
+        drag(overlay, {{10, 10}, {90, 70}});
+        QTest::keySequence(overlay, QKeySequence::Save);
+        const auto plain = host.directory.filePath("no-extension");
+        chooser.answers.last()(plain);
+        QCOMPARE(QImageReader(plain).format(), QByteArray("png"));
+        QCOMPARE(host.statuses.last(), UiText::tr("Image saved."));
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        // An answer that arrives after the overlay closed is dropped.
+        overlay = openVisualSearch();
+        drag(overlay, {{10, 10}, {90, 70}});
+        QTest::keySequence(overlay, QKeySequence::Save);
+        const auto pending = chooser.answers.last();
+        closeVisualSearch();
+        pending(host.directory.filePath("gone.png"));
+        QVERIFY(!QFile::exists(host.directory.filePath("gone.png")));
+    }
+    void file_chooser_model_choice_fills_the_model_field() {
+        QWidget page;
+        auto *form = new QFormLayout(&page);
+        QList<std::function<void(QJsonObject &)>> collectors;
+        Modes::SettingsPage rows;
+        rows.addWidget = [form](QWidget *widget) { form->addRow(widget); };
+        rows.addField = [form](const QString &title, QWidget *field) {
+            form->addRow(title, field);
+        };
+        rows.setRowVisible = [form](QWidget *field, bool visible) {
+            form->setRowVisible(field, visible);
+        };
+        rows.heading = [](const QString &text) { return new QLabel(text); };
+        rows.help = [](const QString &text) { return new QLabel(text); };
+        rows.collectors = &collectors;
+        const auto previous = Modes::host();
+        auto restore = qScopeGuard([previous] { Modes::setHost(previous); });
+        Modes::Host host;
+        host.send = [](QJsonObject) {};
+        Modes::setHost(host);
+        Modes::addSettings(rows, QJsonObject{});
+        page.show();
+        auto *engine = page.findChild<QComboBox *>("dictateEngine");
+        engine->setCurrentIndex(engine->findData("whisper-cpp"));
+        auto *browse = page.findChild<QPushButton *>("dictateModelBrowse");
+        auto *model = page.findChild<QLineEdit *>("dictateModel");
+        QVERIFY(browse && model && model->text().isEmpty());
+        ChooserRecorder chooser;
+        browse->click();
+        QCOMPARE(chooser.requests.size(), 1);
+        QVERIFY(chooser.parents.first()->isAncestorOf(browse));
+        const auto request = chooser.requests.first();
+        QVERIFY(!request.save);
+        QCOMPARE(request.title, UiText::tr("Choose a whisper.cpp model"));
+        QCOMPARE(request.filters.size(), 2);
+        QCOMPARE(request.filters.at(0).name, UiText::tr("ggml models"));
+        QCOMPARE(request.filters.at(0).patterns, QStringList{"*.bin"});
+        QCOMPARE(request.filters.at(1).name, UiText::tr("All files"));
+        QCOMPARE(request.filters.at(1).patterns, QStringList{"*"});
+        QCOMPARE(request.folder, QDir::home().filePath(".local/share/voxtype/models"));
+        chooser.answers.first()(QString());
+        QVERIFY(model->text().isEmpty());
+        browse->click();
+        chooser.answers.at(1)("/synthetic/models/ggml-base.bin");
+        QCOMPARE(model->text(), QString("/synthetic/models/ggml-base.bin"));
+        // The next choice starts next to the chosen model.
+        browse->click();
+        QCOMPARE(chooser.requests.at(2).folder, QString("/synthetic/models"));
+        chooser.answers.at(2)(QString());
+        QCOMPARE(model->text(), QString("/synthetic/models/ggml-base.bin"));
+    }
+    // ==== End of file chooser tests ==============================================================
 };
 QTEST_MAIN(UiTests)
 #include "ui.moc"

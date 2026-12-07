@@ -1876,7 +1876,7 @@
     </message>
     <message>
         <location line="+456"/>
-        <location filename="../native/visual_search.cpp" line="+625"/>
+        <location filename="../native/visual_search.cpp" line="+621"/>
         <source>Move the toolbar</source>
         <translation type="unfinished"></translation>
     </message>
@@ -1967,7 +1967,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/ui.cpp" line="+191"/>
+        <location filename="../native/ui.cpp" line="+192"/>
         <source>Source language</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2111,7 +2111,7 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="-290"/>
-        <location filename="../native/ui.cpp" line="+3152"/>
+        <location filename="../native/ui.cpp" line="+3154"/>
         <location line="+827"/>
         <source>History</source>
         <translation type="unfinished"></translation>
@@ -2352,7 +2352,7 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/ui.cpp" line="-6664"/>
+        <location filename="../native/ui.cpp" line="-6666"/>
         <source>Detected source: %1. Choose a language to correct this estimate.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2391,13 +2391,13 @@ They stay on this computer.</source>
         <location line="+159"/>
         <location line="+67"/>
         <location line="+717"/>
-        <location line="+2936"/>
+        <location line="+2938"/>
         <location line="+72"/>
         <source>TRANSLATION</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5746"/>
+        <location line="-5748"/>
         <location line="+95"/>
         <source>Read this translation full screen</source>
         <translation type="unfinished"></translation>
@@ -2447,7 +2447,7 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="-704"/>
-        <location filename="../native/visual_search.cpp" line="+966"/>
+        <location filename="../native/visual_search.cpp" line="+972"/>
         <location line="+10"/>
         <source>Could not open the browser.</source>
         <translation type="unfinished"></translation>
@@ -2489,7 +2489,7 @@ They stay on this computer.</source>
         <location line="+1300"/>
         <location filename="../native/ui.cpp" line="-800"/>
         <location line="+705"/>
-        <location filename="../native/visual_search.cpp" line="-1166"/>
+        <location filename="../native/visual_search.cpp" line="-1172"/>
         <location line="+437"/>
         <source>Retry</source>
         <translation type="unfinished"></translation>
@@ -2696,30 +2696,30 @@ They stay on this computer.</source>
     <message>
         <location line="+44"/>
         <location line="+1903"/>
-        <location line="+4151"/>
+        <location line="+4153"/>
         <location line="+278"/>
         <source>COULD NOT TRANSLATE</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5869"/>
+        <location line="-5871"/>
         <source>Select more text · Drag cards · Esc to leave</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/dictate.cpp" line="+709"/>
+        <location filename="../native/dictate.cpp" line="+710"/>
         <location filename="../native/screen_translate.cpp" line="-285"/>
         <location line="+131"/>
         <location filename="../native/ui.cpp" line="+440"/>
         <location line="+781"/>
         <location line="+128"/>
         <location line="+60"/>
-        <location line="+1223"/>
+        <location line="+1225"/>
         <source>Translating…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/ui.cpp" line="-1957"/>
+        <location filename="../native/ui.cpp" line="-1959"/>
         <location line="+93"/>
         <source>Could not prepare this region. Select again to retry.</source>
         <translation type="unfinished"></translation>
@@ -2756,19 +2756,19 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="-66"/>
-        <location line="+2506"/>
+        <location line="+2508"/>
         <source>Select all</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3336"/>
-        <location line="+2361"/>
+        <location line="-3338"/>
+        <location line="+2363"/>
         <location line="+1726"/>
         <source>Translate selection</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4088"/>
+        <location line="-4090"/>
         <location line="+2"/>
         <location line="+858"/>
         <location line="+8"/>
@@ -2782,12 +2782,12 @@ They stay on this computer.</source>
         <location line="+9"/>
         <location filename="../native/history.cpp" line="-422"/>
         <location filename="../native/ui.cpp" line="+12"/>
-        <location line="+2468"/>
+        <location line="+2470"/>
         <source>Cancel</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/ui.cpp" line="-2233"/>
+        <location filename="../native/ui.cpp" line="-2235"/>
         <source>Quick translation</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2834,12 +2834,12 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+91"/>
-        <location line="+1222"/>
+        <location line="+1224"/>
         <source>TRANSLATING</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-677"/>
+        <location line="-679"/>
         <source>Waiting for the system… Approve its permission dialog if shown.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2860,13 +2860,13 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+3417"/>
+        <location line="+3419"/>
         <location line="+12"/>
         <source>Start at login</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4034"/>
+        <location line="-4036"/>
         <location line="+631"/>
         <source>Translate into %1; use %2 when the source already matches. Choose a language to override.</source>
         <translation type="unfinished"></translation>
@@ -2880,13 +2880,13 @@ They stay on this computer.</source>
         <location line="-1971"/>
         <location line="+869"/>
         <location line="+1102"/>
-        <location line="+3009"/>
+        <location line="+3011"/>
         <location filename="../native/visual_search.cpp" line="+15"/>
         <source>Translate</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4976"/>
+        <location line="-4978"/>
         <source>Translate all recognized text</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2901,7 +2901,7 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+2169"/>
+        <location line="+2171"/>
         <source>Select text, then press %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3075,7 +3075,7 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4177"/>
+        <location line="-4179"/>
         <source>Translate next selection</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3100,7 +3100,7 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+2180"/>
+        <location line="+2182"/>
         <source>Choose the service that translates your text.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3241,14 +3241,14 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+550"/>
-        <location line="+60"/>
+        <location line="+64"/>
         <location filename="../native/ui.cpp" line="-13"/>
         <location line="+278"/>
         <source>Custom command</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-277"/>
+        <location line="-281"/>
         <source>Ranslator can&apos;t reach the audio server (PipeWire or PulseAudio). Check that sound is running, then try again.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3318,17 +3318,12 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+6"/>
+        <location line="+3"/>
         <source>Choose a whisper.cpp model</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
-        <source>ggml models (*.bin);;All files (*)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+22"/>
+        <location line="+30"/>
         <source>Detect automatically</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3359,7 +3354,7 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-56"/>
+        <location line="-60"/>
         <location line="+16"/>
         <source>Looking for speech-to-text engines…</source>
         <translation type="unfinished"></translation>
@@ -3535,7 +3530,7 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5344"/>
+        <location line="-5346"/>
         <source>Math equations</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3675,7 +3670,7 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1428"/>
+        <location line="+1430"/>
         <source>Automatic mode translates on this computer with Ollama when it is installed. Otherwise the text you translate is sent to Google Translate, Yandex Translate or MyMemory.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3858,8 +3853,8 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5171"/>
-        <location line="+5174"/>
+        <location line="-5173"/>
+        <location line="+5176"/>
         <source>OCR languages</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4066,12 +4061,12 @@ in another language.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6647"/>
+        <location line="-6649"/>
         <source>Open Settings → Translation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/dictate.cpp" line="+1294"/>
+        <location filename="../native/dictate.cpp" line="+1298"/>
         <location filename="../native/ui.cpp" line="-109"/>
         <source>Type to search by name or ISO code, or choose from the list.</source>
         <translation type="unfinished"></translation>
@@ -4102,13 +4097,13 @@ in another language.</source>
     <message>
         <location filename="../native/screen_translate.cpp" line="+146"/>
         <location filename="../native/ui.cpp" line="+115"/>
-        <location line="+5602"/>
+        <location line="+5604"/>
         <location filename="../native/visual_search.cpp" line="+233"/>
         <source>%1 is turned off. Enable it in Settings → Modes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/ui.cpp" line="-4822"/>
+        <location filename="../native/ui.cpp" line="-4824"/>
         <source>Leave the snapshot (Esc)</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4225,12 +4220,12 @@ in another language.</source>
     <message>
         <location line="+13"/>
         <location line="+1"/>
-        <location line="+4339"/>
+        <location line="+4341"/>
         <source>Waiting for a selection…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4041"/>
+        <location line="-4043"/>
         <source>Restarting Ranslator…</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4253,7 +4248,7 @@ in another language.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+92"/>
+        <location line="+94"/>
         <source>Translate into %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4717,28 +4712,29 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6607"/>
+        <location line="-6609"/>
         <source>Change provider…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+6509"/>
+        <location line="+6511"/>
         <location line="+144"/>
         <source>Open image…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3147"/>
+        <location line="-3149"/>
         <source>Translate text in an image</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+1"/>
+        <location filename="../native/visual_search.cpp" line="+287"/>
         <source>Images</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+2542"/>
+        <location line="+2544"/>
         <source>Restore window size</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4806,14 +4802,14 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3923"/>
-        <location line="+541"/>
+        <location line="-3925"/>
+        <location line="+543"/>
         <location line="+3383"/>
         <source>Ready</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3926"/>
+        <location line="-3928"/>
         <source>Select text in another app to translate it · Esc stops waiting</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4823,7 +4819,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+3922"/>
+        <location line="+3924"/>
         <source>Ranslator — %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4955,22 +4951,17 @@ Try again, or choose another method in Settings → Text recognition.</source>
     </message>
     <message>
         <location line="-39"/>
-        <location filename="../native/visual_search.cpp" line="-51"/>
+        <location filename="../native/visual_search.cpp" line="-338"/>
         <source>Search screen area</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/visual_search.cpp" line="-556"/>
+        <location filename="../native/visual_search.cpp" line="+337"/>
         <source>Save selected area</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
-        <source>Images (*.png *.jpg *.webp)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+570"/>
+        <location line="-322"/>
         <source>Search actions</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5058,7 +5049,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+17"/>
+        <location line="+22"/>
         <source>Could not save the image. Choose another folder.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5069,7 +5060,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
     </message>
     <message>
         <location filename="../native/search_panel.cpp" line="-430"/>
-        <location filename="../native/visual_search.cpp" line="+9"/>
+        <location filename="../native/visual_search.cpp" line="+10"/>
         <location line="+397"/>
         <source>Image copied. Paste it on %1 with Ctrl+V.</source>
         <translation type="unfinished"></translation>
@@ -5116,7 +5107,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-567"/>
+        <location line="-573"/>
         <source>Search the selected area with %1 and show the results beside it</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5158,7 +5149,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+285"/>
+        <location line="+291"/>
         <source>Your search results are kept. Choose Back to search results in the tray menu to return to them.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5282,7 +5273,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/visual_search.cpp" line="-841"/>
+        <location filename="../native/visual_search.cpp" line="-847"/>
         <source>Copy image (Ctrl+C)</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5307,7 +5298,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/visual_search.cpp" line="+404"/>
+        <location filename="../native/visual_search.cpp" line="+410"/>
         <source>Open %1 and paste</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5323,7 +5314,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/visual_search.cpp" line="-412"/>
+        <location filename="../native/visual_search.cpp" line="-418"/>
         <source>Read the text in the area and search for it</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5338,12 +5329,12 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/visual_search.cpp" line="+416"/>
+        <location filename="../native/visual_search.cpp" line="+422"/>
         <source>Retry, or choose More options → Open %1 and paste.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-405"/>
+        <location line="-411"/>
         <source>Save the image, or open the search page to paste it</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5384,7 +5375,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/dictate.cpp" line="-1328"/>
+        <location filename="../native/dictate.cpp" line="-1332"/>
         <location line="+35"/>
         <location filename="../native/visual_search.cpp" line="-456"/>
         <source>Try again</source>
@@ -5397,7 +5388,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
     </message>
     <message>
         <location line="+533"/>
-        <location filename="../native/ui.cpp" line="-4328"/>
+        <location filename="../native/ui.cpp" line="-4330"/>
         <location filename="../native/visual_search.cpp" line="+429"/>
         <source>Capture mode</source>
         <translation type="unfinished"></translation>
@@ -5716,7 +5707,17 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+263"/>
+        <location line="+225"/>
+        <source>ggml models</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>All files</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+41"/>
         <source>Language</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5804,7 +5805,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
     </message>
     <message>
         <location line="+15"/>
-        <location filename="../native/ui.cpp" line="+4332"/>
+        <location filename="../native/ui.cpp" line="+4334"/>
         <source>Search area</source>
         <translation type="unfinished"></translation>
     </message>

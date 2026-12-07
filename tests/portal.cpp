@@ -1,4 +1,5 @@
 #include "portal.hpp"
+#include "file_chooser.hpp"
 #include <QDBusContext>
 #include <QDBusInterface>
 #include <QDBusMetaType>
@@ -106,6 +107,106 @@ class FakeShortcuts : public QObject, protected QDBusContext {
         }
     }
 };
+
+// ---- File chooser (OpenFile/SaveFile) -----------------------------------------------------
+class FakeRequest : public QObject {
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.freedesktop.portal.Request")
+    std::function<void()> closed;
+
+  public:
+    FakeRequest(QObject *parent, std::function<void()> callback)
+        : QObject(parent), closed(std::move(callback)) {}
+  public slots:
+    void Close() { closed(); }
+};
+// Records the last request in plain D-Bus types and answers with the configured code and URI
+// after a delay (never when it is negative).
+class FakeFileChooser : public QObject, protected QDBusContext {
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.freedesktop.portal.FileChooser")
+    uint code = 0;
+    QString uri;
+    int delay = 40;
+    int calls = 0;
+    QVariantMap last;
+    QStringList closed;
+    static QString describe(const PortalFilter &filter) {
+        QStringList parts{filter.name};
+        for (const auto &rule : filter.rules)
+            parts << QString::number(rule.type) << rule.pattern;
+        return parts.join('|');
+    }
+    QDBusObjectPath record(const QString &method, const QString &parent, const QString &title,
+                           const QVariantMap &options) {
+        const auto caller = message().service().mid(1).replace('.', '_');
+        const auto path = "/org/freedesktop/portal/desktop/request/" + caller + "/" +
+                          options.value("handle_token").toString();
+        ++calls;
+        last = {{"method", method},
+                {"parent", parent},
+                {"title", title},
+                {"path", path},
+                {"token", options.value("handle_token").toString()},
+                {"hasName", options.contains("current_name")},
+                {"name", options.value("current_name").toString()},
+                {"folder", options.value("current_folder").toByteArray()},
+                {"keys", QStringList(options.keys())}};
+        if (options.contains("filters")) {
+            const auto argument = options.value("filters").value<QDBusArgument>();
+            last["filtersSignature"] = argument.currentSignature();
+            QList<PortalFilter> filters;
+            argument >> filters;
+            QStringList described;
+            for (const auto &filter : filters)
+                described << describe(filter);
+            last["filters"] = described;
+        }
+        if (options.contains("current_filter")) {
+            const auto argument = options.value("current_filter").value<QDBusArgument>();
+            last["currentFilterSignature"] = argument.currentSignature();
+            PortalFilter filter;
+            argument >> filter;
+            last["currentFilter"] = describe(filter);
+        }
+        QDBusConnection::sessionBus().registerObject(
+            path, new FakeRequest(this, [this, path] { closed.append(path); }),
+            QDBusConnection::ExportAllSlots);
+        if (delay >= 0)
+            QTimer::singleShot(delay, this, [path, response = code, file = uri] {
+                auto signal =
+                    QDBusMessage::createSignal(path, "org.freedesktop.portal.Request", "Response");
+                QVariantMap results;
+                if (!file.isEmpty())
+                    results["uris"] = QStringList{file};
+                signal << response << results;
+                QDBusConnection::sessionBus().send(signal);
+            });
+        return QDBusObjectPath(path);
+    }
+
+  public slots:
+    void Configure(uint nextCode, const QString &nextUri, int nextDelay) {
+        code = nextCode;
+        uri = nextUri;
+        delay = nextDelay;
+    }
+    QDBusObjectPath OpenFile(const QString &parent, const QString &title,
+                             const QVariantMap &options) {
+        return record("OpenFile", parent, title, options);
+    }
+    QDBusObjectPath SaveFile(const QString &parent, const QString &title,
+                             const QVariantMap &options) {
+        return record("SaveFile", parent, title, options);
+    }
+    QVariantMap State() {
+        auto state = last;
+        state["calls"] = calls;
+        state["closed"] = closed;
+        return state;
+    }
+};
+// ---- End of file chooser fakes -------------------------------------------------------------
 
 class PortalTest : public QObject {
     Q_OBJECT
@@ -263,6 +364,145 @@ class PortalTest : public QObject {
         QTRY_COMPARE_WITH_TIMEOUT(state()["closed"].toStringList().size(), 2, 3000);
         restart();
     }
+
+    // ---- File chooser (OpenFile/SaveFile) -------------------------------------------------
+    void fileChooserSendsFiltersFolderAndParentAndReturnsTheLocalPath() {
+        restart("--fake-files");
+        QDBusInterface remote("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
+                              "org.freedesktop.portal.FileChooser");
+        QCOMPARE(
+            remote.call("Configure", 0u, QString("file:///synthetic/dir/picture%20one.png"), 40)
+                .type(),
+            QDBusMessage::ReplyMessage);
+        FileChooser::Request request;
+        request.title = "Translate text in an image";
+        request.filters = {{"Images", {"*.png", "*.JPG"}}, {"All files", {"*"}}};
+        request.folder = "/synthetic/Pictures";
+        request.name = "ignored when opening.png";
+        Portal portal;
+        int answers = 0;
+        uint code = 99;
+        QString path;
+        portal.chooseFile("wayland:synthetic-handle", request, [&](uint result, QString file) {
+            ++answers;
+            code = result;
+            path = file;
+        });
+        QTRY_COMPARE_WITH_TIMEOUT(answers, 1, 3000);
+        QCOMPARE(code, 0u);
+        QCOMPARE(path, QString("/synthetic/dir/picture one.png"));
+        QDBusReply<QVariantMap> reply = remote.call("State");
+        QVERIFY(reply.isValid());
+        const auto state = reply.value();
+        QCOMPARE(state["method"].toString(), QString("OpenFile"));
+        QCOMPARE(state["parent"].toString(), QString("wayland:synthetic-handle"));
+        QCOMPARE(state["title"].toString(), request.title);
+        QVERIFY(!state["token"].toString().isEmpty());
+        QVERIFY(state["path"].toString().endsWith("/" + state["token"].toString()));
+        // Portal patterns are case-sensitive: each letter matches both cases.
+        QCOMPARE(state["filtersSignature"].toString(), QString("a(sa(us))"));
+        QCOMPARE(state["filters"].toStringList(),
+                 QStringList({"Images|0|*.[pP][nN][gG]|0|*.[jJ][pP][gG]", "All files|0|*"}));
+        QCOMPARE(state["currentFilterSignature"].toString(), QString("(sa(us))"));
+        QCOMPARE(state["currentFilter"].toString(),
+                 QString("Images|0|*.[pP][nN][gG]|0|*.[jJ][pP][gG]"));
+        // File system paths are NUL-terminated byte strings.
+        QCOMPARE(state["folder"].toByteArray(), QByteArray("/synthetic/Pictures\0", 20));
+        QVERIFY(!state["hasName"].toBool());
+        QTest::qWait(60);
+        QCOMPARE(answers, 1);
+    }
+    void fileChooserSavesWithASuggestedNameAndNoFolderWhenNoneIsGiven() {
+        QDBusInterface remote("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
+                              "org.freedesktop.portal.FileChooser");
+        QCOMPARE(
+            remote.call("Configure", 0u, QString("file:///synthetic/Pictures/area.png"), 0).type(),
+            QDBusMessage::ReplyMessage);
+        FileChooser::Request request;
+        request.save = true;
+        request.title = "Save selected area";
+        request.filters = {{"Images", {"*.png"}}, {"", {"*.ignored"}}, {"Empty", {}}};
+        request.name = "Ranslator 2026-01-02 03.04.05.png";
+        Portal portal;
+        QString path;
+        portal.chooseFile({}, request, [&](uint code, QString file) {
+            QCOMPARE(code, 0u);
+            path = file;
+        });
+        QTRY_COMPARE_WITH_TIMEOUT(path, QString("/synthetic/Pictures/area.png"), 3000);
+        QDBusReply<QVariantMap> reply = remote.call("State");
+        const auto state = reply.value();
+        QCOMPARE(state["method"].toString(), QString("SaveFile"));
+        QCOMPARE(state["parent"].toString(), QString());
+        QVERIFY(state["hasName"].toBool());
+        QCOMPARE(state["name"].toString(), request.name);
+        // Filters without a name or a pattern are left out; no folder lets the desktop choose.
+        QCOMPARE(state["filters"].toStringList(), QStringList({"Images|0|*.[pP][nN][gG]"}));
+        QVERIFY(!state["keys"].toStringList().contains("current_folder"));
+    }
+    void fileChooserReportsCancellationFailureAndNonLocalFiles() {
+        QDBusInterface remote("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
+                              "org.freedesktop.portal.FileChooser");
+        const QList<std::tuple<uint, QString, uint, QString>> cases{
+            {1u, "file:///synthetic/a.png", 1u, ""},
+            {2u, "", 2u, ""},
+            {0u, "https://example.invalid/picture.png", 2u, "not local"},
+            {0u, "", 2u, "no file"}};
+        for (const auto &[response, uri, expected, detail] : cases) {
+            QCOMPARE(remote.call("Configure", response, uri, 20).type(),
+                     QDBusMessage::ReplyMessage);
+            Portal portal;
+            int answers = 0;
+            uint code = 99;
+            QString text;
+            portal.chooseFile({}, FileChooser::Request{}, [&](uint result, QString value) {
+                ++answers;
+                code = result;
+                text = value;
+            });
+            QTRY_COMPARE_WITH_TIMEOUT(answers, 1, 3000);
+            QCOMPARE(code, expected);
+            if (detail.isEmpty())
+                QVERIFY2(text.isEmpty(), qPrintable(text));
+            else
+                QVERIFY2(text.contains(detail), qPrintable(text));
+        }
+    }
+    void fileChooserCancelClosesTheRequestAndIgnoresALateAnswer() {
+        QDBusInterface remote("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
+                              "org.freedesktop.portal.FileChooser");
+        auto state = [&] {
+            QDBusReply<QVariantMap> reply = remote.call("State");
+            return reply.value();
+        };
+        const int before = state()["calls"].toInt();
+        // The dialog stays open until it is closed; then a late answer arrives anyway.
+        QCOMPARE(remote.call("Configure", 0u, QString("file:///synthetic/late.png"), 250).type(),
+                 QDBusMessage::ReplyMessage);
+        Portal portal;
+        bool answered = false;
+        auto cancel =
+            portal.chooseFile({}, FileChooser::Request{}, [&](uint, QString) { answered = true; });
+        QTRY_COMPARE_WITH_TIMEOUT(state()["calls"].toInt(), before + 1, 3000);
+        const auto path = state()["path"].toString();
+        cancel();
+        cancel(); // Twice is harmless.
+        QTRY_VERIFY_WITH_TIMEOUT(state()["closed"].toStringList().contains(path), 3000);
+        QTest::qWait(400);
+        QVERIFY(!answered);
+        // A cancel that outlives its portal does nothing.
+        std::function<void()> orphan;
+        {
+            Portal gone;
+            QCOMPARE(remote.call("Configure", 0u, QString("file:///synthetic/late.png"), -1).type(),
+                     QDBusMessage::ReplyMessage);
+            orphan = gone.chooseFile({}, FileChooser::Request{}, [](uint, QString) {});
+        }
+        orphan();
+        restart();
+    }
+    // ---- End of file chooser tests ----------------------------------------------------------
+
     void cleanupTestCase() {
         service.terminate();
         service.waitForFinished(3000);
@@ -275,6 +515,21 @@ int main(int argc, char **argv) {
         return 2;
     qDBusRegisterMetaType<PortalShortcut>();
     qDBusRegisterMetaType<QList<PortalShortcut>>();
+    qDBusRegisterMetaType<PortalFilterRule>();
+    qDBusRegisterMetaType<QList<PortalFilterRule>>();
+    qDBusRegisterMetaType<PortalFilter>();
+    qDBusRegisterMetaType<QList<PortalFilter>>();
+    if (app.arguments().contains("--fake-files")) {
+        FakeFileChooser portal;
+        auto bus = QDBusConnection::sessionBus();
+        if (!bus.registerService("org.freedesktop.portal.Desktop") ||
+            !bus.registerObject("/org/freedesktop/portal/desktop", &portal,
+                                QDBusConnection::ExportAllSlots))
+            return 3;
+        fprintf(stdout, "READY\n");
+        fflush(stdout);
+        return app.exec();
+    }
     if (app.arguments().contains("--fake-shortcuts")) {
         FakeShortcuts portal;
         auto bus = QDBusConnection::sessionBus();
