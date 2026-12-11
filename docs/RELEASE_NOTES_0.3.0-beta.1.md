@@ -12,13 +12,6 @@ release as a pre-release.**
 | Other Wayland desktops (GNOME, wlroots) and X11 | Code paths exist and have container checks, but **were not re-tested on a real desktop for this beta**. Shortcuts, monitor capture and blur may differ. |
 | **macOS** | **Not launched.** The Mac adapters were not built or run for this beta; do not rely on them. |
 
-Known limits of the testing:
-
-- Search screen area results for Google Lens were verified only against a local stand-in server
-  (Google blocks the development network); Bing and Yandex uploads were tried for real with synthetic images.
-- Dictation was tested with synthetic speech and the Voxtype / whisper.cpp tools of the developer's machine.
-- The Open image dialog and the language list fix were checked in an isolated KWin session, not yet by a person on a daily desktop.
-
 ## New
 
 ### Screen modes
