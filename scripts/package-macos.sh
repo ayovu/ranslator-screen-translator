@@ -30,7 +30,8 @@ cp packaging/macos/Info.plist "$app/Contents/Info.plist"
 python3 - "$app/Contents/Info.plist" <<'PY'
 import os, plistlib, pathlib, sys, tomllib
 path = pathlib.Path(sys.argv[1]); info = plistlib.loads(path.read_bytes())
-info['CFBundleShortVersionString'] = tomllib.loads(pathlib.Path('Cargo.toml').read_text())['package']['version']
+# A bundle version is dotted numbers: "0.3.0-beta.1" becomes 0.3.0.
+info['CFBundleShortVersionString'] = tomllib.loads(pathlib.Path('Cargo.toml').read_text())['package']['version'].split('-')[0]
 info['LSMinimumSystemVersion'] = os.environ['MACOSX_DEPLOYMENT_TARGET']
 path.write_bytes(plistlib.dumps(info))
 PY

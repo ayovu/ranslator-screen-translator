@@ -7,9 +7,9 @@
   <project_license>GPL-3.0-only</project_license>
   <url type="homepage">https://github.com/ayovu/ranslator-screen-translator</url>
   <url type="bugtracker">https://github.com/ayovu/ranslator-screen-translator/issues</url>
-  <description><p>A native translator for Linux desktops. Translate text selections or capture a screenshot and select recognized words. Use local Ollama models, compatible LLM APIs, LibreTranslate, MyMemory, or a command-line runtime.</p><p>English OCR is bundled. Automatic mode prefers an installed Ollama model and otherwise uses the online MyMemory service.</p></description>
+  <description><p>A native translator for Linux desktops. Translate text selections or capture a screenshot and select recognized words, translate the whole screen in place, search a screen area on the web, or dictate. Use local Ollama models, Google Translate, Yandex Translate, DeepL, compatible LLM APIs, LibreTranslate, Lingva, MyMemory, or a command-line runtime.</p><p>English OCR is bundled. Automatic mode prefers an installed Ollama model and otherwise uses the online MyMemory service.</p></description>
   <launchable type="desktop-id">io.github.ranslator.Ranslator.desktop</launchable>
   <provides><binary>ranslator</binary></provides>
   <content_rating type="oars-1.1"/>
-  <releases><release version="0.2.0" date="2026-11-12"/><release version="0.1.0" date="2026-10-18"/></releases>
+  <releases><release version="0.3.0-beta.1" date="2026-12-11" type="development"><description><p>Beta: Translate screen, Search screen area, dictation, translation history, a dictionary card, more translation engines and a Russian interface. Tested on Arch Linux with KDE Plasma Wayland; not run on macOS.</p></description></release><release version="0.2.0" date="2026-11-12"/><release version="0.1.0" date="2026-10-18"/></releases>
 </component>
