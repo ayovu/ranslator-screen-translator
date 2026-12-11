@@ -21,6 +21,13 @@
     "sha256": "a9f1f4d8b16ec54e2bbe96cfd2b5bcdaa153932275aa94fb76294c2d85ed3847"
   },
   {
+    "name": "qttools",
+    "version": "v6.12.0",
+    "commit": "613a6fbf0a7998010ab2fda260b64066d66a021d",
+    "url": "https://codeload.github.com/qt/qttools/tar.gz/613a6fbf0a7998010ab2fda260b64066d66a021d",
+    "sha256": "2f558edb596646d1b6354091ebfd542cd6f99da97ad4c4dac7c14df4377c4a19"
+  },
+  {
     "name": "extra-cmake-modules",
     "version": "v6.31.0",
     "commit": "2958379fb49c71129f119ec17f88df0b5ea21550",

@@ -73,6 +73,11 @@ build('qtbase', '-DQT_FEATURE_openssl_linked=ON', '-DQT_FEATURE_system_sqlite=OF
 build('wayland-protocols')
 build('qtwayland', '-DQT_FEATURE_wayland_server=OFF', '-DQT_FEATURE_wayland_client=ON')
 build('qtsvg')
+# Only Qt Linguist's lrelease and lupdate: the UI catalogs are compiled while building.
+build('qttools', '-DQT_FEATURE_linguist=ON', '-DQT_FEATURE_assistant=OFF', '-DQT_FEATURE_designer=OFF',
+      '-DQT_FEATURE_qdoc=OFF', '-DQT_FEATURE_pixeltool=OFF', '-DQT_FEATURE_distancefieldgenerator=OFF',
+      '-DQT_FEATURE_kmap2qmap=OFF', '-DQT_FEATURE_qtattributionsscanner=OFF', '-DQT_FEATURE_qtdiag=OFF',
+      '-DQT_FEATURE_qtplugininfo=OFF', '-DQT_FEATURE_clang=OFF')
 build('extra-cmake-modules', '-DBUILD_HTML_DOCS=OFF', '-DBUILD_MAN_DOCS=OFF')
 build('plasma-wayland-protocols')
 build('kwindowsystem', '-DKWINDOWSYSTEM_QML=OFF', '-DBUILD_QCH=OFF', '-DKF_SKIP_PO_PROCESSING=ON')

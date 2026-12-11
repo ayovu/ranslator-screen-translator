@@ -30,6 +30,7 @@ RUN apt-get update && apt-get install --no-install-recommends -y libatspi2.0-dev
 COPY packaging/portable/sources.json packaging/portable/build-dependencies.py /tmp/portable/
 RUN python3 /tmp/portable/build-dependencies.py qtbase
 RUN python3 /tmp/portable/build-dependencies.py wayland-protocols qtwayland qtsvg
+RUN python3 /tmp/portable/build-dependencies.py qttools
 RUN python3 /tmp/portable/build-dependencies.py extra-cmake-modules plasma-wayland-protocols
 RUN python3 /tmp/portable/build-dependencies.py kwindowsystem kglobalaccel
 RUN apt-get update && apt-get install --no-install-recommends -y libwebp-dev && rm -rf /var/lib/apt/lists/*
