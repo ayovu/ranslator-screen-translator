@@ -15,3 +15,9 @@ English excerpt from the project owner's supplied
   validate Wayland, macOS, monitor selection or translation accuracy in general.
 
 The other PNG previews use the Chinese → English Adventure Time example.
+
+`screen-translate.png`, `search-area.png`, `history.png` and `settings-shortcuts.png` (0.3.0-beta.1) are
+actual captures of the running release build in an isolated nested KWin (Plasma Wayland) session. The
+"screen" is a synthetic test page with two flags and an English caption; translations come from a local
+Ollama `qwen3.5:4b`. The History entries are made-up sentences written into a private history file. No real
+search engine was contacted, and no dictation screenshot is included: the test session has no microphone.

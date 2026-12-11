@@ -16,6 +16,17 @@ A native Linux app with a Rust core, OCR and a floating translation popup.
 - **Keep a history.** A searchable local history of translations and image searches, with limits you set.
 - **Make it yours.** Preferred and fallback languages, editable source language, shortcuts, light/dark themes, OCR packs and a start-at-login toggle.
 
+## What's new in the beta
+
+| | |
+| --- | --- |
+| ![Translate screen: every text block on the screen replaced in place with its translation](assets/screenshots/screen-translate.png) | **Translate screen.** All text on the screen is replaced in place; *Original* shows the source again and *Copy all* copies the translations. |
+| ![Search screen area: a selected region with a glowing frame and a toolbar with Search image, Google Lens, Search text and Translate](assets/screenshots/search-area.png) | **Search screen area.** Select a region, then search it as an image (Google Lens, Bing, Yandex, TinEye), search its text or translate it. Results open in a panel next to the selection (with Qt WebEngine) or in your browser. |
+| ![History: saved translations with language pair, source (selection, dictation, snapshot, typed), star and time](assets/screenshots/history.png) | **History.** Every translation is kept on your computer with its languages and where it came from; search, star, reopen or delete. Limits by age, count and disk space are in Settings. |
+| ![Settings, Shortcuts: a slider sets how long Translate next selection waits, with explanations under each timing](assets/screenshots/settings-shortcuts.png) | **Everything is adjustable, and explained.** Translate next selection stops waiting after a time you choose (5 s by default). **Dictation** types what you say into the translator; it needs a recorder and Voxtype, whisper.cpp or your own command ([guide](docs/USER_GUIDE.md)). |
+
+Screenshots come from the running app on KDE Plasma Wayland with synthetic content and a local Ollama model ([notes](assets/screenshots/README.md)).
+
 ## Get it
 
 [Releases](https://github.com/ayovu/ranslator-screen-translator/releases) · [Build from source](docs/USER_GUIDE.md#build-and-verify) · [User guide](docs/USER_GUIDE.md)
