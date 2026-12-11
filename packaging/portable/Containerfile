@@ -36,4 +36,6 @@ RUN python3 /tmp/portable/build-dependencies.py kwindowsystem kglobalaccel
 RUN apt-get update && apt-get install --no-install-recommends -y libwebp-dev && rm -rf /var/lib/apt/lists/*
 COPY packaging/portable/imageformats.json packaging/portable/build-imageformats.sh /tmp/portable/
 RUN bash /tmp/portable/build-imageformats.sh
+# The dictation tests record through a host recorder program (pw-record, parecord or arecord).
+RUN apt-get update && apt-get install --no-install-recommends -y alsa-utils && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
