@@ -51,8 +51,12 @@ release as a pre-release.**
 
 ## Upgrading
 Settings files from 0.2.0 keep working; new options use defaults (`select_timeout_seconds` is 5).
-Release bundles (AppImage / Flatpak) are built without Qt WebEngine: Search screen area opens results in the browser there.
+Release bundles are built without Qt WebEngine: Search screen area opens results in the browser there.
 
-## Checksums and assets
-Attach the AppImage, Flatpak, source archive and `SHA256SUMS` built with the steps in [RELEASING.md](RELEASING.md).
+## Downloads (Linux x86_64)
+- `Ranslator-0.3.0-beta.1-linux-x86_64.AppImage`: portable build (glibc 2.35 or newer), Qt, Tesseract and English OCR included. `chmod +x` and run it.
+- `Ranslator-0.3.0-beta.1-linux-x86_64.tar.gz`: the same package as an archive, for systems without FUSE.
+- `ranslator-0.3.0-beta.1.tar.gz`: source archive; build with the steps in the README.
+- `SHA256SUMS`: checksums of the three files. No Flatpak and no macOS build in this beta.
+
 Full change list: [CHANGELOG.md](../CHANGELOG.md).
