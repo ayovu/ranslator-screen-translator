@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.0-beta.2 — 2026-12-12 (beta)
+
+Tested on **Arch Linux / KDE Plasma Wayland** (including live HTTP CONNECT and SOCKS5 proxy tests and portable multi-distro container verification). **Not launched on macOS.** Details and limits: [release notes](docs/RELEASE_NOTES_0.3.0-beta.2.md).
+
+### Added
+- **Proxy support (`Settings → Network`)**: system proxy detection (environment variables, KDE `kioslaverc`, GNOME `gsettings`, Flatpak portal), direct mode, and manual `http://`, `https://`, `socks5://` (remote DNS via `socks5h`), and `socks4://` proxies with bypass rules, hot-swapping without restart, Qt WebEngine proxy/auth forwarding, and a **Test connection** check.
+- **System keyring credential storage**: provider API keys (across all saved provider profiles) and manual proxy passwords are stored in the OS keyring by default, never echoed back to the UI, logs, or `--doctor`, and legacy keys in `config.json` are migrated automatically. Saving unencrypted to `config.json` requires explicit confirmation when no keyring is available.
+- **Quiet update notifications (`Settings → Startup → Updates`)**: checks GitHub Releases at most once every 24 hours (with `ETag` caching, channel-aware SemVer comparison, strict GitHub URL allowlist, and plain-text notes), routed through the configured proxy, with "Skip this version" and an opt-out toggle.
+
+### Changed
+- **Search screen area**: the results panel opens first by default for all four engines (even when Qt WebEngine is unavailable, showing a card with **Open in browser** and engine switching) unless **Show results in Ranslator** is turned off.
+- Native Linux AppImage builds (`scripts/package-appimage.sh`) now bundle Qt WebEngine automatically when installed on the build host.
+
+### Fixed
+- Automatic redirects during Search screen area loading (such as Yandex SSO/SmartCaptcha and Bing sign-in redirects) no longer hijack the external browser or hide the overlay.
+- Crash in Bing visual search when the embedded web view fails to start.
+
 ## 0.3.0-beta.1 — 2026-12-11 (beta)
 
 Tested on **Arch Linux / KDE Plasma Wayland**. **Not launched on macOS**; other desktops were
