@@ -967,7 +967,8 @@ class UiTests : public QObject {
         auto config = defaults();
         config["provider"] = "compatible";
         config["endpoint"] = "https://api.example/v1";
-        config["api_key"] = "test-only-token";
+        config["api_key"] = "";
+        config["api_key_storage"] = "keyring";
         config["api_key_env"] = "EXAMPLE_TOKEN";
         config["model"] = "private-model";
         config["timeout_seconds"] = 42;
@@ -978,13 +979,20 @@ class UiTests : public QObject {
         auto *endpoint = dialog->findChild<QLineEdit *>("providerEndpoint");
         auto *model = dialog->findChild<QComboBox *>("providerModel");
         auto *key = dialog->findChild<QLineEdit *>("providerKey");
+        auto *keyStatus = dialog->findChild<QLabel *>("providerKeyStatus");
+        auto *replaceBtn = dialog->findChild<QPushButton *>("providerKeyReplace");
+        // Stored secrets are never sent to or shown in the input; status + Replace/Clear appear.
+        QVERIFY(key->text().isEmpty());
+        QVERIFY(keyStatus->text().contains("keyring", Qt::CaseInsensitive));
+        replaceBtn->click();
+        key->setText("draft-compat-token");
         provider->setCurrentIndex(provider->findData("ollama"));
         QVERIFY(key->text().isEmpty());
         endpoint->setText("http://127.0.0.1:11435");
         model->setEditText("qwen3:4b");
         provider->setCurrentIndex(provider->findData("compatible"));
         QCOMPARE(endpoint->text(), "https://api.example/v1");
-        QCOMPARE(key->text(), "test-only-token");
+        QCOMPARE(key->text(), "draft-compat-token");
         QCOMPARE(dialog->findChild<QSpinBox *>("requestTimeout")->value(), 42);
         window.receive(
             {{"type", "models"}, {"id", sent["id"]}, {"models", QJsonArray{"public-model"}}});
@@ -993,19 +1001,26 @@ class UiTests : public QObject {
         QCOMPARE(endpoint->text(), "http://127.0.0.1:11435");
         QCOMPARE(model->currentText(), "qwen3:4b");
         QVERIFY(key->text().isEmpty());
+        // Discard draft when closing so unsaved-changes confirmation doesn't linger.
+        provider->setCurrentIndex(provider->findData("compatible"));
+        dialog->findChild<QPushButton *>("providerKeyCancel")->click();
+        QVERIFY(key->text().isEmpty());
         dialog->close();
     }
     void online_providers_show_only_their_own_fields() {
         auto config = defaults();
         config["provider"] = "deepl";
-        config["api_key"] = "test-only-token:fx";
+        config["api_key"] = "";
+        config["api_key_storage"] = "keyring";
         config["formality"] = "prefer_less";
         Window window(config, true);
         named(&window, "Open settings")->click();
         auto *dialog = window.findChild<QDialog *>();
         auto *provider = dialog->findChild<QComboBox *>("providerSelect");
         auto *endpoint = dialog->findChild<QLineEdit *>("providerEndpoint");
+        auto *keyField = dialog->findChild<QWidget *>("providerKeyField");
         auto *key = dialog->findChild<QLineEdit *>("providerKey");
+        auto *keyStatus = dialog->findChild<QLabel *>("providerKeyStatus");
         auto *formality = dialog->findChild<QComboBox *>("providerFormality");
         auto *email = dialog->findChild<QLineEdit *>("providerEmail");
         auto *model = dialog->findChild<QComboBox *>("providerModel");
@@ -1013,20 +1028,51 @@ class UiTests : public QObject {
         // Settings rows wrap their fields; a hidden row hides the field from the dialog.
         auto shown = [dialog](QWidget *field) { return field->isVisibleTo(dialog); };
         QCOMPARE(provider->currentData().toString(), QString("deepl"));
-        QVERIFY(shown(key) && shown(formality) && shown(endpoint) && !shown(email));
+        QVERIFY(shown(keyField) && shown(formality) && shown(endpoint) && !shown(email));
+        QVERIFY(key->text().isEmpty());
+        QVERIFY(keyStatus->text().contains("keyring", Qt::CaseInsensitive));
         QCOMPARE(formality->currentData().toString(), QString("prefer_less"));
         provider->setCurrentIndex(provider->findData("google"));
-        QVERIFY(!shown(endpoint) && !shown(key) && !shown(formality) && !shown(email) &&
+        QVERIFY(!shown(endpoint) && !shown(keyField) && !shown(formality) && !shown(email) &&
                 !shown(model));
         provider->setCurrentIndex(provider->findData("lingva"));
-        QVERIFY(shown(endpoint) && !shown(key));
+        QVERIFY(shown(endpoint) && !shown(keyField));
         provider->setCurrentIndex(provider->findData("mymemory"));
-        QVERIFY(shown(email) && !shown(key));
+        QVERIFY(shown(email) && !shown(keyField));
         QVERIFY(email->text().isEmpty());
         email->setText("someone@example.org");
         provider->setCurrentIndex(provider->findData("deepl"));
-        QCOMPARE(key->text(), "test-only-token:fx");
+        QVERIFY(key->text().isEmpty());
+        QVERIFY(keyStatus->text().contains("keyring", Qt::CaseInsensitive));
         QCOMPARE(formality->currentData().toString(), QString("prefer_less"));
+        // Saving sends secret_updates without leaking stored secrets in config JSON.
+        dialog->findChild<QPushButton *>("providerKeyReplace")->click();
+        key->setText("replacement-key:fx");
+        named(dialog, "Save")->click();
+        QCOMPARE(sent["type"].toString(), QString("save_config"));
+        QCOMPARE(sent["allow_plaintext"].toBool(), false);
+        QCOMPARE(sent["config"].toObject()["api_key"].toString(), QString());
+        const auto updates = sent["secret_updates"].toObject();
+        QCOMPARE(updates["api_key/deepl"].toObject()["action"].toString(), QString("set"));
+        QCOMPARE(updates["api_key/deepl"].toObject()["value"].toString(),
+                 QString("replacement-key:fx"));
+        // Explicit consent prompt retries save_config with allow_plaintext = true.
+        window.receive({{"type", "config_plaintext_prompt"},
+                        {"text", "No system keyring was found."}});
+        auto *consent = dialog->findChild<QMessageBox *>("plaintextConsentDialog");
+        QVERIFY(consent != nullptr);
+        for (auto *btn : consent->buttons())
+            if (btn->text().contains("unencrypted", Qt::CaseInsensitive)) {
+                btn->click();
+                break;
+            }
+        QCOMPARE(sent["type"].toString(), QString("save_config"));
+        QCOMPARE(sent["allow_plaintext"].toBool(), true);
+        auto saved = sent["config"].toObject();
+        saved["api_key_storage"] = "plaintext";
+        window.receive({{"type", "config_saved"}, {"config", saved}});
+        QVERIFY(key->text().isEmpty());
+        QVERIFY(keyStatus->text().contains("unencrypted", Qt::CaseInsensitive));
         dialog->close();
     }
     void yandex_needs_no_key_or_url() {
@@ -5082,7 +5128,7 @@ class UiTests : public QObject {
 
   private slots:
     void mode_overlays_close_before_a_new_screenshot() {
-        VisualSearchHost host;
+        VisualSearchHost host({{"results_in_app", false}});
         QVERIFY(!Modes::closeOverlays());
         QImage screen(640, 400, QImage::Format_RGB32);
         screen.fill(Qt::white);
@@ -5105,7 +5151,7 @@ class UiTests : public QObject {
         QVERIFY(!Modes::closeOverlays());
     }
     void visual_search_drag_and_lasso_select_the_area_in_device_pixels() {
-        VisualSearchHost host;
+        VisualSearchHost host({{"results_in_app", false}});
         auto *overlay = openVisualSearch({1600, 1200});
         QVERIFY(overlay);
         auto *bar = overlay->findChild<QWidget *>("visualSearchBar");
@@ -5160,7 +5206,7 @@ class UiTests : public QObject {
         QVERIFY(!VisualSearch::overlay());
     }
     void visual_search_routes_results_errors_and_text_actions() {
-        VisualSearchHost host({{"engine", "bing"}});
+        VisualSearchHost host({{"engine", "bing"}, {"results_in_app", false}});
         auto *overlay = openVisualSearch();
         drag(overlay, {{100, 100}, {300, 250}});
         auto *engine = overlay->findChild<QComboBox *>("visualSearchEngineChoice");
@@ -5470,12 +5516,16 @@ class UiTests : public QObject {
         const QJsonObject options{{"engine", "tineye"}, {"enabled", false}};
         Modes::addSettings(rows, QJsonObject{{"modes", QJsonObject{{"visual_search", options}}}});
         auto *engine = page.findChild<QComboBox *>("visualSearchEngine");
+        auto *inApp = page.findChild<QCheckBox *>("visualSearchInApp");
         auto *text = page.findChild<QComboBox *>("visualSearchTextEngine");
         auto *custom = page.findChild<QLineEdit *>("visualSearchCustomUrl");
         auto *after = page.findChild<QComboBox *>("visualSearchAfterSelect");
         auto *privacy = page.findChild<QLabel *>("visualSearchPrivacy");
-        QVERIFY(engine && text && custom && after && privacy);
+        QVERIFY(engine && inApp && text && custom && after && privacy);
         QCOMPARE(engine->currentData().toString(), "tineye");
+        QVERIFY(inApp->isChecked());
+        QVERIFY(privacy->text().contains("shows the results in a panel beside it"));
+        inApp->setChecked(false);
         QVERIFY(privacy->text().contains("opens TinEye, where you paste it with Ctrl+V"));
         engine->setCurrentIndex(engine->findData("google"));
         QVERIFY(privacy->text().contains("opens Google Lens, where you paste it with Ctrl+V"));
@@ -5555,17 +5605,17 @@ class UiTests : public QObject {
         dialog->reject();
         QTRY_VERIFY(!dialog);
     }
-    // "Show results in Ranslator" applies to builds with Qt WebEngine, when it is on, for each
-    // engine the panel knows. Without WebEngine the overlay has no panel and Search image keeps
-    // the browser flow.
+    // "Show results in Ranslator" is on by default for every engine the panel knows, even in
+    // builds without Qt WebEngine (where the panel shows a card offering Open in browser instead
+    // of closing the overlay). Turning it off keeps the direct browser flow.
     void search_panel_is_used_with_webengine_when_the_setting_is_on() {
         const QJsonObject unset, on{{"results_in_app", true}}, off{{"results_in_app", false}};
         for (const QString engine : {"google", "bing", "yandex", "tineye"}) {
-            QVERIFY(SearchPanel::shouldUse(true, unset, engine));
-            QVERIFY(SearchPanel::shouldUse(true, on, engine));
-            QVERIFY(!SearchPanel::shouldUse(true, off, engine));
-            for (const auto &options : {unset, on, off})
-                QVERIFY(!SearchPanel::shouldUse(false, options, engine));
+            for (const bool built : {true, false}) {
+                QVERIFY(SearchPanel::shouldUse(built, unset, engine));
+                QVERIFY(SearchPanel::shouldUse(built, on, engine));
+                QVERIFY(!SearchPanel::shouldUse(built, off, engine));
+            }
         }
         QVERIFY(!SearchPanel::shouldUse(true, on, "altavista"));
         QVERIFY(!SearchPanel::shouldUse(true, on, ""));
@@ -5577,14 +5627,140 @@ class UiTests : public QObject {
         }
         FakeSearchViews without(false);
         QVERIFY(!SearchPanel::available());
-        VisualSearchHost host({{"engine", "bing"}});
-        auto *overlay = openVisualSearch();
-        QVERIFY(!panelOf(overlay));
-        drag(overlay, {{100, 40}, {300, 180}});
-        visualAction(overlay, "search")->click();
-        QCOMPARE(host.sent.last()["type"].toString(), "visual_search_upload");
-        QVERIFY(host.sent.last()["id"].isDouble());
-        closeVisualSearch();
+        {
+            VisualSearchHost host({{"engine", "bing"}});
+            auto *overlay = openVisualSearch();
+            auto *panel = panelOf(overlay);
+            QVERIFY(panel);
+            drag(overlay, {{100, 40}, {300, 180}});
+            visualAction(overlay, "search")->click();
+            QVERIFY(panel->isVisible());
+            QVERIFY(host.opened.isEmpty());
+            QCOMPARE(host.sent.last()["type"].toString(), "visual_search_upload");
+            QVERIFY(host.sent.last()["id"].isString());
+            const QString results =
+                "https://www.bing.com/images/search?view=detailV2&insightsToken=no-we";
+            Modes::receive({{"type", "visual_search_url"},
+                            {"id", host.sent.last()["id"]},
+                            {"engine", "bing"},
+                            {"url", results}});
+            QCOMPARE(panel->state(), SearchPanel::State::Unavailable);
+            auto *browser = panel->findChild<QPushButton *>("searchPanelStateBrowser");
+            QVERIFY(browser && browser->isVisible());
+            browser->click();
+            QCOMPARE(host.opened, QList<QUrl>{QUrl(results)});
+            closeVisualSearch();
+        }
+        {
+            VisualSearchHost host({{"engine", "bing"}, {"results_in_app", false}});
+            auto *overlay = openVisualSearch();
+            drag(overlay, {{100, 40}, {300, 180}});
+            visualAction(overlay, "search")->click();
+            QCOMPARE(host.sent.last()["type"].toString(), "visual_search_upload");
+            QVERIFY(host.sent.last()["id"].isDouble());
+            closeVisualSearch();
+        }
+    }
+    void search_panel_ignores_automatic_redirects_and_handles_missing_view_for_all_engines() {
+        using SearchPanel::Blocker;
+        using SearchPanel::Route;
+        using SearchPanel::State;
+
+        // Automatic redirects never hijack the external browser: auxiliary SSO/captcha hosts stay
+        // in the panel, unknown external hosts are refused.
+        QCOMPARE(SearchPanel::navigation("yandex", QUrl("https://sso.dzen.ru/auth?x=1"), true,
+                                         false)
+                     .route,
+                 Route::Stay);
+        QCOMPARE(SearchPanel::navigation("yandex", QUrl("https://smartcaptcha.yandexcloud.net/c"),
+                                         true, false)
+                     .route,
+                 Route::Stay);
+        QCOMPARE(SearchPanel::blocker("yandex", QUrl("https://smartcaptcha.yandexcloud.net/c")),
+                 Blocker::Check);
+        QCOMPARE(SearchPanel::navigation("bing", QUrl("https://login.live.com/oauth"), true, false)
+                     .route,
+                 Route::Stay);
+        QCOMPARE(SearchPanel::navigation("yandex", QUrl("https://example.com/ad"), true, false)
+                     .route,
+                 Route::Refuse);
+        QCOMPARE(SearchPanel::navigation("google", QUrl("https://www.google.com/url?q=https://x.y"),
+                                         true, false)
+                     .route,
+                 Route::Refuse);
+        // Explicit user clicks still open external links in the browser.
+        const auto clicked =
+            SearchPanel::navigation("yandex", QUrl("https://example.com/result"), true, true);
+        QCOMPARE(clicked.route, Route::Browser);
+        QCOMPARE(clicked.url, QUrl("https://example.com/result"));
+
+        // Live panel check: automatic redirect leaves overlay visible and does not call openUrl;
+        // user click opens browser and steps aside.
+        {
+            FakeSearchViews views;
+            VisualSearchHost host({{"engine", "yandex"}});
+            auto *overlay = openVisualSearch();
+            auto *panel = panelOf(overlay);
+            drag(overlay, {{100, 40}, {300, 180}});
+            visualAction(overlay, "search")->click();
+            const auto upload = host.sent.last();
+            Modes::receive({{"type", "visual_search_url"},
+                            {"id", upload["id"]},
+                            {"engine", "yandex"},
+                            {"url", "https://yandex.com/images/search?rpt=imageview&cbir_id=r1"}});
+            auto *view = views.view();
+            QVERIFY(view);
+            QVERIFY(view->navigationDecided(QUrl("https://sso.dzen.ru/auth"), true, false));
+            QVERIFY(!view->navigationDecided(QUrl("https://evil.example/redirect"), true, false));
+            QVERIFY(host.opened.isEmpty());
+            QVERIFY(overlay->isVisible() && panel->isVisible());
+            QVERIFY(!view->navigationDecided(QUrl("https://example.com/clicked"), true, true));
+            QCOMPARE(host.opened, QList<QUrl>{QUrl("https://example.com/clicked")});
+            QTRY_VERIFY(!overlay->isVisible());
+            closeVisualSearch();
+        }
+
+        // Every default engine opens the panel first without calling openUrl, both with WebEngine
+        // and when createView fails at runtime (including Bing, which must not crash).
+        for (const QString engine : {"google", "bing", "yandex", "tineye"}) {
+            {
+                FakeSearchViews views;
+                VisualSearchHost host({{"engine", engine}});
+                auto *overlay = openVisualSearch();
+                auto *panel = panelOf(overlay);
+                QVERIFY(panel);
+                drag(overlay, {{100, 40}, {300, 180}});
+                visualAction(overlay, "search")->click();
+                QVERIFY2(panel->isVisible(), qPrintable(engine));
+                QVERIFY2(overlay->isVisible(), qPrintable(engine));
+                QVERIFY2(host.opened.isEmpty(), qPrintable(engine));
+                closeVisualSearch();
+            }
+            {
+                FakeSearchViews views;
+                SearchPanel::createView = [](QWidget *) -> SearchPanel::View * { return nullptr; };
+                VisualSearchHost host({{"engine", engine}});
+                auto *overlay = openVisualSearch();
+                auto *panel = panelOf(overlay);
+                QVERIFY(panel);
+                drag(overlay, {{100, 40}, {300, 180}});
+                visualAction(overlay, "search")->click();
+                if (engine == "yandex") {
+                    const auto upload = host.sent.last();
+                    Modes::receive(
+                        {{"type", "visual_search_url"},
+                         {"id", upload["id"]},
+                         {"engine", "yandex"},
+                         {"url", "https://yandex.com/images/search?rpt=imageview&cbir_id=y0"}});
+                }
+                QCOMPARE(panel->state(), State::Unavailable);
+                QVERIFY(panel->isVisible() && overlay->isVisible());
+                QVERIFY(host.opened.isEmpty());
+                auto *browser = panel->findChild<QPushButton *>("searchPanelStateBrowser");
+                QVERIFY(browser && browser->isVisible());
+                closeVisualSearch();
+            }
+        }
     }
     void search_panel_keeps_engine_pages_and_sends_other_links_to_the_browser() {
         using SearchPanel::engineHost;
@@ -7133,20 +7309,42 @@ class UiTests : public QObject {
             QCOMPARE(views.view()->loads, QList<QUrl>{QUrl("https://www.google.com/")});
             closeVisualSearch();
         }
-        FakeSearchViews without(false);
-        VisualSearchHost host;
-        const QString yandex = "https://yandex.com/images/search?rpt=imageview&cbir_id=2";
-        VisualSearch::reopen({{"engine", "yandex"}, {"url", yandex}, {"image", picture}});
-        QCOMPARE(host.opened, QList<QUrl>{QUrl(yandex)});
-        QVERIFY(!VisualSearch::overlay());
-        QApplication::clipboard()->clear();
-        VisualSearch::reopen({{"engine", "tineye"}, {"image", picture}});
-        QCOMPARE(host.opened.last(), QUrl("https://tineye.com/"));
-        QCOMPARE(QApplication::clipboard()->image().size(), QSize(300, 200));
-        // A results link that is not the engine's own is never opened.
-        VisualSearch::reopen(
-            {{"engine", "bing"}, {"url", "https://evil.example/"}, {"image", picture}});
-        QCOMPARE(host.opened.last(), QUrl("https://www.bing.com/images"));
+        {
+            FakeSearchViews without(false);
+            VisualSearchHost host({{"results_in_app", false}});
+            const QString yandex = "https://yandex.com/images/search?rpt=imageview&cbir_id=2";
+            VisualSearch::reopen({{"engine", "yandex"}, {"url", yandex}, {"image", picture}});
+            QCOMPARE(host.opened, QList<QUrl>{QUrl(yandex)});
+            QVERIFY(!VisualSearch::overlay());
+            QApplication::clipboard()->clear();
+            VisualSearch::reopen({{"engine", "tineye"}, {"image", picture}});
+            QCOMPARE(host.opened.last(), QUrl("https://tineye.com/"));
+            QCOMPARE(QApplication::clipboard()->image().size(), QSize(300, 200));
+            // A results link that is not the engine's own is never opened.
+            VisualSearch::reopen(
+                {{"engine", "bing"}, {"url", "https://evil.example/"}, {"image", picture}});
+            QCOMPARE(host.opened.last(), QUrl("https://www.bing.com/images"));
+        }
+        // Without WebEngine, default results_in_app still reopens in the panel rather than
+        // launching the external browser directly.
+        {
+            FakeSearchViews without(false);
+            VisualSearchHost host;
+            QStringList captures;
+            auto current = Modes::host();
+            current.capture = [&captures](QString purpose) { captures << purpose; };
+            Modes::setHost(current);
+            const QString yandex = "https://yandex.com/images/search?rpt=imageview&cbir_id=3";
+            VisualSearch::reopen({{"engine", "yandex"}, {"url", yandex}, {"image", picture}});
+            QVERIFY(host.opened.isEmpty());
+            QCOMPARE(captures, QStringList{"visual_search"});
+            VisualSearch::captured(visualSearchScreen({800, 600}), nullptr);
+            auto *overlay = VisualSearch::overlay();
+            auto *panel = panelOf(overlay);
+            QVERIFY(panel && panel->isVisible());
+            QCOMPARE(panel->state(), State::Unavailable);
+            closeVisualSearch();
+        }
     }
     void search_panel_setting_shows_only_with_webengine() {
         for (const bool built : {true, false}) {
@@ -7173,18 +7371,8 @@ class UiTests : public QObject {
             auto *privacy = page.findChild<QLabel *>("visualSearchPrivacy");
             QJsonObject candidate{
                 {"modes", QJsonObject{{"visual_search", QJsonObject{{"results_in_app", false}}}}}};
-            if (!built) {
-                QVERIFY(!inApp && !clear);
-                QVERIFY(privacy->text().contains("Ctrl+V"));
-                for (const auto &collect : collectors)
-                    collect(candidate);
-                // The saved choice stays for a build that has the window.
-                QCOMPARE(
-                    candidate["modes"].toObject()["visual_search"].toObject()["results_in_app"],
-                    QJsonValue(false));
-                continue;
-            }
-            QVERIFY(inApp && clear);
+            QVERIFY(inApp);
+            QCOMPARE(bool(clear), built);
             QCOMPARE(inApp->text(), UiText::tr("Show results in Ranslator"));
             QVERIFY(!inApp->isChecked());
             QVERIFY(privacy->text().contains("Ctrl+V"));
@@ -7195,10 +7383,12 @@ class UiTests : public QObject {
                 collect(candidate);
             QCOMPARE(candidate["modes"].toObject()["visual_search"].toObject()["results_in_app"],
                      QJsonValue(true));
-            clear->click();
-            QCOMPARE(views.cleared, 1);
-            QCOMPARE(clear->text(), UiText::tr("Search data cleared"));
-            QVERIFY(!clear->isEnabled());
+            if (built) {
+                clear->click();
+                QCOMPARE(views.cleared, 1);
+                QCOMPARE(clear->text(), UiText::tr("Search data cleared"));
+                QVERIFY(!clear->isEnabled());
+            }
         }
         // Unset in the saved settings: on.
         FakeSearchViews views;
@@ -7223,7 +7413,7 @@ class UiTests : public QObject {
             auto config = defaults();
             config["appearance"] = dark ? "dark" : "light";
             Design::configure(config);
-            VisualSearchHost host;
+            VisualSearchHost host({{"results_in_app", false}});
             VisualSearch::captured(visualSearchScreen({2880, 1800}), nullptr);
             auto *overlay = VisualSearch::overlay();
             overlay->setProperty("designPreview", true);
@@ -9433,7 +9623,14 @@ class UiTests : public QObject {
         filter->click();
         QVERIFY(!starred->isChecked());
         reply(searches);
-        // Choosing one reopens it: without WebEngine, its results open in the browser.
+        // Choosing one reopens it: with results_in_app off, its results open in the browser.
+        const auto savedHost = Modes::host();
+        auto browserHost = savedHost;
+        browserHost.config = [] {
+            return QJsonObject{
+                {"modes", QJsonObject{{"visual_search", QJsonObject{{"results_in_app", false}}}}}};
+        };
+        Modes::setHost(browserHost);
         QList<QUrl> opened;
         const auto previous = VisualSearch::openUrl;
         VisualSearch::openUrl = [&opened](const QUrl &url) {
@@ -9443,6 +9640,7 @@ class UiTests : public QObject {
         const QRect first = list->visualRect(list->model()->index(0, 0));
         QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, first.center() + QPoint(-60, 10));
         VisualSearch::openUrl = previous;
+        Modes::setHost(savedHost);
         QVERIFY(!panel->isVisible());
         QCOMPARE(opened, QList<QUrl>{QUrl(bing)});
 
@@ -10744,6 +10942,204 @@ class UiTests : public QObject {
         QCOMPARE(model->text(), QString("/synthetic/models/ggml-base.bin"));
     }
     // ==== End of file chooser tests ==============================================================
+
+    void network_settings_page_saves_proxy_and_tests_connection() {
+        auto config = defaults();
+        Window window(config, true);
+        named(&window, "Open settings")->click();
+        auto *dialog = window.findChild<QDialog *>();
+        QVERIFY(dialog != nullptr);
+        named(dialog, "Network")->click();
+        auto shown = [dialog](QWidget *w) { return w->isVisibleTo(dialog); };
+        auto *mode = dialog->findChild<QComboBox *>("networkProxyMode");
+        auto *url = dialog->findChild<QLineEdit *>("networkProxyUrl");
+        auto *user = dialog->findChild<QLineEdit *>("networkProxyUser");
+        auto *pwField = dialog->findChild<QWidget *>("networkProxyPasswordField");
+        auto *pw = dialog->findChild<QLineEdit *>("networkProxyPassword");
+        auto *noProxy = dialog->findChild<QLineEdit *>("networkNoProxy");
+        auto *testBtn = dialog->findChild<QPushButton *>("networkTestButton");
+        auto *testStatus = dialog->findChild<QLabel *>("networkTestStatus");
+        QVERIFY(mode && url && user && pwField && pw && noProxy && testBtn && testStatus);
+        // Default mode is system: manual fields hidden, bypass list visible.
+        QCOMPARE(mode->currentData().toString(), QString("system"));
+        QVERIFY(!shown(url) && !shown(user) && !shown(pwField) && shown(noProxy));
+        // None mode hides bypass list too.
+        mode->setCurrentIndex(mode->findData("none"));
+        QVERIFY(!shown(url) && !shown(noProxy));
+        // Manual mode shows URL, credentials, and bypass list.
+        mode->setCurrentIndex(mode->findData("manual"));
+        QVERIFY(shown(url) && shown(user) && shown(pwField) && shown(noProxy));
+        url->setText("socks5://127.0.0.1:7891");
+        user->setText("proxyuser");
+        pw->setText("top-secret-pw");
+        QCOMPARE(pw->echoMode(), QLineEdit::Password);
+
+        // Test connection sends network_test with override password and shows results.
+        testBtn->click();
+        QCOMPARE(sent["type"].toString(), QString("network_test"));
+        QCOMPARE(sent["network"].toObject()["proxy_url"].toString(),
+                 QString("socks5://127.0.0.1:7891"));
+        QCOMPARE(sent["network"].toObject()["proxy_password"].toString(), QString());
+        QCOMPARE(sent["proxy_password_override"].toString(), QString("top-secret-pw"));
+        window.receive({{"type", "network_test_result"},
+                        {"id", sent["id"]},
+                        {"ok", true},
+                        {"results", QJsonArray{QJsonObject{{"name", "Google Translate"},
+                                                           {"ok", true},
+                                                           {"ms", 42},
+                                                           {"detail", "Reachable via proxy (42 ms)"}}}}});
+        QVERIFY(testBtn->isEnabled());
+        QVERIFY(testStatus->text().contains("Google Translate"));
+        QVERIFY(testStatus->text().contains("42 ms"));
+
+        // Save sends proxy password ONLY in secret_updates, never inside config.network.
+        named(dialog, "Save")->click();
+        QCOMPARE(sent["type"].toString(), QString("save_config"));
+        const auto savedNet = sent["config"].toObject()["network"].toObject();
+        QCOMPARE(savedNet["proxy_mode"].toString(), QString("manual"));
+        QCOMPARE(savedNet["proxy_url"].toString(), QString("socks5://127.0.0.1:7891"));
+        QCOMPARE(savedNet["proxy_password"].toString(), QString());
+        const auto updates = sent["secret_updates"].toObject();
+        QCOMPARE(updates["network/proxy_password"].toObject()["action"].toString(), QString("set"));
+        QCOMPARE(updates["network/proxy_password"].toObject()["value"].toString(),
+                 QString("top-secret-pw"));
+
+        auto ack = sent["config"].toObject();
+        auto ackNet = ack["network"].toObject();
+        ackNet["proxy_password_storage"] = "keyring";
+        ack["network"] = ackNet;
+        window.receive({{"type", "config_saved"}, {"config", ack}});
+        QVERIFY(pw->text().isEmpty());
+        QVERIFY(dialog->findChild<QLabel *>("networkProxyPasswordStatus")
+                    ->text()
+                    .contains("keyring", Qt::CaseInsensitive));
+        // Qt application proxy was updated to SOCKS5 on 127.0.0.1:7891.
+        QCOMPARE(QNetworkProxy::applicationProxy().type(), QNetworkProxy::Socks5Proxy);
+        QCOMPARE(QNetworkProxy::applicationProxy().hostName(), QString("127.0.0.1"));
+        QCOMPARE(QNetworkProxy::applicationProxy().port(), quint16(7891));
+        QNetworkProxy::setApplicationProxy(QNetworkProxy(QNetworkProxy::DefaultProxy));
+        dialog->close();
+    }
+    void update_notifications_show_banner_dialog_skip_and_settings_controls() {
+        QList<QUrl> opened;
+        const auto previousOpen = openExternalUrl;
+        const auto restoreOpen =
+            qScopeGuard([previousOpen] { openExternalUrl = previousOpen; });
+        openExternalUrl = [&opened](const QUrl &url) {
+            opened << url;
+            return true;
+        };
+
+        auto cfg = defaults();
+        cfg["_app_version"] = "0.3.0-beta.1";
+        cfg["_install_kind"] = "appimage";
+        cfg["check_updates"] = true;
+        Window window(cfg, true);
+        auto *banner = window.findChild<QPushButton *>("updateBanner");
+        QVERIFY(banner && !banner->isVisible());
+
+        // Up to date: no banner on main window.
+        window.receive({{"type", "update_status"},
+                        {"state", "up_to_date"},
+                        {"current", "0.3.0-beta.1"},
+                        {"manual", false}});
+        QVERIFY(!banner->isVisible());
+
+        // Foreign release URL is rejected by UI too.
+        window.receive({{"type", "update_status"},
+                        {"state", "available"},
+                        {"current", "0.3.0-beta.1"},
+                        {"latest", "9.9.9"},
+                        {"url", "https://evil.example/releases/v9.9.9"},
+                        {"notes", "Bad"},
+                        {"manual", false}});
+        QVERIFY(!banner->isVisible());
+
+        // Valid update shows quiet pill and opens What's New dialog with plain-text notes.
+        const QString releaseUrl =
+            "https://github.com/ayovu/ranslator-screen-translator/releases/tag/v0.3.1";
+        window.receive({{"type", "update_status"},
+                        {"state", "available"},
+                        {"current", "0.3.0-beta.1"},
+                        {"latest", "0.3.1"},
+                        {"url", releaseUrl},
+                        {"notes", "Added proxy support and secure keyring storage."},
+                        {"manual", false}});
+        QVERIFY(banner->isVisibleTo(&window));
+        QCOMPARE(banner->text(), UiText::tr("Update %1 available").arg("0.3.1"));
+
+        banner->click();
+        QPointer<QDialog> dlg = window.findChild<QDialog *>("updateDialog");
+        QVERIFY(dlg && dlg->isVisible());
+        QCOMPARE(dlg->findChild<QLabel *>("updateDialogHeading")->text(),
+                 UiText::tr("Ranslator %1 → %2").arg("0.3.0-beta.1", "0.3.1"));
+        QCOMPARE(dlg->findChild<QPlainTextEdit *>("updateDialogNotes")->toPlainText(),
+                 QString("Added proxy support and secure keyring storage."));
+        QVERIFY(dlg->findChild<QLabel *>("updateDialogInstallHint")->text().contains("GitHub"));
+
+        dlg->findChild<QPushButton *>("updateOpenRelease")->click();
+        QCOMPARE(opened, QList<QUrl>{QUrl(releaseUrl)});
+
+        // Skipping suppresses the version and closes the dialog.
+        dlg->findChild<QPushButton *>("updateSkipVersion")->click();
+        QCOMPARE(sent["type"].toString(), QString("update_skip"));
+        QCOMPARE(sent["version"].toString(), QString("0.3.1"));
+        QVERIFY(!banner->isVisible());
+        QTRY_VERIFY(!dlg);
+
+        // Settings → Startup → Updates controls & manual check.
+        QPointer<QDialog> settings = openSettingsDialog(window);
+        QVERIFY(settings);
+        auto *startupNav = named(settings, UiText::tr("Startup"));
+        QVERIFY(startupNav);
+        startupNav->click();
+        auto *toggle = settings->findChild<QCheckBox *>("checkUpdatesToggle");
+        auto *checkBtn = settings->findChild<QPushButton *>("settingsUpdateCheck");
+        auto *statusLbl = settings->findChild<QLabel *>("settingsUpdateStatus");
+        QVERIFY(toggle && checkBtn && statusLbl);
+        QVERIFY(toggle->isChecked());
+        QVERIFY(statusLbl->text().contains("0.3.0-beta.1"));
+
+        checkBtn->click();
+        QCOMPARE(sent["type"].toString(), QString("update_check"));
+        window.receive({{"type", "update_status"},
+                        {"state", "error"},
+                        {"current", "0.3.0-beta.1"},
+                        {"manual", true},
+                        {"error", "Could not check for updates right now."}});
+        QVERIFY(checkBtn->isEnabled());
+        QCOMPARE(statusLbl->text(), QString("Could not check for updates right now."));
+        QVERIFY(!banner->isVisible());
+
+        // Turning off automatic update checks saves check_updates = false.
+        toggle->setChecked(false);
+        named(settings, "Save")->click();
+        QCOMPARE(sent["type"].toString(), QString("save_config"));
+        QCOMPARE(sent["config"].toObject()["check_updates"].toBool(true), false);
+        QVERIFY(!sent["config"].toObject().contains("_app_version"));
+        QVERIFY(!sent["config"].toObject().contains("_install_kind"));
+        settings->close();
+
+        // Package-manager installation shows package-manager guidance in the update dialog.
+        auto pmCfg = defaults();
+        pmCfg["_app_version"] = "0.3.0";
+        pmCfg["_install_kind"] = "package_manager";
+        Window pmWindow(pmCfg, true);
+        pmWindow.receive({{"type", "update_status"},
+                          {"state", "available"},
+                          {"current", "0.3.0"},
+                          {"latest", "0.3.1"},
+                          {"url", releaseUrl},
+                          {"notes", "Bug fixes"},
+                          {"manual", false}});
+        pmWindow.findChild<QPushButton *>("updateBanner")->click();
+        QPointer<QDialog> pmDlg = pmWindow.findChild<QDialog *>("updateDialog");
+        QVERIFY(pmDlg);
+        QVERIFY(pmDlg->findChild<QLabel *>("updateDialogInstallHint")
+                    ->text()
+                    .contains("package manager", Qt::CaseInsensitive));
+        pmDlg->close();
+    }
 };
 QTEST_MAIN(UiTests)
 #include "ui.moc"

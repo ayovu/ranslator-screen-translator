@@ -88,9 +88,18 @@ pub(crate) fn translate(
             encode_segment(&target),
             encode_segment(piece)
         );
-        let response = http::send_with(
+        let (agent, via_proxy) = http::agent_for(&url)?;
+        let response = http::send_proxied(
+            via_proxy,
             cancel,
-            || http::get(&url, timeout).call(),
+            || {
+                agent
+                    .get(&url)
+                    .config()
+                    .timeout_global(Some(std::time::Duration::from_secs(timeout)))
+                    .build()
+                    .call()
+            },
             |error| failure(base, error),
         )?;
         let (text, language) = parse(&http::read_json(NAME, response)?)?;

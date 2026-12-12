@@ -11,6 +11,7 @@
     "--socket=fallback-x11",
     "--device=dri",
     "--talk-name=org.freedesktop.Flatpak",
+    "--talk-name=org.freedesktop.secrets",
     "--talk-name=org.a11y.Bus",
     "--filesystem=xdg-run/at-spi:ro",
     "--talk-name=org.kde.kglobalaccel",

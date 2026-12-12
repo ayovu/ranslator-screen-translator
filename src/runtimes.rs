@@ -172,6 +172,11 @@ pub fn translate(
     command
         .env("RANSLATOR_SOURCE", source)
         .env("RANSLATOR_TARGET", target);
+    // Forward passwordless proxy settings so CLI runtimes work behind local proxies (Clash/v2ray)
+    // without ever leaking proxy passwords via child env or flatpak-spawn argv.
+    for (name, value) in crate::provider::http::safe_cli_env() {
+        command.env(name, value);
+    }
     // Keep coding agents away from the user's project context. Custom commands retain
     // their existing working-directory and raw-stdin behavior.
     let directory = host::workspace()?;

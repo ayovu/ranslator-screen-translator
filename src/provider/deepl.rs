@@ -66,7 +66,7 @@ pub(crate) fn translate(
     target: &str,
     cancel: &Cancellation,
 ) -> Result<Fetched> {
-    let key = config.key();
+    let key = config.resolve_key()?;
     if key.trim().is_empty() {
         bail!(
             "Enter your DeepL API key in Settings → Translation, or choose Google Translate for translation without an account."
@@ -81,10 +81,16 @@ pub(crate) fn translate(
     if !config.formality.is_empty() {
         body["formality"] = json!(config.formality);
     }
-    let response = http::send_with(
+    let (agent, via_proxy) = http::agent_for(&url)?;
+    let response = http::send_proxied(
+        via_proxy,
         cancel,
         || {
-            http::post(&url, timeout)
+            agent
+                .post(&url)
+                .config()
+                .timeout_global(Some(std::time::Duration::from_secs(timeout)))
+                .build()
                 .header("Authorization", &format!("DeepL-Auth-Key {}", key.trim()))
                 .send_json(&body)
         },

@@ -13,7 +13,7 @@ use std::{
 pub mod chunk;
 pub mod deepl;
 pub mod google;
-pub(crate) mod http;
+pub mod http;
 pub mod libretranslate;
 pub mod lingva;
 pub mod mymemory;
@@ -220,10 +220,13 @@ fn send_json(
     cancel: &Cancellation,
 ) -> Result<http::Response> {
     validate_endpoint(url)?;
-    http::send_with(
+    let (_, via_proxy) = http::agent_for(url)?;
+    http::send_proxied(
+        via_proxy,
         cancel,
         || {
-            let mut request = http::post(url, timeout);
+            let (mut request, _) =
+                http::post(url, timeout).map_err(|_| ureq::Error::InvalidProxyUrl)?;
             if !key.is_empty() {
                 request = request.header("Authorization", &format!("Bearer {key}"));
             }
@@ -310,22 +313,26 @@ pub fn models(config: &Config) -> Result<Vec<String>> {
         config.endpoint.trim_end_matches('/')
     };
     validate_endpoint(base)?;
-    let mut request = http::get(
+    let (mut request, via_proxy) = http::get(
         &format!("{base}{}", if ollama { "/api/tags" } else { "/models" }),
         MODEL_LIST_TIMEOUT,
-    );
+    )?;
     // Automatic mode only probes the local runtime, never forwarding a saved remote key.
     let key = if config.provider == "auto" {
         String::new()
     } else {
-        config.key()
+        (*config.resolve_key()?).clone()
     };
     if !key.is_empty() {
         request = request.header("Authorization", format!("Bearer {key}"));
     }
-    let mut response = request.call().map_err(|_| anyhow::anyhow!(
-        "Could not list models. Check that the runtime is running and the URL and credentials are correct."
-    ))?;
+    let mut response = request.call().map_err(|error| {
+        http::proxy_error(&error, via_proxy).unwrap_or_else(|| {
+            anyhow::anyhow!(
+                "Could not list models. Check that the runtime is running and the URL and credentials are correct."
+            )
+        })
+    })?;
     let value: Value = response
         .body_mut()
         .with_config()
@@ -415,8 +422,8 @@ pub fn warm_up(resolved: &Config) -> Result<bool> {
     };
     validate_endpoint(&base)?;
     let running: Option<Value> = http::get(&format!("{base}/api/ps"), MODEL_LIST_TIMEOUT)
-        .call()
         .ok()
+        .and_then(|(req, _)| req.call().ok())
         .and_then(|mut response| {
             response
                 .body_mut()
@@ -441,9 +448,10 @@ pub fn warm_up(resolved: &Config) -> Result<bool> {
     // Remembered first: quitting while the model loads still unloads it.
     loaded(&base, &model, resolved);
     let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let key = resolved.resolve_key()?;
     post(
         &format!("{base}/api/generate"),
-        &resolved.key(),
+        &key,
         &json!({"model": model, "keep_alive": keep_alive(resolved)}),
         resolved.timeout_seconds,
         &cancel,
@@ -488,6 +496,7 @@ pub fn resolve_auto(config: &Config) -> Config {
             resolved.model = model.clone();
             resolved.endpoint = local_ollama(config);
             resolved.api_key.clear();
+            resolved.api_key_storage = crate::secrets::SecretStorage::None;
             resolved.api_key_env.clear();
         } else {
             resolved = automatic_online(&resolved, AUTOMATIC_ONLINE[0]);
@@ -504,6 +513,7 @@ fn automatic_online(config: &Config, provider: &str) -> Config {
     online.endpoint.clear();
     online.model.clear();
     online.api_key.clear();
+    online.api_key_storage = crate::secrets::SecretStorage::None;
     online.api_key_env.clear();
     online.formality.clear();
     online.email.clear();
@@ -841,18 +851,13 @@ fn fetch(
             } else {
                 body["temperature"] = json!(0.1);
             }
+            let key = config.resolve_key()?;
             let value = if ollama {
-                ollama_chat(
-                    &format!("{base}/api/chat"),
-                    &config.key(),
-                    &body,
-                    timeout,
-                    cancel,
-                )?
+                ollama_chat(&format!("{base}/api/chat"), &key, &body, timeout, cancel)?
             } else {
                 post(
                     &format!("{base}/chat/completions"),
-                    &config.key(),
+                    &key,
                     &body,
                     timeout,
                     cancel,

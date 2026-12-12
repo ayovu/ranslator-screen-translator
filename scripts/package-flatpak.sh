@@ -22,7 +22,7 @@ cp -a "$appdir/usr/." "$stage/files/"
 install -Dm755 packaging/flatpak/ranslator-launch "$stage/files/bin/ranslator-launch"
 install -Dm644 assets/io.github.ranslator.Ranslator.metainfo.xml "$stage/files/share/metainfo/io.github.ranslator.Ranslator.metainfo.xml"
 sed -i 's/Exec=ranslator/Exec=ranslator-launch/g' "$stage/files/share/applications/io.github.ranslator.Ranslator.desktop"
-flatpak build-finish "$stage" --command=ranslator-launch --sdk="org.freedesktop.Sdk/$(uname -m)/$branch" --share=network --share=ipc --socket=wayland --socket=fallback-x11 --device=dri --talk-name=org.freedesktop.Flatpak --talk-name=org.a11y.Bus --filesystem=xdg-run/at-spi:ro --talk-name=org.kde.kglobalaccel --talk-name=org.kde.KWin --talk-name=org.kde.StatusNotifierWatcher --talk-name=io.github.ranslator.Ranslator.Desktop --own-name=io.github.ranslator.Ranslator.Integration
+flatpak build-finish "$stage" --command=ranslator-launch --sdk="org.freedesktop.Sdk/$(uname -m)/$branch" --share=network --share=ipc --socket=wayland --socket=fallback-x11 --device=dri --talk-name=org.freedesktop.Flatpak --talk-name=org.freedesktop.secrets --talk-name=org.a11y.Bus --filesystem=xdg-run/at-spi:ro --talk-name=org.kde.kglobalaccel --talk-name=org.kde.KWin --talk-name=org.kde.StatusNotifierWatcher --talk-name=io.github.ranslator.Ranslator.Desktop --own-name=io.github.ranslator.Ranslator.Integration
 # The runtime must provide the host command bridge used by local CLI runtimes.
 flatpak build --with-appdir --runtime "$stage" sh -c 'command -v flatpak-spawn >/dev/null'
 # Verify the packaged runtime, loader, OCR executable and model before export.

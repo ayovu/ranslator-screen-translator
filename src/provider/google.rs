@@ -62,9 +62,12 @@ pub(crate) fn request(
     // The shared agent reuses the TLS connection for the next translation and dictionary
     // lookup, and never follows redirects, so a `/sorry/` redirect is seen instead of fetching
     // the CAPTCHA page.
-    let mut response = http::send(NAME, cancel, || {
-        let mut request = http::post(endpoint, timeout)
+    let (agent, via_proxy) = http::agent_for(endpoint)?;
+    let mut response = http::send(NAME, via_proxy, cancel, || {
+        let mut request = agent
+            .post(endpoint)
             .config()
+            .timeout_global(Some(Duration::from_secs(timeout)))
             .http_status_as_error(false)
             .build()
             .query("client", "gtx");

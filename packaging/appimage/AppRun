@@ -5,7 +5,7 @@ appdir="$(dirname "$(readlink -f "$0")")"
 # Spectacle, CLI translators) must not load the bundle's older libraries. Record the values
 # replaced below; native/desktop.cpp and src/host.rs restore them for those programs. A variable
 # that was unset has no RANSLATOR_HOST_ entry.
-for name in PATH LD_LIBRARY_PATH QT_PLUGIN_PATH QT_QPA_PLATFORM_PLUGIN_PATH QT_QPA_PLATFORMTHEME; do
+for name in PATH LD_LIBRARY_PATH QT_PLUGIN_PATH QT_QPA_PLATFORM_PLUGIN_PATH QT_QPA_PLATFORMTHEME QTWEBENGINEPROCESS_PATH QTWEBENGINE_RESOURCES_PATH QTWEBENGINE_LOCALES_PATH; do
     unset "RANSLATOR_HOST_$name"
     if [ "${!name+set}" = set ]; then
         export "RANSLATOR_HOST_$name=${!name}"
@@ -17,6 +17,11 @@ export LD_LIBRARY_PATH="$appdir/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export QT_PLUGIN_PATH="$appdir/usr/plugins"
 export QT_QPA_PLATFORM_PLUGIN_PATH="$appdir/usr/plugins/platforms"
 export RANSLATOR_TESSDATA="$appdir/usr/share/ranslator/tessdata"
+if [ -x "$appdir/usr/libexec/QtWebEngineProcess" ]; then
+    export QTWEBENGINEPROCESS_PATH="$appdir/usr/libexec/QtWebEngineProcess"
+    export QTWEBENGINE_RESOURCES_PATH="$appdir/usr/share/qt6/resources"
+    export QTWEBENGINE_LOCALES_PATH="$appdir/usr/share/qt6/translations/qtwebengine_locales"
+fi
 # Use bundled Qt plugins, not the host's ABI-specific KDE platform theme plugin.
 unset QT_QPA_PLATFORMTHEME
 exec "$appdir/usr/bin/ranslator" "$@"

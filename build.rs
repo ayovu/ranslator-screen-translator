@@ -18,16 +18,16 @@ fn main() {
     if release_bundle {
         native.define("RANSLATOR_REQUIRE_LINUX_INTEGRATIONS", "ON");
     }
-    // Search area results in a Ranslator window, with Qt WebEngine when CMake finds it.
-    // RANSLATOR_WEBENGINE=0 turns it off; release bundles do (WebEngine is about 280 MB). The
-    // value is always passed, so a changed variable reconfigures a cached build.
+    // Search area results in a Ranslator panel with Qt WebEngine when CMake finds it.
+    // RANSLATOR_WEBENGINE=0 turns it off for a smaller build without Chromium. The value is
+    // always passed, so a changed variable reconfigures a cached build.
     println!("cargo:rerun-if-env-changed=RANSLATOR_WEBENGINE");
     let webengine = match std::env::var("RANSLATOR_WEBENGINE") {
         Ok(value) => !matches!(
             value.trim().to_ascii_lowercase().as_str(),
             "0" | "off" | "no" | "false"
         ),
-        Err(_) => !release_bundle,
+        Err(_) => true,
     };
     native.define("RANSLATOR_WEBENGINE", if webengine { "ON" } else { "OFF" });
     let dst = native.build();

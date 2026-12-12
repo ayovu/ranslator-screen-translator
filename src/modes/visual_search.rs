@@ -452,31 +452,37 @@ pub fn upload_at(
         .into());
     }
     let (url, content_type, body) = upload_request(engine, origin, image);
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    let (agent, via_proxy) =
+        crate::provider::http::agent_for(&url).map_err(|error| UploadError {
+            network: true,
+            error,
+        })?;
+    let mut response = agent
+        .post(&url)
+        .config()
         .timeout_global(Some(timeout))
         .max_redirects(0)
         .http_status_as_error(false)
         .user_agent(USER_AGENT)
         .build()
-        .into();
-    let mut response = agent
-        .post(&url)
         .header("Content-Type", &content_type)
         .header("Origin", origin)
         .header("Referer", &format!("{origin}/"))
         .send(&body[..])
         .map_err(|error| UploadError {
             network: true,
-            error: match error {
-                ureq::Error::Timeout(_) => anyhow!(
-                    "{} did not answer in time. Check the network and retry.",
-                    engine_name(engine)
-                ),
-                _ => anyhow!(
-                    "Could not reach {}. Check the network connection and retry.",
-                    engine_name(engine)
-                ),
-            },
+            error: crate::provider::http::proxy_error(&error, via_proxy).unwrap_or_else(|| {
+                match error {
+                    ureq::Error::Timeout(_) => anyhow!(
+                        "{} did not answer in time. Check the network and retry.",
+                        engine_name(engine)
+                    ),
+                    _ => anyhow!(
+                        "Could not reach {}. Check the network connection and retry.",
+                        engine_name(engine)
+                    ),
+                }
+            }),
         })?;
     let status = response.status().as_u16();
     let location = response

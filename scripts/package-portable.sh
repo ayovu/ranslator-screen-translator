@@ -22,7 +22,7 @@ fi
     -e RANSLATOR_APPDIR=/src/build/portable/AppDir \
     -e RANSLATOR_DIST_DIR=/src/dist/portable \
     -e RANSLATOR_REQUIRE_LINUX_INTEGRATIONS=1 \
-    -e RANSLATOR_WEBENGINE=0 \
+    -e RANSLATOR_WEBENGINE="${RANSLATOR_WEBENGINE:-0}" \
     -e RANSLATOR_GLIBC_MAX=2.35 \
     -e QMAKE=/opt/ranslator/bin/qmake \
     "$image" bash -ec '
@@ -30,9 +30,14 @@ fi
         python3 scripts/update-translations.py check
         python3 -m unittest discover -s tests -p test_translations.py
         cargo test --locked --all-targets
+        webengine_flag=OFF
+        case "${RANSLATOR_WEBENGINE:-0}" in
+            0 | [Oo][Ff][Ff] | [Nn][Oo] | [Ff][Aa][Ll][Ss][Ee]) webengine_flag=OFF ;;
+            *) webengine_flag=ON ;;
+        esac
         cmake -S native -B build/portable/native-tests \
             -DRANSLATOR_FONT_TESTS=ON -DRANSLATOR_UI_TESTS=ON -DRANSLATOR_AUTOSTART_TESTS=ON \
-            -DRANSLATOR_WEBENGINE=OFF
+            "-DRANSLATOR_WEBENGINE=$webengine_flag"
         cmake --build build/portable/native-tests --target font_probe ui_tests autostart_tests appearance_tests desktop_tests dictate_tests --parallel 2
         ctest --test-dir build/portable/native-tests --output-on-failure
         scripts/package-appimage.sh

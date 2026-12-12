@@ -38,6 +38,8 @@ if shutil.which('pacman'):
         if result.returncode == 0:
             owners.update(result.stdout.splitlines())
     owners.update(['tesseract', 'qt6-base', 'qt6-wayland'])
+    if (appdir / 'usr/lib/libQt6WebEngineCore.so.6').exists():
+        owners.add('qt6-webengine')
     records = []
     for owner in sorted(owners):
         info = subprocess.run(['pacman', '-Qi', owner], capture_output=True, text=True)

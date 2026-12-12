@@ -67,15 +67,10 @@ if(RANSLATOR_QT_MULTIMEDIA)
     message(STATUS "Qt Multimedia not found; dictation records with pw-record, parecord or arecord")
   endif()
 endif()
-# Search area shows image search results in a Ranslator window when Qt WebEngine is found
-# (source builds). WebEngine is Chromium, about 280 MB, so release bundles configure
-# -DRANSLATOR_WEBENGINE=OFF (build.rs: RANSLATOR_WEBENGINE=0) and keep opening the browser.
-if(RANSLATOR_REQUIRE_LINUX_INTEGRATIONS)
-  set(RANSLATOR_WEBENGINE_DEFAULT OFF)
-else()
-  set(RANSLATOR_WEBENGINE_DEFAULT ON)
-endif()
-option(RANSLATOR_WEBENGINE "Show Search area results in a window with Qt WebEngine when found" ${RANSLATOR_WEBENGINE_DEFAULT})
+# Search area shows image search results inside Ranslator when Qt WebEngine is found.
+# Configure with -DRANSLATOR_WEBENGINE=OFF (build.rs: RANSLATOR_WEBENGINE=0) for a smaller build
+# without Chromium; the panel still opens and offers Open in browser.
+option(RANSLATOR_WEBENGINE "Show Search area results in a window with Qt WebEngine when found" ON)
 set(RANSLATOR_WEBENGINE_SOURCES)
 if(RANSLATOR_WEBENGINE)
   find_package(Qt6 6.4 QUIET COMPONENTS WebEngineWidgets)
@@ -156,6 +151,9 @@ endif()
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/link-libraries.txt" CONTENT "${LINKS}")
 install(TARGETS ranslator_ui ARCHIVE DESTINATION lib)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/link-libraries.txt" DESTINATION lib)
+if(RANSLATOR_WEBENGINE_MODULE)
+  install(TARGETS ranslator_search_view LIBRARY DESTINATION lib)
+endif()
 
 option(RANSLATOR_PORTAL_TESTS "Build isolated D-Bus portal integration tests" OFF)
 if(RANSLATOR_PORTAL_TESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")

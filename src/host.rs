@@ -155,7 +155,12 @@ fn host_environment(
     };
     let recorded = var("RANSLATOR_BUNDLE").is_some_and(|directory| !directory.is_empty());
     let mut changes = vec![];
-    for name in BUNDLE_PATHS.into_iter().chain(["QT_QPA_PLATFORMTHEME"]) {
+    for name in BUNDLE_PATHS.into_iter().chain([
+        "QT_QPA_PLATFORMTHEME",
+        "QTWEBENGINEPROCESS_PATH",
+        "QTWEBENGINE_RESOURCES_PATH",
+        "QTWEBENGINE_LOCALES_PATH",
+    ]) {
         let record = format!("RANSLATOR_HOST_{name}");
         if let Some(original) = var(&record) {
             changes.push((name.to_owned(), Some(original)));

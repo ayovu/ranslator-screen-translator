@@ -12,6 +12,9 @@ namespace SearchPanel {
 QString phoneUserAgent(const QString &agent) { return host->phoneUserAgent(agent); }
 QString acceptLanguage(const QString &locale) { return host->acceptLanguage(locale); }
 void releaseViews() { host->releaseViews(); }
+bool readProxyCredentials(QString &user, QString &password) {
+    return host->proxyCredentials && host->proxyCredentials(user, password);
+}
 } // namespace SearchPanel
 
 namespace I18n {

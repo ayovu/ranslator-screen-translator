@@ -179,9 +179,12 @@ fn request(
 ) -> Result<(Vec<String>, Option<String>)> {
     // The shared agent never follows redirects, so a CAPTCHA redirect is seen instead of
     // fetching that page.
-    let mut response = http::send(NAME, cancel, || {
-        let mut request = http::get(endpoint, timeout)
+    let (agent, via_proxy) = http::agent_for(endpoint)?;
+    let mut response = http::send(NAME, via_proxy, cancel, || {
+        let mut request = agent
+            .get(endpoint)
             .config()
+            .timeout_global(Some(std::time::Duration::from_secs(timeout)))
             .http_status_as_error(false)
             .build()
             .query("translateMode", "context")
@@ -192,8 +195,8 @@ fn request(
         for line in lines {
             request = request.query("text", escape(line));
         }
-        // Client errors explain themselves in the body; server errors are retried once.
-        http::keep_status(request.call(), |status| status < 500)
+        // Client errors explain themselves in the body; 407 belongs to the proxy, 5xx retries once.
+        http::keep_status(request.call(), |status| status < 500 && status != 407)
     })?;
     let status = response.status().as_u16();
     let location = response

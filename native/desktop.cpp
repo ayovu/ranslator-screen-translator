@@ -39,7 +39,9 @@ QProcessEnvironment hostEnvironment(const QProcessEnvironment &environment) {
         return environment;
     auto host = environment;
     const bool recorded = environment.contains("RANSLATOR_BUNDLE");
-    for (const auto &name : pathLists + QStringList{"QT_QPA_PLATFORMTHEME"}) {
+    for (const auto &name :
+         pathLists + QStringList{"QT_QPA_PLATFORMTHEME", "QTWEBENGINEPROCESS_PATH",
+                                 "QTWEBENGINE_RESOURCES_PATH", "QTWEBENGINE_LOCALES_PATH"}) {
         if (environment.contains(recordedPrefix + name)) {
             host.insert(name, environment.value(recordedPrefix + name));
         } else if (recorded) {

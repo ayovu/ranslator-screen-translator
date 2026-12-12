@@ -1,12 +1,14 @@
 use ranslator::{
     config::Config,
-    dictionary, history, ocr, packs,
+    dictionary, history, network, ocr, packs,
     process::Cancellation,
-    provider, snapshot,
+    provider, secrets, snapshot,
     state::{ListenMode, SelectionState, TapCounter, canonical_modifier},
+    updates,
 };
 use serde_json::{Value, json};
 use std::{
+    collections::BTreeMap,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -652,6 +654,25 @@ pub fn run(config: Config, tx: Sender<Event>, rx: Receiver<Event>) {
                         "ready" => {
                             app.resolve();
                             ocr::warm_up(&app.config);
+                            if app.config.check_updates {
+                                let cached = updates::cached_status(
+                                    env!("CARGO_PKG_VERSION"),
+                                    &updates::state_path(),
+                                );
+                                crate::emit(cached.to_message());
+                                if std::env::var_os("RANSLATOR_NO_UPDATE_CHECK").is_none() {
+                                    let stop = app.packs_cancel.clone();
+                                    std::thread::spawn(move || {
+                                        if settle(
+                                            &stop,
+                                            Duration::from_secs(updates::STARTUP_DELAY_SECS),
+                                        ) && let Some(status) = updates::check_updates(false)
+                                        {
+                                            crate::emit(status.to_message());
+                                        }
+                                    });
+                                }
+                            }
                             #[cfg(target_os = "linux")]
                             if std::env::var_os("WAYLAND_DISPLAY").is_some() {
                                 let keys = tx.clone();
@@ -699,9 +720,30 @@ pub fn run(config: Config, tx: Sender<Event>, rx: Receiver<Event>) {
                         }
                         "list_models" => {
                             let id = value["id"].as_u64().unwrap_or(0);
-                            if let Ok(config) =
+                            if let Ok(mut config) =
                                 serde_json::from_value::<Config>(value["config"].clone())
                             {
+                                if let Some(override_key) =
+                                    value["api_key_override"].as_str().filter(|k| !k.is_empty())
+                                {
+                                    config.api_key = override_key.into();
+                                    config.api_key_storage = secrets::SecretStorage::None;
+                                } else if value["api_key_cleared"].as_bool() == Some(true) {
+                                    config.api_key.clear();
+                                    config.api_key_storage = secrets::SecretStorage::None;
+                                } else if config.api_key.is_empty() {
+                                    let profile_key = config.active_profile_key();
+                                    if app.config.active_profile_key() == profile_key {
+                                        config.api_key = app.config.api_key.clone();
+                                        config.api_key_storage =
+                                            app.config.effective_api_key_storage();
+                                    } else if let Some(saved) =
+                                        app.config.provider_profiles.get(&profile_key)
+                                    {
+                                        config.api_key = saved.api_key.clone();
+                                        config.api_key_storage = saved.effective_api_key_storage();
+                                    }
+                                }
                                 app.models.submit(id, config);
                                 app.dispatch_models();
                             } else {
@@ -840,29 +882,122 @@ pub fn run(config: Config, tx: Sender<Event>, rx: Receiver<Event>) {
                                 );
                             }
                         }
+                        "update_check" => {
+                            crate::emit(json!({
+                                "type": "update_status",
+                                "state": "checking",
+                                "current": env!("CARGO_PKG_VERSION"),
+                                "manual": true,
+                            }));
+                            std::thread::spawn(|| {
+                                if let Some(status) = updates::check_updates(true) {
+                                    crate::emit(status.to_message());
+                                }
+                            });
+                        }
+                        "update_skip" => {
+                            if let Some(version) = value["version"].as_str() {
+                                let status = updates::skip_version(
+                                    &updates::state_path(),
+                                    env!("CARGO_PKG_VERSION"),
+                                    version,
+                                );
+                                crate::emit(status.to_message());
+                            }
+                        }
+                        "network_test" => {
+                            let id = value["id"].as_u64().unwrap_or(0);
+                            let mut candidate_net =
+                                serde_json::from_value::<network::NetworkConfig>(
+                                    value["network"].clone(),
+                                )
+                                .unwrap_or_else(|_| app.config.network.clone());
+                            if let Some(override_pw) = value["proxy_password_override"]
+                                .as_str()
+                                .filter(|p| !p.is_empty())
+                            {
+                                candidate_net.proxy_password = override_pw.into();
+                                candidate_net.proxy_password_storage = secrets::SecretStorage::None;
+                            } else if value["proxy_password_cleared"].as_bool() == Some(true) {
+                                candidate_net.proxy_password.clear();
+                                candidate_net.proxy_password_storage = secrets::SecretStorage::None;
+                            } else if candidate_net.proxy_password.is_empty() {
+                                candidate_net.proxy_password =
+                                    app.config.network.proxy_password.clone();
+                                candidate_net.proxy_password_storage =
+                                    app.config.network.effective_password_storage();
+                            }
+                            let cfg = app.config.clone();
+                            std::thread::spawn(move || {
+                                let mut report = network::test_connection(
+                                    &cfg,
+                                    &candidate_net,
+                                    secrets::store(),
+                                );
+                                report["type"] = json!("network_test_result");
+                                report["id"] = json!(id);
+                                crate::emit(report);
+                            });
+                        }
                         "save_config" => {
-                            let result = serde_json::from_value::<Config>(value["config"].clone())
-                                .map_err(anyhow::Error::from)
-                                .and_then(|config| {
-                                    config.save()?;
-                                    Ok(config)
-                                });
-                            match result {
-                                Ok(config) => {
+                            let updates: BTreeMap<String, secrets::SecretUpdate> = value
+                                .get("secret_updates")
+                                .cloned()
+                                .and_then(|v| serde_json::from_value(v).ok())
+                                .unwrap_or_default();
+                            let allow_plaintext =
+                                value["allow_plaintext"].as_bool().unwrap_or(false);
+                            let outcome =
+                                match serde_json::from_value::<Config>(value["config"].clone()) {
+                                    Ok(candidate) => secrets::apply_and_save(
+                                        &app.config,
+                                        candidate,
+                                        &updates,
+                                        allow_plaintext,
+                                        secrets::store(),
+                                        &Config::path(),
+                                    ),
+                                    Err(e) => secrets::SaveOutcome::Error(e.into()),
+                                };
+                            match outcome {
+                                secrets::SaveOutcome::Saved(config) => {
                                     app.arm(ListenMode::Off);
                                     app.jobs.stop();
                                     app.ocr_jobs.stop();
                                     app.regions.stop();
                                     app.taps = Default::default();
-                                    app.config = config;
+                                    let prev_check_updates = app.config.check_updates;
+                                    app.config = *config;
+                                    provider::http::configure(&app.config.network);
                                     history::enforce_limits(&app.config);
-                                    crate::emit(
-                                        json!({"type":"config_saved", "config":app.config}),
-                                    );
+                                    if let Ok(ui_config) = app.config.for_ui(secrets::store()) {
+                                        crate::emit(
+                                            json!({"type":"config_saved", "config":ui_config}),
+                                        );
+                                    }
+                                    if !app.config.check_updates {
+                                        crate::emit(json!({
+                                            "type": "update_status",
+                                            "state": "idle",
+                                            "current": env!("CARGO_PKG_VERSION"),
+                                            "manual": false,
+                                        }));
+                                    } else if !prev_check_updates
+                                        && std::env::var_os("RANSLATOR_NO_UPDATE_CHECK").is_none()
+                                    {
+                                        std::thread::spawn(|| {
+                                            if let Some(status) = updates::check_updates(false) {
+                                                crate::emit(status.to_message());
+                                            }
+                                        });
+                                    }
                                     app.resolve();
                                     ocr::warm_up(&app.config);
                                 }
-                                Err(e) => crate::emit(
+                                secrets::SaveOutcome::NeedsPlaintextConsent(text) => crate::emit(
+                                    json!({"type":"config_plaintext_prompt", "text":text}),
+                                ),
+                                secrets::SaveOutcome::Error(e) => crate::emit(
                                     json!({"type":"config_error", "text":e.to_string()}),
                                 ),
                             }

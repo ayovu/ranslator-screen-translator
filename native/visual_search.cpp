@@ -784,58 +784,57 @@ class Overlay final : public QWidget {
         escape->setContext(Qt::WindowShortcut);
         connect(escape, &QShortcut::activated, this, [this] { escapePressed(); });
 
-        if (SearchPanel::available()) {
-            panel = new SearchPanel::Panel(this);
-            panel->currentChanged = [this](const QRectF &area) {
-                // The overlay highlights the area the current result searched.
-                if (area.isEmpty() || drag != Drag::None)
-                    return;
-                if (area.intersected(QRectF(rect())) != selection)
-                    clearTranslation();
-                selection = area.intersected(QRectF(rect()));
-                selected = true;
-                placeBar();
-                syncHint();
-                update();
-            };
-            panel->visibilityChanged = [this] {
-                placeBar();
-                syncHint();
-                placeStatus();
-                if (!panel->isVisible()) {
-                    activateWindow();
-                    setFocus();
-                }
-            };
-            // The toolbar at its most compact, also for a panel opened before any selection
-            // (a search reopened from History): a size set by hand leaves room for it.
-            bar->ensurePolished();
-            Design::fitSegments(modes, bar, 0);
-            compactBar = bar->sizeHint();
-            panel->keepFree = [this] { return compactBar; };
-            panel->sizeChanged = [this] {
-                placeBar();
-                placeStatus();
-                update();
-            };
-            panel->leave = [this] { stepAside(); };
-            panel->engineChanged = [this](const QString &id) {
-                // The toolbar's engine follows, so the next area is searched with it too.
-                engineBox->setCurrentIndex(qMax(0, engineBox->findData(id)));
-            };
-#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
-            // A web view added to a window that is already shown makes Qt re-create the
-            // window's native surface for GPU composition, which drops the fullscreen overlay
-            // for a moment on Wayland. A hidden RHI widget makes the window GPU-composited from
-            // the start. Offscreen test platforms have no GPU surface.
-            const auto platform = QGuiApplication::platformName();
-            if (inPanel(options, engine) && platform != "offscreen" && platform != "minimal") {
-                auto *seed = new QRhiWidget(this);
-                seed->setObjectName("visualSearchSurface");
-                seed->hide();
+        panel = new SearchPanel::Panel(this);
+        panel->currentChanged = [this](const QRectF &area) {
+            // The overlay highlights the area the current result searched.
+            if (area.isEmpty() || drag != Drag::None)
+                return;
+            if (area.intersected(QRectF(rect())) != selection)
+                clearTranslation();
+            selection = area.intersected(QRectF(rect()));
+            selected = true;
+            placeBar();
+            syncHint();
+            update();
+        };
+        panel->visibilityChanged = [this] {
+            placeBar();
+            syncHint();
+            placeStatus();
+            if (!panel->isVisible()) {
+                activateWindow();
+                setFocus();
             }
-#endif
+        };
+        // The toolbar at its most compact, also for a panel opened before any selection
+        // (a search reopened from History): a size set by hand leaves room for it.
+        bar->ensurePolished();
+        Design::fitSegments(modes, bar, 0);
+        compactBar = bar->sizeHint();
+        panel->keepFree = [this] { return compactBar; };
+        panel->sizeChanged = [this] {
+            placeBar();
+            placeStatus();
+            update();
+        };
+        panel->leave = [this] { stepAside(); };
+        panel->engineChanged = [this](const QString &id) {
+            // The toolbar's engine follows, so the next area is searched with it too.
+            engineBox->setCurrentIndex(qMax(0, engineBox->findData(id)));
+        };
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+        // A web view added to a window that is already shown makes Qt re-create the
+        // window's native surface for GPU composition, which drops the fullscreen overlay
+        // for a moment on Wayland. A hidden RHI widget makes the window GPU-composited from
+        // the start. Offscreen test platforms have no GPU surface.
+        const auto platform = QGuiApplication::platformName();
+        if (SearchPanel::available() && inPanel(options, engine) && platform != "offscreen" &&
+            platform != "minimal") {
+            auto *seed = new QRhiWidget(this);
+            seed->setObjectName("visualSearchSurface");
+            seed->hide();
         }
+#endif
 
         output = screen ? screen : Capture::fallbackScreen();
         Capture::showOnScreen(this, screen ? screen : Capture::fallbackScreen(), true);
@@ -1401,21 +1400,19 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &options) {
     engine->setCurrentIndex(qMax(0, engine->findData(options["engine"].toString("google"))));
     settingsEngine = engine;
     page.addField(UiText::tr("Image search"), engine);
-    // Only builds with Qt WebEngine can show results in the overlay's panel.
-    QCheckBox *inApp = nullptr;
-    if (SearchPanel::available()) {
-        inApp = new WrappingCheckBox(UiText::tr("Show results in Ranslator"));
-        inApp->setObjectName("visualSearchInApp");
-        inApp->setChecked(options["results_in_app"].toBool(true));
-        inApp->setToolTip(UiText::tr("Search image shows the engine's results in a panel beside "
-                                     "the selected area; links on it open in your browser."));
-    }
+    // The results panel always opens inside the overlay unless turned off here; in builds
+    // without Qt WebEngine it shows a card with Open in browser and engine switching.
+    auto *inApp = new WrappingCheckBox(UiText::tr("Show results in Ranslator"));
+    inApp->setObjectName("visualSearchInApp");
+    inApp->setChecked(options["results_in_app"].toBool(true));
+    inApp->setToolTip(UiText::tr("Search image shows the engine's results in a panel beside "
+                                 "the selected area; links on it open in your browser."));
     auto *privacy = page.help({});
     privacy->setObjectName("visualSearchPrivacy");
     const auto explain = [engine, privacy, inApp] {
         const auto id = engine->currentData().toString();
         privacy->setText(
-            inApp && inApp->isChecked()
+            inApp->isChecked()
                 ? UiText::tr("Search image sends the selected area to %1 and shows the results "
                              "in a panel beside it. Nothing is sent until you select an area "
                              "and choose a search.")
@@ -1432,15 +1429,15 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &options) {
     };
     explain();
     QObject::connect(engine, &QComboBox::currentIndexChanged, privacy, explain);
-    if (inApp) {
-        QObject::connect(inApp, &QCheckBox::toggled, privacy, explain);
-        auto *row = new QWidget;
-        row->setObjectName("visualSearchInAppRow");
-        auto *rowLayout = new QHBoxLayout(row);
-        rowLayout->setContentsMargins(0, 0, 0, 0);
-        rowLayout->setSpacing(12);
-        rowLayout->addWidget(inApp);
-        rowLayout->addStretch();
+    QObject::connect(inApp, &QCheckBox::toggled, privacy, explain);
+    auto *row = new QWidget;
+    row->setObjectName("visualSearchInAppRow");
+    auto *rowLayout = new QHBoxLayout(row);
+    rowLayout->setContentsMargins(0, 0, 0, 0);
+    rowLayout->setSpacing(12);
+    rowLayout->addWidget(inApp);
+    rowLayout->addStretch();
+    if (SearchPanel::available()) {
         // The panel's own cookies (a consent choice), cache and history; the browser's are
         // not touched.
         auto *clear = new GlassButton(UiText::tr("Clear search data"));
@@ -1450,7 +1447,6 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &options) {
         clear->setFixedHeight(32);
         // Beside the check box's first line when its label wraps in a narrow window.
         rowLayout->addWidget(clear, 0, Qt::AlignTop);
-        page.addWidget(row);
         QObject::connect(clear, &QPushButton::clicked, clear, [clear] {
             if (SearchPanel::clearData)
                 SearchPanel::clearData();
@@ -1462,6 +1458,7 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &options) {
             });
         });
     }
+    page.addWidget(row);
     page.addWidget(privacy);
 
     auto *text = new GlassComboBox;
@@ -1502,9 +1499,7 @@ void addSettings(const Modes::SettingsPage &page, const QJsonObject &options) {
         auto modes = candidate["modes"].toObject();
         auto mode = modes["visual_search"].toObject();
         mode["engine"] = engine->currentData().toString();
-        // Without WebEngine the saved choice stays as it is.
-        if (inApp)
-            mode["results_in_app"] = inApp->isChecked();
+        mode["results_in_app"] = inApp->isChecked();
         mode["text_engine"] = text->currentData().toString();
         mode["custom_text_url"] = custom->text().trimmed();
         mode["action_after_select"] = after->currentData().toString();

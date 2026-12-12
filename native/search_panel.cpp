@@ -47,6 +47,10 @@ namespace SearchPanel {
 std::function<View *(QWidget *)> createView;
 std::function<void()> clearData;
 #endif
+std::function<bool(QString &user, QString &password)> proxyCredentials;
+bool readProxyCredentials(QString &user, QString &password) {
+    return proxyCredentials && proxyCredentials(user, password);
+}
 int stageTimeout = 20000;
 int idleRelease = 60000;
 
@@ -69,8 +73,11 @@ static bool knownEngine(const QString &id) {
     return false;
 }
 
-bool shouldUse(bool built, const QJsonObject &options, const QString &engine) {
-    return built && options["results_in_app"].toBool(true) && knownEngine(engine);
+bool shouldUse(bool, const QJsonObject &options, const QString &engine) {
+    // The panel is always shown when results_in_app is enabled (default on), even in builds
+    // without Qt WebEngine or when the web view fails to start, where it renders a state card
+    // offering Open in browser and Try another engine instead of closing the overlay.
+    return options["results_in_app"].toBool(true) && knownEngine(engine);
 }
 bool movable(const QString &engine) { return engine == "bing" || engine == "yandex"; }
 
@@ -122,7 +129,18 @@ bool engineHost(const QString &engine, const QString &rawHost) {
     return false;
 }
 
-Decision navigation(const QString &engine, const QUrl &url, bool mainFrame) {
+static bool engineAuxiliaryHost(const QString &engine, const QString &rawHost) {
+    const QString host = normalizedHost(rawHost);
+    if (engine == "yandex")
+        return host == "dzen.ru" || host.endsWith(".dzen.ru") || host == "yandex.net" ||
+               host.endsWith(".yandex.net") || host == "smartcaptcha.yandexcloud.net" ||
+               host.endsWith(".yandexcloud.net");
+    if (engine == "bing")
+        return host == "login.live.com" || host == "login.microsoftonline.com";
+    return false;
+}
+
+Decision navigation(const QString &engine, const QUrl &url, bool mainFrame, bool userInitiated) {
     // Frames inside the page (a Cloudflare check, a consent dialog, embedded results) belong to
     // it; only where the page itself goes is decided here.
     if (!mainFrame)
@@ -131,12 +149,14 @@ Decision navigation(const QString &engine, const QUrl &url, bool mainFrame) {
     if (scheme == "about")
         return {Route::Stay, {}};
     if (scheme == "mailto" || scheme == "tel")
-        return {Route::Browser, url};
+        return userInitiated ? Decision{Route::Browser, url} : Decision{Route::Refuse, {}};
     if (scheme != "https" && scheme != "http")
         return {Route::Refuse, {}};
     const QString path = url.path();
     if (engine == "google" && engineHost(engine, url.host()) &&
         (path == "/url" || path == "/goto")) {
+        if (!userInitiated)
+            return {Route::Refuse, {}};
         // Google's redirectors: the browser opens the target itself, not Google's notice page.
         const QUrlQuery query(url);
         for (const auto &key : {QStringLiteral("q"), QStringLiteral("url")}) {
@@ -148,12 +168,19 @@ Decision navigation(const QString &engine, const QUrl &url, bool mainFrame) {
         }
         return {Route::Browser, url};
     }
-    // Click trackers that redirect to the result: the browser follows them.
+    // Click trackers that redirect to the result: the browser follows them on user clicks.
     if ((engine == "bing" && path.startsWith("/ck/")) ||
         (engine == "yandex" && path.startsWith("/clck/")))
-        return {Route::Browser, url};
+        return userInitiated ? Decision{Route::Browser, url} : Decision{Route::Refuse, {}};
     if (engineHost(engine, url.host()))
         return {Route::Stay, {}};
+    // Automatic redirects during page load (e.g. Yandex SSO/captcha sync or Bing login redirect)
+    // must never hijack the external browser or hide the overlay.
+    if (!userInitiated) {
+        if (engineAuxiliaryHost(engine, url.host()))
+            return {Route::Stay, {}};
+        return {Route::Refuse, {}};
+    }
     return {Route::Browser, url};
 }
 
@@ -175,7 +202,9 @@ Blocker blocker(const QString &engine, const QUrl &url, const QJsonObject &probe
         return Blocker::Consent;
     if (engine == "google" && engineHost(engine, host) && path.startsWith("/sorry"))
         return Blocker::Check;
-    if (engine == "yandex" && (path.contains("showcaptcha") || path.contains("checkcaptcha")))
+    if (engine == "yandex" &&
+        (path.contains("showcaptcha") || path.contains("checkcaptcha") ||
+         host == "smartcaptcha.yandexcloud.net"))
         return Blocker::Check;
     if (probe["check"].toBool())
         return Blocker::Check;
@@ -1226,15 +1255,18 @@ struct Panel::Private {
         view->widget()->setObjectName("searchPanelView");
         view->widget()->setAccessibleName(UiText::tr("Search results"));
         stack->addWidget(view->widget());
-        view->navigationRequested = [this, r](const QUrl &url, bool mainFrame) {
+        view->navigationDecided = [this, r](const QUrl &url, bool mainFrame, bool userInitiated) {
             // Bing redirects from the upload to its results (and, on a phone, on to a search
             // for the guessed name): the results link is kept for History and the browser.
             if (mainFrame)
                 noteResults(r, url);
-            const auto decision = navigation(r->engine, url, mainFrame);
+            const auto decision = navigation(r->engine, url, mainFrame, userInitiated);
             if (decision.route == Route::Browser)
                 openLink(decision.url);
             return decision.route == Route::Stay;
+        };
+        view->navigationRequested = [view](const QUrl &url, bool mainFrame) {
+            return !view->navigationDecided || view->navigationDecided(url, mainFrame, true);
         };
         view->newWindowRequested = [this, r](const QUrl &url) {
             const auto decision = newWindow(r->engine, url);
@@ -1584,11 +1616,19 @@ struct Panel::Private {
         r->url.clear();
         r->home = -1;
         if (r->engine == "bing") {
-            // Sent by the page, as Bing's own upload button does: Bing shows the results only to
-            // the session that uploaded the image, and its start page to any other.
-            ensureView(r);
-            r->freshHistory = true;
-            post(r);
+            // Without an embedded web view, upload via the Rust core so Open in browser opens
+            // Bing's results page directly; with WebEngine, the page posts the image itself.
+            if (!available()) {
+                upload(r);
+                if (r->stage == Stage::Failed)
+                    return;
+            } else {
+                auto *view = ensureView(r);
+                if (!view)
+                    return;
+                r->freshHistory = true;
+                post(r);
+            }
         } else if (r->engine == "google") {
             auto *view = ensureView(r);
             if (!view)
@@ -2252,7 +2292,7 @@ void releaseViews() {
 }
 
 void Panel::search(const QImage &image, const QString &engine, const QRectF &area) {
-    if (image.isNull() || !available())
+    if (image.isNull())
         return;
     // A collapsed panel, which the user collapsed or which stepped aside for this selection,
     // opens again away from it, unless the user chose its edge.
@@ -2272,8 +2312,6 @@ void Panel::search(const QImage &image, const QString &engine, const QRectF &are
 }
 
 void Panel::reopen(const QJsonObject &saved) {
-    if (!available())
-        return;
     // The whole session comes back as chips, oldest first; only the chosen one loads now.
     QJsonArray items = saved["session_items"].toArray();
     if (items.isEmpty())

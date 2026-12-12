@@ -17,6 +17,7 @@
 #include "placement.hpp"
 #include "portal.hpp"
 #include "reader.hpp"
+#include "search_panel.hpp"
 #include "shortcut_recorder.hpp"
 #include "timing.hpp"
 #include "x11.hpp"
@@ -30,6 +31,7 @@
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QLockFile>
+#include <QNetworkProxy>
 #include <QTemporaryDir>
 #include <QtWidgets>
 #include <cmath>
@@ -54,6 +56,41 @@
 
 using Callback = void (*)(const char *);
 static Callback callback = nullptr;
+using ProxyCredsFn = bool (*)(char *, size_t, char *, size_t);
+static ProxyCredsFn rustProxyCredentials = nullptr;
+extern "C" void ranslator_ui_set_proxy_credentials(ProxyCredsFn fn) {
+    rustProxyCredentials = fn;
+}
+// Configures Qt's application proxy (used by Qt WebEngine) from config["network"].
+// Credentials are never placed in UI config; WebEngine fetches them on demand via
+// proxyAuthenticationRequired -> ranslator_proxy_credentials.
+static void applyQtProxy(const QJsonObject &config) {
+    const auto net = config["network"].toObject();
+    const auto mode = net["proxy_mode"].toString("system");
+    if (mode == "none") {
+        QNetworkProxy::setApplicationProxy(QNetworkProxy(QNetworkProxy::NoProxy));
+        return;
+    }
+    if (mode == "manual") {
+        const QUrl url(net["proxy_url"].toString().trimmed());
+        const auto scheme = url.scheme().toLower();
+        if (!url.host().isEmpty()) {
+            const auto type = (scheme == "socks5" || scheme == "socks5h" || scheme == "socks" ||
+                               scheme == "socks4" || scheme == "socks4a")
+                                  ? QNetworkProxy::Socks5Proxy
+                                  : QNetworkProxy::HttpProxy;
+            const quint16 port =
+                static_cast<quint16>(url.port(type == QNetworkProxy::Socks5Proxy ? 1080 : 8080));
+            QNetworkProxy proxy(type, url.host(), port);
+            const auto user = net["proxy_username"].toString();
+            if (!user.isEmpty())
+                proxy.setUser(user);
+            QNetworkProxy::setApplicationProxy(proxy);
+            return;
+        }
+    }
+    QNetworkProxy::setApplicationProxy(QNetworkProxy(QNetworkProxy::DefaultProxy));
+}
 static void send(QJsonObject value) {
     auto bytes = QJsonDocument(value).toJson(QJsonDocument::Compact);
     if (callback)
@@ -129,6 +166,23 @@ static QStringList startupArguments;
 // otherwise it was set from the saved interface language and the new process must not inherit it.
 static bool interfaceLanguageFromEnvironment = false;
 static bool interfaceLanguageFromSettings = false;
+static std::function<bool(const QUrl &)> openExternalUrl = [](const QUrl &url) {
+    return Desktop::openUrl(url);
+};
+static bool isAllowedReleaseUrl(const QString &url) {
+    static const QString prefix =
+        QStringLiteral("https://github.com/ayovu/ranslator-screen-translator/releases/");
+    const QString trimmed = url.trimmed();
+    if (trimmed.size() > 512 || !trimmed.startsWith(prefix))
+        return false;
+    const QString tail = trimmed.mid(prefix.size());
+    if (tail.isEmpty() || tail.contains("..") || trimmed.contains('@'))
+        return false;
+    for (const QChar ch : trimmed)
+        if (ch.isSpace() || ch.unicode() < 0x20 || ch.unicode() == 0x7f)
+            return false;
+    return true;
+}
 // Whether process `pid` has exited. A zombie counts: it has released everything it held.
 static bool processExited(qint64 pid) {
 #if defined(Q_OS_LINUX)
@@ -407,6 +461,177 @@ class SettingsForm : public QVBoxLayout {
     void setRowVisible(QWidget *field, bool visible) {
         rows.value(field, field)->setVisible(visible);
     }
+};
+
+// Credential input that never displays stored secrets back to the UI. When a secret is already
+// stored (in the system keyring or opt-in plaintext), it shows the storage status alongside
+// Replace and Clear controls; otherwise it presents a masked password input.
+class SecretField final : public QWidget {
+  public:
+    QLineEdit *edit = nullptr;
+    QLabel *status = nullptr;
+    QPushButton *replaceButton = nullptr;
+    QPushButton *clearButton = nullptr;
+    QPushButton *cancelButton = nullptr;
+    QWidget *statusRow = nullptr;
+    QWidget *editRow = nullptr;
+    QString storage = "none";
+    QString action = "keep";
+    std::function<void()> changed;
+    std::function<void()> editingFinished;
+
+    SecretField(const QString &prefix, const QString &placeholder, QWidget *parent = nullptr)
+        : QWidget(parent) {
+        setObjectName(prefix + "Field");
+        auto *layout = new QVBoxLayout(this);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->setSpacing(6);
+
+        statusRow = new QWidget;
+        auto *statusLayout = new QVBoxLayout(statusRow);
+        statusLayout->setContentsMargins(0, 0, 0, 0);
+        statusLayout->setSpacing(6);
+        status = label("", "muted");
+        status->setObjectName(prefix + "Status");
+        status->setWordWrap(true);
+        statusLayout->addWidget(status);
+        auto *actions = new QHBoxLayout;
+        actions->setContentsMargins(0, 0, 0, 0);
+        actions->setSpacing(8);
+        replaceButton = button(UiText::tr("Replace"));
+        replaceButton->setObjectName(prefix + "Replace");
+        replaceButton->setFixedHeight(32);
+        clearButton = button(UiText::tr("Clear"));
+        clearButton->setObjectName(prefix + "Clear");
+        clearButton->setFixedHeight(32);
+        cancelButton = button(UiText::tr("Cancel"));
+        cancelButton->setObjectName(prefix + "Cancel");
+        cancelButton->setFixedHeight(32);
+        actions->addWidget(replaceButton);
+        actions->addWidget(clearButton);
+        actions->addStretch();
+        statusLayout->addLayout(actions);
+        layout->addWidget(statusRow);
+
+        editRow = new QWidget;
+        auto *editLayout = new QHBoxLayout(editRow);
+        editLayout->setContentsMargins(0, 0, 0, 0);
+        editLayout->setSpacing(8);
+        edit = new QLineEdit;
+        edit->setObjectName(prefix);
+        edit->setEchoMode(QLineEdit::Password);
+        edit->setPlaceholderText(placeholder);
+        editLayout->addWidget(edit, 1);
+        editLayout->addWidget(cancelButton);
+        layout->addWidget(editRow);
+
+        connect(replaceButton, &QPushButton::clicked, this, [this] {
+            action = "set";
+            edit->clear();
+            sync();
+            edit->setFocus();
+            if (changed)
+                changed();
+        });
+        connect(clearButton, &QPushButton::clicked, this, [this] {
+            if (action == "clear") {
+                action = "keep";
+            } else {
+                action = "clear";
+                edit->clear();
+            }
+            sync();
+            if (changed)
+                changed();
+        });
+        connect(cancelButton, &QPushButton::clicked, this, [this] {
+            action = "keep";
+            edit->clear();
+            sync();
+            if (changed)
+                changed();
+        });
+        connect(edit, &QLineEdit::textChanged, this, [this](const QString &text) {
+            if (suppress)
+                return;
+            if (storage == "none")
+                action = text.isEmpty() ? "keep" : "set";
+            else if (action != "set")
+                action = "set";
+            if (changed)
+                changed();
+        });
+        connect(edit, &QLineEdit::editingFinished, this, [this] {
+            if (!suppress && editingFinished)
+                editingFinished();
+        });
+        sync();
+    }
+
+    bool stored() const { return storage == "keyring" || storage == "plaintext"; }
+
+    void setState(const QString &newStorage, const QString &newAction, const QString &draftValue) {
+        suppress = true;
+        storage = newStorage.isEmpty() ? QStringLiteral("none") : newStorage;
+        action = newAction.isEmpty() ? QStringLiteral("keep") : newAction;
+        if (!stored() && action == "clear")
+            action = "keep";
+        edit->setText(action == "set" ? draftValue : QString());
+        sync();
+        suppress = false;
+    }
+
+    QString currentAction() const {
+        if (action == "set" && edit->text().isEmpty())
+            return "keep";
+        return action;
+    }
+
+    QString draftValue() const { return action == "set" ? edit->text() : QString(); }
+
+    QJsonObject exportUpdate() const {
+        const auto effective = currentAction();
+        if (effective == "set")
+            return QJsonObject{{"action", "set"}, {"value", edit->text()}};
+        if (effective == "clear")
+            return QJsonObject{{"action", "clear"}};
+        return QJsonObject{{"action", "keep"}};
+    }
+
+    void sync() {
+        const bool hasStored = stored();
+        if (!hasStored) {
+            statusRow->hide();
+            editRow->show();
+            cancelButton->hide();
+            return;
+        }
+        if (action == "set") {
+            statusRow->hide();
+            editRow->show();
+            cancelButton->setText(UiText::tr("Cancel"));
+            cancelButton->show();
+        } else if (action == "clear") {
+            editRow->hide();
+            statusRow->show();
+            status->setText(UiText::tr("Will be removed when saved."));
+            replaceButton->hide();
+            clearButton->setText(UiText::tr("Undo"));
+            clearButton->show();
+        } else {
+            editRow->hide();
+            statusRow->show();
+            status->setText(storage == "keyring"
+                                ? UiText::tr("Saved in system keyring")
+                                : UiText::tr("Saved in config file (unencrypted)"));
+            replaceButton->show();
+            clearButton->setText(UiText::tr("Clear"));
+            clearButton->show();
+        }
+    }
+
+  private:
+    bool suppress = false;
 };
 
 // A Tesseract model code ("deu", "chi_sim", "srp_latn") named in the interface language. A code
@@ -3038,6 +3263,12 @@ class Window : public GlassWindow {
     QPointer<QLabel> autostartDetail;
     QPointer<QPushButton> loginSettingsButton;
     QString autostartError;
+    QJsonObject updateInfo;
+    QPushButton *updateBanner = nullptr;
+    QPointer<QLabel> settingsUpdateStatus;
+    QPointer<QPushButton> settingsUpdateCheck;
+    QPointer<QPushButton> settingsUpdateNotes;
+    QPointer<QDialog> updateDialog;
     X11Shortcuts x11Shortcuts;
     AccessibilitySelection accessibleSelection;
     GnomeDesktop gnomeDesktop;
@@ -3424,6 +3655,7 @@ class Window : public GlassWindow {
     QPointer<QDialog> welcome;
     bool closeSettingsAfterSave = false;
     std::function<void()> settingsSaved;
+    std::function<void(const QString &)> settingsPlaintextPrompt;
     std::function<void(const QString &, const QString &, const QJsonValue &)>
         settingsOptionRemembered;
     // The interface language this process started with (the setting, such as "system").
@@ -3515,7 +3747,7 @@ class Window : public GlassWindow {
     QPointer<QScreen> captureScreen;
     QPointer<QWidget> captureSelector;
     quint64 settingsRequest = 0;
-    std::function<void(QJsonObject)> onModels, onPacks, onRuntimes;
+    std::function<void(QJsonObject)> onModels, onPacks, onRuntimes, onNetworkTest;
     // Settings → Text recognition: which chosen OCR models are installed (every packs_list).
     std::function<void(const QJsonObject &)> onOcrStatus;
     void syncAutostart() {
@@ -3552,6 +3784,141 @@ class Window : public GlassWindow {
         autostartError.clear();
         autostart->setEnabled(enabled);
         syncAutostart();
+    }
+    QString appVersion() const {
+        const auto reported = updateInfo["current"].toString();
+        return reported.isEmpty() ? config["_app_version"].toString() : reported;
+    }
+    QString installKind() const { return config["_install_kind"].toString("portable"); }
+    void syncUpdateUi() {
+        const QString state = updateInfo["state"].toString();
+        const QString latest = updateInfo["latest"].toString();
+        const QString current = appVersion();
+        const QString url = updateInfo["url"].toString();
+        const QString err = updateInfo["error"].toString();
+        const bool manual = updateInfo["manual"].toBool();
+        const bool available = (state == "available") && !latest.isEmpty() && isAllowedReleaseUrl(url);
+        if (updateBanner) {
+            if (available) {
+                updateBanner->setText(UiText::tr("Update %1 available").arg(latest));
+                updateBanner->setToolTip(UiText::tr("View release notes for %1").arg(latest));
+                updateBanner->show();
+            } else {
+                updateBanner->hide();
+            }
+        }
+        if (settingsUpdateCheck) {
+            const bool checking = (state == "checking");
+            settingsUpdateCheck->setEnabled(!checking);
+            settingsUpdateCheck->setText(checking ? UiText::tr("Checking…")
+                                                  : UiText::tr("Check now"));
+        }
+        if (settingsUpdateNotes)
+            settingsUpdateNotes->setVisible(available);
+        if (settingsUpdateStatus) {
+            settingsUpdateStatus->setStyleSheet("");
+            if (state == "checking") {
+                settingsUpdateStatus->setText(UiText::tr("Checking for updates…"));
+            } else if (available) {
+                settingsUpdateStatus->setStyleSheet("color: #4f8c73;");
+                settingsUpdateStatus->setText(
+                    current.isEmpty()
+                        ? UiText::tr("Update %1 available").arg(latest)
+                        : UiText::tr("Update available: %1 → %2").arg(current, latest));
+            } else if (state == "error" && manual) {
+                settingsUpdateStatus->setStyleSheet(
+                    QString("color: %1;").arg(Design::errorColor().name()));
+                settingsUpdateStatus->setText(
+                    err.isEmpty() ? UiText::tr("Could not check for updates right now.") : err);
+            } else if (state == "up_to_date") {
+                settingsUpdateStatus->setText(
+                    current.isEmpty()
+                        ? UiText::tr("You are up to date.")
+                        : UiText::tr("Version %1 · Up to date").arg(current));
+            } else {
+                settingsUpdateStatus->setText(
+                    current.isEmpty() ? UiText::tr("Not checked yet.")
+                                      : UiText::tr("Version %1").arg(current));
+            }
+        }
+    }
+    void openUpdateDialog() {
+        const QString latest = updateInfo["latest"].toString();
+        const QString url = updateInfo["url"].toString();
+        if (latest.isEmpty() || !isAllowedReleaseUrl(url))
+            return;
+        if (updateDialog) {
+            updateDialog->raise();
+            updateDialog->activateWindow();
+            return;
+        }
+        QWidget *owner = settings ? static_cast<QWidget *>(settings.data())
+                                  : static_cast<QWidget *>(this);
+        auto *dialog = new QDialog(owner);
+        updateDialog = dialog;
+        dialog->setObjectName("updateDialog");
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->setWindowTitle(UiText::tr("Update available"));
+        dialog->setWindowModality(Qt::WindowModal);
+        dialog->setFont(font());
+        dialog->resize(460, 340);
+        auto *layout = new QVBoxLayout(dialog);
+        layout->setContentsMargins(18, 16, 18, 16);
+        layout->setSpacing(10);
+        const QString current = appVersion();
+        auto *heading = label(current.isEmpty()
+                                  ? UiText::tr("Ranslator %1 is available").arg(latest)
+                                  : UiText::tr("Ranslator %1 → %2").arg(current, latest),
+                              "sectionHeading");
+        heading->setObjectName("updateDialogHeading");
+        heading->setWordWrap(true);
+        layout->addWidget(heading);
+        auto *notes = new QPlainTextEdit;
+        notes->setObjectName("updateDialogNotes");
+        notes->setReadOnly(true);
+        const QString body = updateInfo["notes"].toString().trimmed();
+        notes->setPlainText(body.isEmpty() ? UiText::tr("No release notes provided.") : body);
+        notes->setMinimumHeight(140);
+        layout->addWidget(notes, 1);
+        const QString kind = installKind();
+        const QString installNote =
+            kind == "package_manager"
+                ? UiText::tr("Installed via a package manager. Update Ranslator using your "
+                             "system's package manager, or open the release page on GitHub.")
+            : kind == "flatpak"
+                ? UiText::tr("Installed via Flatpak. Update Ranslator through your software "
+                             "store or Flatpak, or open the release page on GitHub.")
+                : UiText::tr("Download the new release from the GitHub release page.");
+        auto *hint = label(installNote, "muted");
+        hint->setObjectName("updateDialogInstallHint");
+        hint->setWordWrap(true);
+        layout->addWidget(hint);
+        auto *row = new QHBoxLayout;
+        row->setSpacing(8);
+        auto *skip = button(UiText::tr("Skip this version"));
+        skip->setObjectName("updateSkipVersion");
+        auto *closeBtn = button(UiText::tr("Close"));
+        closeBtn->setObjectName("updateCloseDialog");
+        auto *openBtn = button(UiText::tr("Open release page"), "primary");
+        openBtn->setObjectName("updateOpenRelease");
+        row->addWidget(skip);
+        row->addStretch();
+        row->addWidget(closeBtn);
+        row->addWidget(openBtn);
+        layout->addLayout(row);
+        connect(openBtn, &QPushButton::clicked, dialog, [url] {
+            if (isAllowedReleaseUrl(url))
+                openExternalUrl(QUrl(url));
+        });
+        connect(skip, &QPushButton::clicked, dialog, [this, dialog, latest] {
+            send({{"type", "update_skip"}, {"version", latest}});
+            updateInfo["state"] = "up_to_date";
+            updateInfo["latest"] = "";
+            syncUpdateUi();
+            dialog->accept();
+        });
+        connect(closeBtn, &QPushButton::clicked, dialog, &QDialog::reject);
+        dialog->open();
     }
     void updateLanguageHint() {
         Languages::seedRecent(recentTargets() +
@@ -5253,7 +5620,8 @@ class Window : public GlassWindow {
             nav->setProperty("quiet", true);
             // Text recognition reads text (scan); Snapshot, a tool, has its own glyph.
             nav->setProperty("glyph", QStringList{"language", "translate", "keyboard", "scan",
-                                                  "appearance", "power", "modes", "history"}
+                                                  "appearance", "power", "modes", "history",
+                                                  "network"}
                                           .value(index));
             nav->setMinimumHeight(42);
             nav->setCheckable(true);
@@ -5374,10 +5742,9 @@ class Window : public GlassWindow {
             label(UiText::tr("Discover models from your running local runtime or API."), "muted");
         modelStatus->setWordWrap(true);
         providers->addRow(modelStatus);
-        auto *key = new QLineEdit(config["api_key"].toString());
-        key->setObjectName("providerKey");
-        key->setEchoMode(QLineEdit::Password);
-        providers->addRow(UiText::tr("API key"), key);
+        auto *keyField = new SecretField("providerKey", UiText::tr("Enter API key"));
+        auto *key = keyField->edit;
+        providers->addRow(UiText::tr("API key"), keyField);
         auto *keyEnv = new QLineEdit(config["api_key_env"].toString());
         keyEnv->setObjectName("providerKeyEnv");
         providers->addRow(UiText::tr("Or environment variable"), keyEnv);
@@ -5450,18 +5817,41 @@ class Window : public GlassWindow {
         const auto restoring = std::make_shared<bool>(false);
         const auto modelEdited = std::make_shared<bool>(false);
         const auto profiles = std::make_shared<QJsonObject>(config["provider_profiles"].toObject());
+        const auto secretDrafts =
+            std::make_shared<QHash<QString, QPair<QString, QString>>>();
+        auto effectiveStorage = [](const QJsonObject &obj) -> QString {
+            const auto s = obj["api_key_storage"].toString();
+            if (s == "keyring" || s == "plaintext")
+                return s;
+            if (!obj["api_key"].toString().isEmpty())
+                return "plaintext";
+            return "none";
+        };
         auto profileKey = [=] {
             const auto id = provider->currentData().toString();
             return id == "cli" ? id + "/" + runtime->currentData().toString() : id;
         };
         const auto activeProfile = std::make_shared<QString>(profileKey());
+        auto storageFor = [=, this](const QString &profKey) -> QString {
+            const auto savedId = config["provider"].toString();
+            const auto savedProf =
+                savedId == "cli" ? savedId + "/" + config["cli_runtime"].toString("custom")
+                                 : savedId;
+            if (profKey == savedProf)
+                return effectiveStorage(config);
+            if (profiles->contains(profKey))
+                return effectiveStorage(profiles->value(profKey).toObject());
+            return "none";
+        };
+        keyField->setState(storageFor(*activeProfile), "keep", {});
         auto readProfile = [=] {
             QJsonParseError parse;
             const auto document = QJsonDocument::fromJson(args->text().toUtf8(), &parse);
             return QJsonObject{
                 {"endpoint", endpoint->text().trimmed()},
                 {"model", model->currentText().trimmed()},
-                {"api_key", key->text()},
+                {"api_key", ""},
+                {"api_key_storage", keyField->storage},
                 {"api_key_env", keyEnv->text().trimmed()},
                 {"cli_program", cli->text().trimmed()},
                 // Retain unfinished argument edits in the dialog; Save validates every draft.
@@ -5495,7 +5885,13 @@ class Window : public GlassWindow {
             *modelEdited = false;
             refresh->setEnabled(false);
             modelStatus->setText(UiText::tr("Looking for models…"));
-            send({{"type", "list_models"}, {"id", qint64(*request)}, {"config", candidate}});
+            QJsonObject message{
+                {"type", "list_models"}, {"id", qint64(*request)}, {"config", candidate}};
+            if (keyField->currentAction() == "set" && !keyField->draftValue().isEmpty())
+                message["api_key_override"] = keyField->draftValue();
+            else if (keyField->currentAction() == "clear")
+                message["api_key_cleared"] = true;
+            send(message);
         };
         onModels = [=](QJsonObject value) {
             if (!guard || quint64(value["id"].toDouble()) != *request)
@@ -5537,8 +5933,8 @@ class Window : public GlassWindow {
             model->setEnabled(id == "auto" || id == "ollama" || id == "compatible" ||
                               (id == "cli" && runtime->currentData().toString() != "custom"));
             refresh->setEnabled(canListModels() && !*loading);
-            key->setEnabled(id == "compatible" || id == "libretranslate" || id == "deepl");
-            keyEnv->setEnabled(key->isEnabled());
+            keyField->setEnabled(id == "compatible" || id == "libretranslate" || id == "deepl");
+            keyEnv->setEnabled(keyField->isEnabled());
             formality->setEnabled(id == "deepl");
             cli->setEnabled(id == "cli");
             args->setEnabled(id == "cli");
@@ -5549,7 +5945,7 @@ class Window : public GlassWindow {
             providers->setRowVisible(endpoint, endpoint->isEnabled());
             providers->setRowVisible(modelRow, model->isEnabled());
             providers->setRowVisible(modelStatus, model->isEnabled());
-            providers->setRowVisible(key, key->isEnabled());
+            providers->setRowVisible(keyField, keyField->isEnabled());
             providers->setRowVisible(keyEnv, keyEnv->isEnabled());
             providers->setRowVisible(formality, formality->isEnabled());
             email->setEnabled(id == "mymemory");
@@ -5616,6 +6012,8 @@ class Window : public GlassWindow {
             if (*activeProfile == profileKey())
                 return;
             profiles->insert(*activeProfile, readProfile());
+            secretDrafts->insert(*activeProfile,
+                                 {keyField->currentAction(), keyField->draftValue()});
             *activeProfile = profileKey();
             const bool known = profiles->contains(*activeProfile);
             auto draft = profiles->value(*activeProfile).toObject();
@@ -5632,7 +6030,9 @@ class Window : public GlassWindow {
             endpoint->setText(draft["endpoint"].toString());
             model->clear();
             model->setEditText(draft["model"].toString());
-            key->setText(draft["api_key"].toString());
+            const auto savedDraft =
+                secretDrafts->value(*activeProfile, QPair<QString, QString>{"keep", {}});
+            keyField->setState(storageFor(*activeProfile), savedDraft.first, savedDraft.second);
             keyEnv->setText(draft["api_key_env"].toString("RANSLATOR_API_KEY"));
             cli->setText(draft["cli_program"].toString());
             args->setText(draft["cli_args"].isString()
@@ -5649,11 +6049,19 @@ class Window : public GlassWindow {
             updateProvider();
             refreshModels();
         };
+        keyField->changed = [=] {
+            if (!*restoring)
+                invalidateModels();
+        };
+        keyField->editingFinished = [=] {
+            if (!*restoring && !*loading && canListModels())
+                refreshModels();
+        };
         connect(provider, &QComboBox::currentIndexChanged, dialog, [=](int) { switchProfile(); });
         connect(runtime, &QComboBox::currentIndexChanged, dialog, [=](int) { switchProfile(); });
         connect(model->lineEdit(), &QLineEdit::textEdited, dialog, [=] { *modelEdited = true; });
         connect(model, &QComboBox::activated, dialog, [=] { *modelEdited = true; });
-        for (auto *field : {endpoint, key, keyEnv, cli, args}) {
+        for (auto *field : {endpoint, keyEnv, cli, args}) {
             connect(field, &QLineEdit::textChanged, dialog, [=] {
                 if (!*restoring)
                     invalidateModels();
@@ -6057,6 +6465,38 @@ class Window : public GlassWindow {
         connect(autostartToggle, &QCheckBox::toggled, dialog,
                 [this](bool enabled) { changeAutostart(enabled); });
         syncAutostart();
+        startup->addRow(label(UiText::tr("Updates"), "sectionHeading"));
+        auto *checkUpdates = new WrappingCheckBox(UiText::tr("Check for updates automatically"));
+        checkUpdates->setObjectName("checkUpdatesToggle");
+        checkUpdates->setChecked(config["check_updates"].toBool(true));
+        startup->addRow(checkUpdates);
+        settingsUpdateStatus = label("", "muted");
+        settingsUpdateStatus->setObjectName("settingsUpdateStatus");
+        settingsUpdateStatus->setWordWrap(true);
+        startup->addRow(settingsUpdateStatus);
+        auto *updateRow = new QWidget;
+        auto *updateActions = new QHBoxLayout(updateRow);
+        updateActions->setContentsMargins(0, 0, 0, 0);
+        updateActions->setSpacing(8);
+        settingsUpdateCheck = button(UiText::tr("Check now"));
+        settingsUpdateCheck->setObjectName("settingsUpdateCheck");
+        settingsUpdateNotes = button(UiText::tr("What's new"), "primary");
+        settingsUpdateNotes->setObjectName("settingsUpdateNotes");
+        settingsUpdateNotes->hide();
+        updateActions->addWidget(settingsUpdateCheck);
+        updateActions->addWidget(settingsUpdateNotes);
+        updateActions->addStretch();
+        startup->addRow(updateRow);
+        auto *updatePrivacy = label(
+            UiText::tr("Checks GitHub Releases at most once a day using your network proxy "
+                       "settings. No personal data is sent."),
+            "muted");
+        updatePrivacy->setWordWrap(true);
+        startup->addRow(updatePrivacy);
+        connect(settingsUpdateCheck, &QPushButton::clicked, dialog,
+                [] { send({{"type", "update_check"}}); });
+        connect(settingsUpdateNotes, &QPushButton::clicked, dialog, [this] { openUpdateDialog(); });
+        syncUpdateUi();
         auto *modesPage =
             page(UiText::tr("Modes"),
                  UiText::tr("Choose which tools Ranslator offers, and how they work."));
@@ -6091,6 +6531,133 @@ class Window : public GlassWindow {
             historyPage->setRowVisible(field, visible);
         };
         History::addSettings(historyRows, config);
+        auto *networkPage =
+            page(UiText::tr("Network"),
+                 UiText::tr("Route online requests through a proxy. Applies to online translation "
+                            "services, dictionary lookups, OCR language downloads, visual search "
+                            "and update checks; local Ollama and your browser are unaffected."));
+        const auto net = config["network"].toObject();
+        auto *proxyMode = new GlassComboBox;
+        proxyMode->setObjectName("networkProxyMode");
+        proxyMode->addItem(UiText::tr("Follow system (environment, KDE, GNOME)"), "system");
+        proxyMode->addItem(UiText::tr("No proxy (direct connection)"), "none");
+        proxyMode->addItem(UiText::tr("Manual proxy"), "manual");
+        proxyMode->setCurrentIndex(
+            std::max(0, proxyMode->findData(net["proxy_mode"].toString("system"))));
+        networkPage->addRow(UiText::tr("Proxy"), proxyMode);
+        auto *proxyUrl = new QLineEdit(net["proxy_url"].toString());
+        proxyUrl->setObjectName("networkProxyUrl");
+        proxyUrl->setPlaceholderText("http://127.0.0.1:7890 or socks5://127.0.0.1:1080");
+        networkPage->addRow(UiText::tr("Proxy URL"), proxyUrl);
+        auto *proxyUser = new QLineEdit(net["proxy_username"].toString());
+        proxyUser->setObjectName("networkProxyUser");
+        proxyUser->setPlaceholderText(UiText::tr("Optional"));
+        networkPage->addRow(UiText::tr("Username"), proxyUser);
+        auto *proxyPasswordField =
+            new SecretField("networkProxyPassword", UiText::tr("Optional"));
+        auto proxyPasswordStorage = [](const QJsonObject &netObj) -> QString {
+            const auto s = netObj["proxy_password_storage"].toString();
+            if (s == "keyring" || s == "plaintext")
+                return s;
+            if (!netObj["proxy_password"].toString().isEmpty())
+                return "plaintext";
+            return "none";
+        };
+        proxyPasswordField->setState(proxyPasswordStorage(net), "keep", {});
+        networkPage->addRow(UiText::tr("Password"), proxyPasswordField);
+        auto *proxyPasswordEnv = new QLineEdit(
+            net["proxy_password_env"].toString("RANSLATOR_PROXY_PASSWORD"));
+        proxyPasswordEnv->setObjectName("networkProxyPasswordEnv");
+        networkPage->addRow(UiText::tr("Or password environment variable"), proxyPasswordEnv);
+        auto *noProxy = new QLineEdit(net["no_proxy"].toString(
+            "localhost,127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"));
+        noProxy->setObjectName("networkNoProxy");
+        noProxy->setPlaceholderText("localhost,127.0.0.1,::1,192.168.0.0/16");
+        networkPage->addRow(UiText::tr("Bypass proxy for"), noProxy);
+        auto *networkHelp = label(
+            UiText::tr("Localhost and 127.0.0.1 always connect directly so local Ollama keeps "
+                       "working. SOCKS5 resolves domain names through the proxy."),
+            "muted");
+        networkHelp->setWordWrap(true);
+        networkPage->addRow(networkHelp);
+        auto *testRow = new QWidget;
+        auto *testLayout = new QHBoxLayout(testRow);
+        testLayout->setContentsMargins(0, 6, 0, 0);
+        testLayout->setSpacing(12);
+        auto *testNetwork = button(UiText::tr("Test connection"));
+        testNetwork->setObjectName("networkTestButton");
+        auto *networkTestStatus = label("", "muted");
+        networkTestStatus->setObjectName("networkTestStatus");
+        networkTestStatus->setWordWrap(true);
+        testLayout->addWidget(testNetwork, 0, Qt::AlignTop);
+        testLayout->addWidget(networkTestStatus, 1, Qt::AlignVCenter);
+        networkPage->addRow(testRow);
+        auto updateProxyFields = [=] {
+            const auto mode = proxyMode->currentData().toString();
+            const bool manual = mode == "manual";
+            const bool active = mode != "none";
+            proxyUrl->setEnabled(manual);
+            proxyUser->setEnabled(manual);
+            proxyPasswordField->setEnabled(manual);
+            proxyPasswordEnv->setEnabled(manual);
+            noProxy->setEnabled(active);
+            networkPage->setRowVisible(proxyUrl, manual);
+            networkPage->setRowVisible(proxyUser, manual);
+            networkPage->setRowVisible(proxyPasswordField, manual);
+            networkPage->setRowVisible(proxyPasswordEnv, manual);
+            networkPage->setRowVisible(noProxy, active);
+        };
+        updateProxyFields();
+        connect(proxyMode, &QComboBox::currentIndexChanged, dialog,
+                [=](int) { updateProxyFields(); });
+        const auto networkTestId = std::make_shared<quint64>(0);
+        connect(testNetwork, &QPushButton::clicked, dialog, [=, this] {
+            *networkTestId = ++settingsRequest;
+            testNetwork->setEnabled(false);
+            networkTestStatus->setStyleSheet("");
+            networkTestStatus->setText(UiText::tr("Testing connection…"));
+            QJsonObject netDraft{{"proxy_mode", proxyMode->currentData().toString()},
+                                 {"proxy_url", proxyUrl->text().trimmed()},
+                                 {"proxy_username", proxyUser->text().trimmed()},
+                                 {"proxy_password", ""},
+                                 {"proxy_password_storage", proxyPasswordField->storage},
+                                 {"proxy_password_env", proxyPasswordEnv->text().trimmed()},
+                                 {"no_proxy", noProxy->text().trimmed()}};
+            QJsonObject msg{{"type", "network_test"},
+                            {"id", qint64(*networkTestId)},
+                            {"network", netDraft}};
+            if (proxyPasswordField->currentAction() == "set" &&
+                !proxyPasswordField->draftValue().isEmpty())
+                msg["proxy_password_override"] = proxyPasswordField->draftValue();
+            else if (proxyPasswordField->currentAction() == "clear")
+                msg["proxy_password_cleared"] = true;
+            send(msg);
+        });
+        onNetworkTest = [=](QJsonObject value) {
+            if (!guard || quint64(value["id"].toDouble()) != *networkTestId)
+                return;
+            testNetwork->setEnabled(true);
+            const auto err = value["error"].toString();
+            if (!err.isEmpty()) {
+                networkTestStatus->setStyleSheet(
+                    QString("color: %1;").arg(Design::errorColor().name()));
+                networkTestStatus->setText(err);
+                return;
+            }
+            QStringList lines;
+            const auto warning = value["warning"].toString();
+            if (!warning.isEmpty())
+                lines << warning;
+            for (const auto &entry : value["results"].toArray()) {
+                const auto obj = entry.toObject();
+                const QString mark = obj["ok"].toBool() ? QStringLiteral("✓") : QStringLiteral("✕");
+                lines << QString("%1 %2: %3")
+                             .arg(mark, obj["name"].toString(), obj["detail"].toString());
+            }
+            networkTestStatus->setStyleSheet(
+                value["ok"].toBool() ? QStringLiteral("color: #4f8c73;") : QString());
+            networkTestStatus->setText(lines.join('\n'));
+        };
         navigation->addStretch();
         auto *error = label("", "error");
         error->setWordWrap(true);
@@ -6118,7 +6685,8 @@ class Window : public GlassWindow {
             candidate["cli_runtime"] = runtime->currentData().toString();
             candidate["cli_free_only"] = freeOnly->isChecked();
             candidate["model"] = model->currentText().trimmed();
-            candidate["api_key"] = key->text();
+            candidate["api_key"] = "";
+            candidate["api_key_storage"] = keyField->storage;
             candidate["api_key_env"] = keyEnv->text().trimmed();
             candidate["cli_program"] = cli->text().trimmed();
             QJsonParseError parse;
@@ -6136,8 +6704,12 @@ class Window : public GlassWindow {
             candidate["email"] = email->text().trimmed();
             candidate["ollama_keep_alive"] = keepAlive->currentData().toString();
             profiles->insert(*activeProfile, readProfile());
+            secretDrafts->insert(*activeProfile,
+                                 {keyField->currentAction(), keyField->draftValue()});
+            QJsonObject sanitizedProfiles;
             for (auto it = profiles->begin(); it != profiles->end(); ++it) {
-                const auto arguments = it.value().toObject()["cli_args"];
+                auto entry = it.value().toObject();
+                const auto arguments = entry["cli_args"];
                 bool valid = arguments.isArray();
                 for (const auto &argument : arguments.toArray())
                     valid = valid && argument.isString();
@@ -6145,8 +6717,35 @@ class Window : public GlassWindow {
                     return UiText::tr("Fix the CLI argument array in %1 before saving.")
                         .arg(it.key());
                 }
+                entry["api_key"] = "";
+                sanitizedProfiles.insert(it.key(), entry);
             }
-            candidate["provider_profiles"] = *profiles;
+            candidate["provider_profiles"] = sanitizedProfiles;
+            QJsonObject secretEdits;
+            for (auto it = secretDrafts->cbegin(); it != secretDrafts->cend(); ++it) {
+                if (it.value().first == "set" && !it.value().second.isEmpty())
+                    secretEdits.insert("api_key/" + it.key(),
+                                       QJsonObject{{"action", "set"}, {"value", it.value().second}});
+                else if (it.value().first == "clear")
+                    secretEdits.insert("api_key/" + it.key(), QJsonObject{{"action", "clear"}});
+            }
+            if (proxyPasswordField->currentAction() == "set" &&
+                !proxyPasswordField->draftValue().isEmpty())
+                secretEdits.insert("network/proxy_password",
+                                   QJsonObject{{"action", "set"},
+                                               {"value", proxyPasswordField->draftValue()}});
+            else if (proxyPasswordField->currentAction() == "clear")
+                secretEdits.insert("network/proxy_password", QJsonObject{{"action", "clear"}});
+            candidate["network"] =
+                QJsonObject{{"proxy_mode", proxyMode->currentData().toString()},
+                            {"proxy_url", proxyUrl->text().trimmed()},
+                            {"proxy_username", proxyUser->text().trimmed()},
+                            {"proxy_password", ""},
+                            {"proxy_password_storage", proxyPasswordField->storage},
+                            {"proxy_password_env", proxyPasswordEnv->text().trimmed()},
+                            {"no_proxy", noProxy->text().trimmed()}};
+            candidate["check_updates"] = checkUpdates->isChecked();
+            candidate["_secret_edits"] = secretEdits;
             candidate["tap_window_ms"] = tapWindow->value();
             candidate["select_timeout_seconds"] =
                 selectTimeout->value() >= noSelectLimit ? 0 : selectTimeout->value();
@@ -6174,7 +6773,7 @@ class Window : public GlassWindow {
             }
             return {};
         };
-        auto saveSettings = [=, this] {
+        auto saveSettingsWithConsent = [=, this](bool allowPlaintext) {
             error->setStyleSheet("");
             QJsonObject candidate;
             const auto problem = collectSettings(candidate);
@@ -6182,8 +6781,40 @@ class Window : public GlassWindow {
                 error->setText(problem);
                 return false;
             }
-            send({{"type", "save_config"}, {"config", candidate}});
+            const auto secretUpdates = candidate.take("_secret_edits").toObject();
+            candidate.remove("_secrets");
+            candidate.remove("_app_version");
+            candidate.remove("_install_kind");
+            send({{"type", "save_config"},
+                  {"config", candidate},
+                  {"secret_updates", secretUpdates},
+                  {"allow_plaintext", allowPlaintext}});
             return true;
+        };
+        auto saveSettings = [saveSettingsWithConsent] { return saveSettingsWithConsent(false); };
+        settingsPlaintextPrompt = [=, this, guard = QPointer<SettingsDialog>(dialog)](
+                                      const QString &message) {
+            if (!guard || guard->findChild<QMessageBox *>("plaintextConsentDialog"))
+                return;
+            auto *box = new QMessageBox(QMessageBox::Warning,
+                                        UiText::tr("No system keyring available"), message,
+                                        QMessageBox::Cancel, guard);
+            box->setObjectName("plaintextConsentDialog");
+            box->setAttribute(Qt::WA_DeleteOnClose);
+            auto *savePlain =
+                box->addButton(UiText::tr("Save unencrypted"), QMessageBox::AcceptRole);
+            box->setDefaultButton(QMessageBox::Cancel);
+            box->setWindowModality(Qt::WindowModal);
+            box->setFont(guard->font());
+            connect(box, &QDialog::finished, guard, [=, this](int) {
+                if (box->clickedButton() == savePlain) {
+                    saveSettingsWithConsent(true);
+                } else {
+                    closeSettingsAfterSave = false;
+                    restartAfterSave = false;
+                }
+            });
+            box->open();
         };
         connect(buttons, &QDialogButtonBox::accepted, dialog, [saveSettings] { saveSettings(); });
         // Saves exactly like Save; the restart follows once the controller has saved them.
@@ -6192,7 +6823,8 @@ class Window : public GlassWindow {
         // Unsaved edits: the form compared with what it showed when it opened or last saved.
         // Remembered interface state (target language, welcome card) is not a settings edit.
         auto settled = [](QJsonObject values) {
-            for (const auto *key : {"last_target", "recent_targets", "welcome_shown"})
+            for (const auto *key : {"last_target", "recent_targets", "welcome_shown", "_secrets",
+                                    "_app_version", "_install_kind"})
                 values.remove(key);
             return values;
         };
@@ -6225,6 +6857,13 @@ class Window : public GlassWindow {
         settingsSaved = [=, this, guard = QPointer<SettingsDialog>(dialog)] {
             if (!guard)
                 return;
+            *profiles = config["provider_profiles"].toObject();
+            secretDrafts->clear();
+            *restoring = true;
+            keyField->setState(storageFor(*activeProfile), "keep", {});
+            proxyPasswordField->setState(proxyPasswordStorage(config["network"].toObject()), "keep",
+                                         {});
+            *restoring = false;
             *baseline = {};
             collectSettings(*baseline);
             if (std::exchange(closeSettingsAfterSave, false))
@@ -6837,10 +7476,23 @@ class Window : public GlassWindow {
         connect(searchButton, &QPushButton::clicked, this, [] { action("visual_search"); });
         layout->addWidget(modeSurface);
 
+        updateBanner = button("", "quiet");
+        updateBanner->setObjectName("updateBanner");
+        updateBanner->setProperty("quiet", true);
+        updateBanner->setFixedHeight(28);
+        updateBanner->hide();
+        connect(updateBanner, &QPushButton::clicked, this, [this] { openUpdateDialog(); });
+        auto *updateBannerRow = new QHBoxLayout;
+        updateBannerRow->setContentsMargins(0, 0, 0, 0);
+        updateBannerRow->addWidget(updateBanner);
+        updateBannerRow->addStretch();
+        layout->addLayout(updateBannerRow);
+
         status = label(readyHint(), "status");
         status->setAlignment(Qt::AlignCenter);
         status->setWordWrap(true);
         layout->addWidget(status);
+        syncUpdateUi();
         listenCountdown = new QTimer(this);
         listenCountdown->setInterval(250);
         connect(listenCountdown, &QTimer::timeout, this, [this] { tickListenCountdown(); });
@@ -7549,9 +8201,16 @@ class Window : public GlassWindow {
                 target.view->setWords(words, target.offset);
             }
             QFile::remove(path);
+        } else if (type == "update_status") {
+            updateInfo = value;
+            syncUpdateUi();
+        } else if (type == "network_test_result") {
+            if (onNetworkTest)
+                onNetworkTest(value);
         } else if (type == "config_saved") {
             config = value["config"].toObject();
             Design::configure(config);
+            applyQtProxy(config);
             if (settingsError) {
                 settingsError->setStyleSheet("color: #4f8c73;");
                 settingsError->setText(UiText::tr("Saved. You can keep changing settings."));
@@ -7566,8 +8225,12 @@ class Window : public GlassWindow {
             working(false);
             if (settings && settingsSaved)
                 settingsSaved();
+            syncUpdateUi();
             if (std::exchange(restartAfterSave, false))
                 restart();
+        } else if (type == "config_plaintext_prompt") {
+            if (settings && settingsPlaintextPrompt)
+                settingsPlaintextPrompt(value["text"].toString());
         } else if (type == "config_error") {
             closeSettingsAfterSave = false;
             restartAfterSave = false;
@@ -7709,6 +8372,22 @@ extern "C" int ranslator_ui_run(const char *settings, Callback cb, bool backgrou
 #endif
     Design::initialize();
     Design::configure(startup);
+    applyQtProxy(startup);
+    SearchPanel::proxyCredentials = [](QString &user, QString &password) -> bool {
+        if (!rustProxyCredentials)
+            return false;
+        char u[512] = {};
+        char p[512] = {};
+        const bool ok = rustProxyCredentials(u, sizeof u, p, sizeof p);
+        if (ok) {
+            user = QString::fromUtf8(u);
+            password = QString::fromUtf8(p);
+        }
+        volatile char *vp = p;
+        for (size_t i = 0; i < sizeof p; ++i)
+            vp[i] = 0;
+        return ok;
+    };
     window = new Window(startup, smoke);
     QObject::connect(&server, &QLocalServer::newConnection, window, [&server] {
         while (auto *socket = server.nextPendingConnection()) {

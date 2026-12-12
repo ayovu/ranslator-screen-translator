@@ -64,8 +64,11 @@ struct Decision {
     QUrl url;
 };
 // A navigation of the page. Subframes (a Cloudflare check, a consent frame) stay; main-frame
-// navigations stay on the engine's own site and go to the browser everywhere else.
-Decision navigation(const QString &engine, const QUrl &url, bool mainFrame);
+// navigations stay on the engine's own site, and user-initiated links go to the browser.
+// Automatic redirects (`userInitiated == false`) never open the external browser or close the
+// overlay: known engine SSO/captcha redirects stay in the panel and unknown ones are refused.
+Decision navigation(const QString &engine, const QUrl &url, bool mainFrame,
+                    bool userInitiated = true);
 // target=_blank links and window.open(): always the browser.
 Decision newWindow(const QString &engine, const QUrl &url);
 
@@ -183,6 +186,7 @@ class View {
 
     // Return false to keep the page where it is.
     std::function<bool(const QUrl &url, bool mainFrame)> navigationRequested;
+    std::function<bool(const QUrl &url, bool mainFrame, bool userInitiated)> navigationDecided;
     std::function<void(const QUrl &url)> newWindowRequested, downloadRequested, urlChanged;
     std::function<void()> loadStarted, crashed;
     std::function<void(int percent)> loadProgress;
@@ -197,6 +201,9 @@ class View {
 extern std::function<View *(QWidget *parent)> createView;
 // Deletes the profile's cookies, cache and history (Settings → Clear search data).
 extern std::function<void()> clearData;
+// Provides active proxy credentials to Qt WebEngine on demand (proxyAuthenticationRequired).
+extern std::function<bool(QString &user, QString &password)> proxyCredentials;
+bool readProxyCredentials(QString &user, QString &password);
 // Whether this build can show results in the panel.
 bool available();
 // How long a stage (upload, loading a page, waiting for an upload box) may take before the

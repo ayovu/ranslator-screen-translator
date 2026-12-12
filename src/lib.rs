@@ -5,13 +5,16 @@ pub mod history;
 pub mod host;
 pub mod language;
 pub mod modes;
+pub mod network;
 pub mod ocr;
 pub mod packs;
 pub mod platform;
 pub mod process;
 pub mod provider;
+pub mod secrets;
 pub mod snapshot;
 pub mod state;
 pub mod tempdirs;
+pub mod updates;
 
 pub mod runtimes;

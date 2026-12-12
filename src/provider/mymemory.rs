@@ -171,11 +171,15 @@ pub(crate) fn translate(
     let pair = format!("{}|{target}", source.unwrap_or("autodetect"));
     let mut detected = None;
     let translated = chunk::translate(text, CHUNK_BYTES, chunk::Measure::Bytes, cancel, |piece| {
-        let response = http::send_with(
+        let (agent, via_proxy) = http::agent_for(endpoint)?;
+        let response = http::send_proxied(
+            via_proxy,
             cancel,
             || {
-                let mut request = http::get(endpoint, timeout)
+                let mut request = agent
+                    .get(endpoint)
                     .config()
+                    .timeout_global(Some(std::time::Duration::from_secs(timeout)))
                     .http_status_as_error(false)
                     .build()
                     .query("q", piece)

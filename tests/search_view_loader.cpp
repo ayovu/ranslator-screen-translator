@@ -10,6 +10,7 @@ namespace SearchPanel {
 QString phoneUserAgent(const QString &agent) { return agent + " phone"; }
 QString acceptLanguage(const QString &locale) { return locale; }
 void releaseViews() {}
+bool readProxyCredentials(QString &, QString &) { return false; }
 } // namespace SearchPanel
 namespace I18n {
 QString interfaceLanguage() { return QStringLiteral("en"); }

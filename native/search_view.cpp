@@ -9,6 +9,7 @@
 #include "search_view.hpp"
 #include "i18n.hpp"
 
+#include <QAuthenticator>
 #include <QCoreApplication>
 #include <QDir>
 #include <QNetworkCookie>
@@ -178,6 +179,15 @@ class WebView final : public View {
                              if (newWindowRequested)
                                  newWindowRequested(request.requestedUrl());
                          });
+        QObject::connect(page, &QWebEnginePage::proxyAuthenticationRequired, view,
+                         [](const QUrl &, QAuthenticator *auth, const QString &) {
+                             QString user, pass;
+                             if (auth && readProxyCredentials(user, pass)) {
+                                 auth->setUser(user);
+                                 auth->setPassword(pass);
+                                 pass.fill(QChar(0));
+                             }
+                         });
         QObject::connect(page, &QWebEnginePage::renderProcessTerminated, view,
                          [this](QWebEnginePage::RenderProcessTerminationStatus status, int) {
                              if (status != QWebEnginePage::NormalTerminationStatus && crashed)
@@ -201,13 +211,16 @@ class WebView final : public View {
         // The page is going away: nothing it set may run while the page is torn down. The
         // page is the view's child and goes with it, ending its renderer.
         navigationRequested = nullptr;
+        navigationDecided = nullptr;
         newWindowRequested = downloadRequested = urlChanged = nullptr;
         loadStarted = crashed = nullptr;
         loadProgress = nullptr;
         loadFinished = nullptr;
         delete view.data();
     }
-    bool navigation(const QUrl &url, bool mainFrame) {
+    bool navigation(const QUrl &url, bool mainFrame, bool userInitiated) {
+        if (navigationDecided)
+            return navigationDecided(url, mainFrame, userInitiated);
         return !navigationRequested || navigationRequested(url, mainFrame);
     }
     QWidget *widget() override { return view; }
@@ -253,8 +266,9 @@ class WebView final : public View {
     }
 };
 
-bool Page::acceptNavigationRequest(const QUrl &url, NavigationType, bool mainFrame) {
-    return owner->navigation(url, mainFrame);
+bool Page::acceptNavigationRequest(const QUrl &url, NavigationType type, bool mainFrame) {
+    const bool userInitiated = type == QWebEnginePage::NavigationTypeLinkClicked;
+    return owner->navigation(url, mainFrame, userInitiated);
 }
 
 } // namespace

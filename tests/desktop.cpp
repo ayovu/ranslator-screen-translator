@@ -20,6 +20,10 @@ QProcessEnvironment bundled(const QString &appdir) {
     environment.insert("LD_LIBRARY_PATH", appdir + "/usr/lib");
     environment.insert("QT_PLUGIN_PATH", appdir + "/usr/plugins");
     environment.insert("QT_QPA_PLATFORM_PLUGIN_PATH", appdir + "/usr/plugins/platforms");
+    environment.insert("QTWEBENGINEPROCESS_PATH", appdir + "/usr/libexec/QtWebEngineProcess");
+    environment.insert("QTWEBENGINE_RESOURCES_PATH", appdir + "/usr/share/qt6/resources");
+    environment.insert("QTWEBENGINE_LOCALES_PATH",
+                       appdir + "/usr/share/qt6/translations/qtwebengine_locales");
     environment.insert("RANSLATOR_TESSDATA", appdir + "/usr/share/ranslator/tessdata");
     return environment;
 }
@@ -67,6 +71,9 @@ class DesktopTest : public QObject {
         // Unset before AppRun: unset again, so the bundle's libsystemd never reaches libmount.
         QVERIFY(!host.contains("LD_LIBRARY_PATH"));
         QVERIFY(!host.contains("QT_QPA_PLATFORM_PLUGIN_PATH"));
+        QVERIFY(!host.contains("QTWEBENGINEPROCESS_PATH"));
+        QVERIFY(!host.contains("QTWEBENGINE_RESOURCES_PATH"));
+        QVERIFY(!host.contains("QTWEBENGINE_LOCALES_PATH"));
         // The records themselves do not leak into host programs.
         for (const auto &key : host.keys())
             QVERIFY2(!key.startsWith("RANSLATOR_HOST_") && key != "RANSLATOR_BUNDLE",

@@ -8,9 +8,10 @@ dist="${RANSLATOR_DIST_DIR:-$repo/dist/native-linux-$arch}"
 appdir="${RANSLATOR_APPDIR:-$repo/build/AppDir}"
 target="${CARGO_TARGET_DIR:-$repo/target}"
 mkdir -p build/tools "$dist"
-# Bundles leave Qt WebEngine (about 280 MB) out: Search area opens results in the browser.
-# The Flatpak wraps this AppDir, so it is built the same way.
-export RANSLATOR_WEBENGINE=0
+# Bundle Qt WebEngine by default when found on the build system so Search area results render
+# inside Ranslator. Set RANSLATOR_WEBENGINE=0 for a smaller bundle without Chromium (the panel
+# still opens with an Open in browser card).
+export RANSLATOR_WEBENGINE="${RANSLATOR_WEBENGINE:-1}"
 cargo build --release --locked
 file="$repo/build/tools/linuxdeploy-$arch.AppImage"
 python3 - "$file" <<'FETCH_TOOL'
@@ -39,12 +40,12 @@ plugins="$("$qmake" -query QT_INSTALL_PLUGINS)"
 # Bundle only the formats and platforms we use; KDE's optional image plugins can
 # depend on codecs not installed on the build machine.
 plugin_args=()
-for category in platforms wayland-decoration-client wayland-graphics-integration-client wayland-shell-integration xcbglintegrations imageformats iconengines platforminputcontexts; do
+for category in platforms wayland-decoration-client wayland-graphics-integration-client wayland-shell-integration xcbglintegrations imageformats iconengines platforminputcontexts tls; do
     mkdir -p "$appdir/usr/plugins/$category"
     plugin_args+=(--deploy-deps-only "$appdir/usr/plugins/$category")
 done
 shopt -s nullglob
-for plugin in "$plugins"/platforms/libqwayland*.so "$plugins"/platforms/libqxcb.so "$plugins"/platforms/libqoffscreen.so "$plugins"/wayland-decoration-client/*.so "$plugins"/wayland-graphics-integration-client/*.so "$plugins"/wayland-shell-integration/*.so "$plugins"/xcbglintegrations/*.so "$plugins"/imageformats/libq{jpeg,gif,webp,svg}.so "$plugins"/iconengines/libqsvgicon.so "$plugins"/platforminputcontexts/libcomposeplatforminputcontextplugin.so; do
+for plugin in "$plugins"/platforms/libqwayland*.so "$plugins"/platforms/libqxcb.so "$plugins"/platforms/libqoffscreen.so "$plugins"/wayland-decoration-client/*.so "$plugins"/wayland-graphics-integration-client/*.so "$plugins"/wayland-shell-integration/*.so "$plugins"/xcbglintegrations/*.so "$plugins"/imageformats/libq{jpeg,gif,webp,svg}.so "$plugins"/iconengines/libqsvgicon.so "$plugins"/platforminputcontexts/libcomposeplatforminputcontextplugin.so "$plugins"/tls/*.so; do
     [[ -f "$plugin" ]] || continue
     category="$(basename "$(dirname "$plugin")")"
     cp "$plugin" "$appdir/usr/plugins/$category/"
@@ -56,6 +57,49 @@ if [[ -d "$plugins/kf6/kwindowsystem" ]]; then
     mkdir -p "$appdir/usr/plugins/kf6/kwindowsystem"
     cp "$plugins"/kf6/kwindowsystem/*.so "$appdir/usr/plugins/kf6/kwindowsystem/"
     "$file" --appdir "$appdir" --deploy-deps-only "$appdir/usr/plugins/kf6/kwindowsystem"
+fi
+search_view_module=""
+case "$RANSLATOR_WEBENGINE" in
+    0 | [Oo][Ff][Ff] | [Nn][Oo] | [Ff][Aa][Ll][Ss][Ee]) ;;
+    *)
+        search_view_module="$(find "$target/release/build" -path '*/out/lib/ranslator_search_view.so' -printf '%T@ %p\n' 2>/dev/null | sort -nr | head -n1 | cut -d' ' -f2- || true)"
+        ;;
+esac
+if [[ -n "$search_view_module" && -f "$search_view_module" ]]; then
+    qt_libexec="$("$qmake" -query QT_INSTALL_LIBEXECS)"
+    qt_data="$("$qmake" -query QT_INSTALL_DATA)"
+    qt_translations="$("$qmake" -query QT_INSTALL_TRANSLATIONS)"
+    webengine_proc=""
+    for candidate in "$qt_libexec/QtWebEngineProcess" "$qt_libexec/libexec/QtWebEngineProcess"; do
+        if [[ -x "$candidate" ]]; then
+            webengine_proc="$candidate"
+            break
+        fi
+    done
+    [[ -n "$webengine_proc" ]] || { printf 'QtWebEngineProcess not found under %s\n' "$qt_libexec" >&2; exit 1; }
+    install -Dm755 "$webengine_proc" "$appdir/usr/libexec/QtWebEngineProcess"
+    mkdir -p "$appdir/usr/share/qt6/resources" "$appdir/usr/share/qt6/translations/qtwebengine_locales"
+    if [[ -d "$qt_data/resources" ]]; then
+        cp -a "$qt_data/resources/." "$appdir/usr/share/qt6/resources/"
+    fi
+    if [[ -d "$qt_translations/qtwebengine_locales" ]]; then
+        cp -a "$qt_translations/qtwebengine_locales/." "$appdir/usr/share/qt6/translations/qtwebengine_locales/"
+    fi
+    # ranslator_search_view.so is embedded in ranslator via memfd_create, so linuxdeploy cannot
+    # discover Qt6WebEngine* from ranslator alone. Deploy its dependencies plus QtWebEngineProcess.
+    mkdir -p "$appdir/usr/lib"
+    cp "$search_view_module" "$appdir/usr/lib/.ranslator_search_view.so"
+    "$file" --appdir "$appdir" --deploy-deps-only "$appdir/usr/lib/.ranslator_search_view.so" --deploy-deps-only "$appdir/usr/libexec/QtWebEngineProcess"
+    rm -f "$appdir/usr/lib/.ranslator_search_view.so"
+    if [[ -f "$appdir/usr/lib/libnss3.so" ]]; then
+        nss_path="$(ldconfig -p | awk '$1 == "libnss3.so" { path=$NF } END { print path }')"
+        nss_dir="$(dirname "${nss_path:-/usr/lib/libnss3.so}")"
+        for nss_lib in libsoftokn3.so libfreeblpriv3.so libfreebl3.so; do
+            if [[ -f "$nss_dir/$nss_lib" && ! -f "$appdir/usr/lib/$nss_lib" ]]; then
+                "$file" --appdir "$appdir" --library "$nss_dir/$nss_lib"
+            fi
+        done
+    fi
 fi
 RANSLATOR_APPDIR="$appdir" python3 scripts/collect-licenses.py
 python3 scripts/verify-portability.py --appdir "$appdir" ${RANSLATOR_GLIBC_MAX:+--max-glibc "$RANSLATOR_GLIBC_MAX"}

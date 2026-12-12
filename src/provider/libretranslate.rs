@@ -67,19 +67,24 @@ pub(crate) fn translate(
 ) -> Result<Fetched> {
     let url = format!("{}/translate", config.endpoint.trim().trim_end_matches('/'));
     super::validate_endpoint(&url)?;
-    let key = config.key();
+    let key = config.resolve_key()?;
     let mut body =
         json!({"q":text, "source":source.unwrap_or("auto"), "target":target, "format":"text"});
     if !key.is_empty() {
-        body["api_key"] = json!(key);
+        body["api_key"] = json!(key.as_str());
     }
-    let response = http::send(NAME, cancel, || {
-        let request = http::post(&url, timeout)
+    let (agent, via_proxy) = http::agent_for(&url)?;
+    let response = http::send(NAME, via_proxy, cancel, || {
+        let request = agent
+            .post(&url)
             .config()
+            .timeout_global(Some(std::time::Duration::from_secs(timeout)))
             .http_status_as_error(false)
             .build();
-        // Client errors carry the server's explanation; server errors are retried once.
-        http::keep_status(request.send_json(&body), |status| status < 500)
+        // Client errors carry the server's explanation; 407 belongs to the proxy, 5xx retries once.
+        http::keep_status(request.send_json(&body), |status| {
+            status < 500 && status != 407
+        })
     })?;
     let status = response.status().as_u16();
     if status >= 400 {

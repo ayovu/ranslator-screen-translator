@@ -1,6 +1,6 @@
 mod controller;
 use anyhow::{Context, Result};
-use ranslator::{config::Config, ocr, provider};
+use ranslator::{config::Config, network, ocr, provider, secrets};
 use serde_json::{Value, json};
 use std::{
     ffi::{CStr, CString, c_char},
@@ -17,6 +17,9 @@ unsafe extern "C" {
 }
 #[cfg(not(core_only))]
 unsafe extern "C" {
+    fn ranslator_ui_set_proxy_credentials(
+        cb: extern "C" fn(*mut c_char, usize, *mut c_char, usize) -> bool,
+    );
     fn ranslator_ui_run(
         config: *const c_char,
         callback: extern "C" fn(*const c_char),
@@ -35,6 +38,7 @@ pub fn emit(value: Value) {
     #[cfg(core_only)]
     let _ = value;
 }
+#[cfg(not(core_only))]
 extern "C" fn on_ui_event(raw: *const c_char) {
     // The bridge lends a NUL-terminated UTF-8 buffer only for this callback.
     if raw.is_null() {
@@ -46,6 +50,35 @@ extern "C" fn on_ui_event(raw: *const c_char) {
             let _ = tx.send(controller::Event::Ui(value));
         }
     }
+}
+
+/// Provides active proxy credentials directly to Qt WebEngine on `proxyAuthenticationRequired`
+/// within this process so passwords are never placed in UI JSON or settings widgets.
+#[cfg(not(core_only))]
+extern "C" fn ranslator_proxy_credentials(
+    user_buf: *mut c_char,
+    user_cap: usize,
+    pass_buf: *mut c_char,
+    pass_cap: usize,
+) -> bool {
+    if user_buf.is_null() || pass_buf.is_null() || user_cap == 0 || pass_cap == 0 {
+        return false;
+    }
+    let Some((user, pass)) = provider::http::current_proxy_credentials() else {
+        return false;
+    };
+    let u = user.as_bytes();
+    let p = pass.as_bytes();
+    if u.len() + 1 > user_cap || p.len() + 1 > pass_cap || u.contains(&0) || p.contains(&0) {
+        return false;
+    }
+    unsafe {
+        std::ptr::copy_nonoverlapping(u.as_ptr().cast::<c_char>(), user_buf, u.len());
+        *user_buf.add(u.len()) = 0;
+        std::ptr::copy_nonoverlapping(p.as_ptr().cast::<c_char>(), pass_buf, p.len());
+        *pass_buf.add(p.len()) = 0;
+    }
+    true
 }
 fn main() {
     if let Err(e) = run() {
@@ -84,13 +117,25 @@ fn run() -> Result<()> {
         );
         return Ok(());
     }
-    let config = Config::load()?;
+    let mut config = Config::load()?;
     let cancel = Arc::new(AtomicBool::new(false));
+    let passive_command = args.first().is_some_and(|arg| {
+        matches!(
+            arg.as_str(),
+            "--doctor" | "--ocr" | "--smoke-test" | "--design-preview" | "--quit"
+        )
+    });
+    if !passive_command {
+        let _ = secrets::migrate_legacy_secrets(&mut config, &Config::path(), secrets::store());
+        provider::http::configure(&config.network);
+    }
     match args.first().map(String::as_str) {
         Some("--doctor") => {
+            let resolved_proxy =
+                network::resolve_proxy(&config.network, secrets::store(), false).ok();
             println!(
                 "{}",
-                json!({"platform": ranslator::platform::capabilities(), "config":Config::path(), "ocr_data":ocr::data_dir(&config), "english_ocr":ocr::data_dir(&config).join("eng.traineddata").exists(), "ocr_engine":ocr::engine(&config), "installed_ocr_models":ocr::installed_models(&config).keys().collect::<Vec<_>>(), "tesseract":std::process::Command::new(ocr::executable()).arg("--version").output().is_ok_and(|output| output.status.success()), "ollama_model":provider::local_model(), "wayland":std::env::var_os("WAYLAND_DISPLAY").is_some()})
+                json!({"platform": ranslator::platform::capabilities(), "config":Config::path(), "ocr_data":ocr::data_dir(&config), "english_ocr":ocr::data_dir(&config).join("eng.traineddata").exists(), "ocr_engine":ocr::engine(&config), "installed_ocr_models":ocr::installed_models(&config).keys().collect::<Vec<_>>(), "tesseract":std::process::Command::new(ocr::executable()).arg("--version").output().is_ok_and(|output| output.status.success()), "ollama_model":provider::local_model(), "wayland":std::env::var_os("WAYLAND_DISPLAY").is_some(), "secret_storage":{"keyring_available":secrets::store().available(), "backend":secrets::store().backend_name(), "api_key_storage":config.effective_api_key_storage().as_str(), "proxy_password_storage":config.network.effective_password_storage().as_str()}, "network":{"proxy_mode":config.network.proxy_mode, "source":resolved_proxy.as_ref().map(|p| p.source), "proxy":resolved_proxy.as_ref().and_then(|p| p.display_endpoint()), "warning":resolved_proxy.as_ref().and_then(|p| p.warning.clone())}})
             );
             return Ok(());
         }
@@ -147,7 +192,7 @@ fn run() -> Result<()> {
     }
     let (tx, rx) = std::sync::mpsc::channel();
     let _ = EVENTS.set(tx.clone());
-    let mut startup = serde_json::to_value(&config)?;
+    let mut startup = config.for_ui(secrets::store())?;
     // Restart now keeps the options that say how Ranslator runs (native/desktop.cpp).
     startup["_arguments"] = json!(args);
     if let Some(pid) = replaces {
@@ -207,6 +252,7 @@ fn run() -> Result<()> {
     let worker = std::thread::spawn(move || controller::run(config, tx, rx));
     #[cfg(not(core_only))]
     let status = unsafe {
+        ranslator_ui_set_proxy_credentials(ranslator_proxy_credentials);
         ranslator_ui_run(
             settings.as_ptr(),
             on_ui_event,

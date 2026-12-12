@@ -83,12 +83,6 @@ pub fn install(codes: &[String], cancel: &Cancellation, progress: impl Fn(String
         .collect::<Result<_>>()?;
     let directory = directory();
     fs::create_dir_all(&directory)?;
-    let http: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(120)))
-        .timeout_recv_body(Some(Duration::from_secs(5)))
-        .max_redirects(0)
-        .build()
-        .into();
     for pack in packs {
         if cancel.load(Ordering::Relaxed) {
             bail!("Download cancelled.");
@@ -106,9 +100,22 @@ pub fn install(codes: &[String], cancel: &Cancellation, progress: impl Fn(String
             catalog().revision,
             pack.code
         );
-        let mut response = http.get(url).call().context(
-            "Could not download the OCR language pack. Check your connection and try again.",
-        )?;
+        let (agent, via_proxy) = crate::provider::http::agent_for(&url)?;
+        let mut response = agent
+            .get(&url)
+            .config()
+            .timeout_global(Some(Duration::from_secs(120)))
+            .timeout_recv_body(Some(Duration::from_secs(5)))
+            .max_redirects(0)
+            .build()
+            .call()
+            .map_err(|error| {
+                crate::provider::http::proxy_error(&error, via_proxy).unwrap_or_else(|| {
+                    anyhow::anyhow!(
+                        "Could not download the OCR language pack. Check your connection or proxy settings and try again."
+                    )
+                })
+            })?;
         let mut reader = response.body_mut().as_reader().take(pack.bytes + 1);
         let mut bytes = Vec::with_capacity(pack.bytes as usize);
         let mut buffer = [0; 65536];

@@ -1,19 +1,26 @@
+use crate::secrets::{SecretStorage, SecretStore};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
-    fs,
+    fmt, fs,
     io::Write,
     path::{Path, PathBuf},
 };
+use zeroize::Zeroizing;
+
+fn redacted(secret: &str) -> &'static str {
+    if secret.is_empty() { "" } else { "<redacted>" }
+}
 
 /// Remember engine-specific settings without changing the active fields used by providers.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ProviderProfile {
     pub endpoint: String,
     pub model: String,
     pub api_key: String,
+    pub api_key_storage: SecretStorage,
     pub api_key_env: String,
     pub cli_program: String,
     pub cli_args: Vec<String>,
@@ -24,12 +31,39 @@ pub struct ProviderProfile {
     /// Optional contact address MyMemory accepts (`de=`) to raise its free daily quota.
     pub email: String,
 }
+impl fmt::Debug for ProviderProfile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ProviderProfile")
+            .field("endpoint", &self.endpoint)
+            .field("model", &self.model)
+            .field("api_key", &redacted(&self.api_key))
+            .field("api_key_storage", &self.api_key_storage)
+            .field("api_key_env", &self.api_key_env)
+            .field("cli_program", &self.cli_program)
+            .field("cli_args", &self.cli_args)
+            .field("cli_free_only", &self.cli_free_only)
+            .field("timeout_seconds", &self.timeout_seconds)
+            .field("formality", &self.formality)
+            .field("email", &self.email)
+            .finish()
+    }
+}
+impl ProviderProfile {
+    pub fn effective_api_key_storage(&self) -> SecretStorage {
+        if !self.api_key.is_empty() {
+            SecretStorage::Plaintext
+        } else {
+            self.api_key_storage
+        }
+    }
+}
 impl Default for ProviderProfile {
     fn default() -> Self {
         Self {
             endpoint: String::new(),
             model: String::new(),
             api_key: String::new(),
+            api_key_storage: SecretStorage::None,
             api_key_env: "RANSLATOR_API_KEY".into(),
             cli_program: String::new(),
             cli_args: vec![],
@@ -65,7 +99,7 @@ fn already_welcomed() -> bool {
     true
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
     pub provider_profiles: BTreeMap<String, ProviderProfile>,
@@ -75,6 +109,7 @@ pub struct Config {
     pub endpoint: String,
     pub model: String,
     pub api_key: String,
+    pub api_key_storage: SecretStorage,
     pub api_key_env: String,
     pub cli_program: String,
     pub cli_args: Vec<String>,
@@ -106,6 +141,10 @@ pub struct Config {
     pub history: crate::history::Options,
     /// Dictionary card for single words; see [`crate::dictionary`].
     pub dictionary: crate::dictionary::Options,
+    /// Proxy and network routing settings; see [`crate::network`].
+    pub network: crate::network::NetworkConfig,
+    /// Quietly check GitHub Releases at most once a day for newer versions.
+    pub check_updates: bool,
     pub tap_window_ms: u64,
     pub selection_delay_ms: u64,
     /// How long Translate next selection waits for a selection before it stops; 0 waits until
@@ -149,6 +188,22 @@ pub struct Config {
     #[serde(skip)]
     pub automatic: bool,
 }
+impl fmt::Debug for Config {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Config")
+            .field("provider", &self.provider)
+            .field("endpoint", &self.endpoint)
+            .field("model", &self.model)
+            .field("api_key", &redacted(&self.api_key))
+            .field("api_key_storage", &self.api_key_storage)
+            .field("api_key_env", &self.api_key_env)
+            .field("provider_profiles", &self.provider_profiles)
+            .field("network", &self.network)
+            .field("preferred_language", &self.preferred_language)
+            .field("fallback_language", &self.fallback_language)
+            .finish_non_exhaustive()
+    }
+}
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -159,6 +214,7 @@ impl Default for Config {
             endpoint: String::new(),
             model: String::new(),
             api_key: String::new(),
+            api_key_storage: SecretStorage::None,
             api_key_env: "RANSLATOR_API_KEY".into(),
             cli_program: String::new(),
             cli_args: vec![],
@@ -204,6 +260,8 @@ impl Default for Config {
             modes: crate::modes::Modes::default(),
             history: crate::history::Options::default(),
             dictionary: crate::dictionary::Options::default(),
+            network: crate::network::NetworkConfig::default(),
+            check_updates: true,
             tap_window_ms: 450,
             selection_delay_ms: 500,
             select_timeout_seconds: 5,
@@ -486,6 +544,7 @@ impl Config {
             bail!("Enter the model identifier.");
         }
         self.modes.validate()?;
+        self.network.validate()?;
         let languages: Vec<_> = self.ocr_languages.split('+').collect();
         if languages
             .iter()
@@ -518,10 +577,68 @@ impl Config {
         file.persist(path).map_err(|e| e.error)?;
         Ok(())
     }
+    pub fn active_profile_key(&self) -> String {
+        if self.provider == "cli" {
+            format!("cli/{}", self.cli_runtime)
+        } else {
+            self.provider.clone()
+        }
+    }
+    pub fn effective_api_key_storage(&self) -> SecretStorage {
+        if !self.api_key.is_empty() {
+            SecretStorage::Plaintext
+        } else {
+            self.api_key_storage
+        }
+    }
+    pub fn resolve_key_in(&self, store: &SecretStore) -> Result<Zeroizing<String>> {
+        crate::secrets::resolve_api_key(self, store)
+    }
+    pub fn resolve_key(&self) -> Result<Zeroizing<String>> {
+        self.resolve_key_in(crate::secrets::store())
+    }
     pub fn key(&self) -> String {
-        std::env::var(&self.api_key_env)
-            .ok()
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| self.api_key.clone())
+        self.resolve_key()
+            .map(|secret| (*secret).clone())
+            .unwrap_or_default()
+    }
+    /// Serializes settings for the native UI with all stored secrets stripped and non-sensitive
+    /// secret storage metadata attached.
+    pub fn for_ui(&self, store: &SecretStore) -> Result<serde_json::Value> {
+        let mut sanitized = self.clone();
+        sanitized.api_key_storage = self.effective_api_key_storage();
+        sanitized.api_key.clear();
+        sanitized.network.proxy_password_storage = self.network.effective_password_storage();
+        sanitized.network.proxy_password.clear();
+        for profile in sanitized.provider_profiles.values_mut() {
+            profile.api_key_storage = profile.effective_api_key_storage();
+            profile.api_key.clear();
+        }
+        let mut value = serde_json::to_value(&sanitized)?;
+        let env_set =
+            |var: &str| !var.is_empty() && std::env::var(var).is_ok_and(|v| !v.is_empty());
+        let mut env_present = serde_json::Map::new();
+        env_present.insert(
+            self.active_profile_key(),
+            serde_json::json!(env_set(&self.api_key_env)),
+        );
+        for (profile_key, profile) in &self.provider_profiles {
+            env_present.insert(
+                profile_key.clone(),
+                serde_json::json!(env_set(&profile.api_key_env)),
+            );
+        }
+        env_present.insert(
+            "proxy_password".into(),
+            serde_json::json!(env_set(&self.network.proxy_password_env)),
+        );
+        value["_secrets"] = serde_json::json!({
+            "keyring_available": store.available(),
+            "keyring_name": store.backend_name(),
+            "env_present": env_present,
+        });
+        value["_app_version"] = serde_json::json!(env!("CARGO_PKG_VERSION"));
+        value["_install_kind"] = serde_json::json!(crate::updates::install_kind());
+        Ok(value)
     }
 }

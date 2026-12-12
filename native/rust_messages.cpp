@@ -181,6 +181,54 @@ const char *const BackendMessages::sources[] = {
     QT_TRANSLATE_NOOP("Messages", "The selected area could not be read. Select it again."),
     //: src/modes/visual_search.rs
     QT_TRANSLATE_NOOP("Messages", "The selected area is too large to upload. Select a smaller area."),
+    //: src/network.rs
+    QT_TRANSLATE_NOOP("Messages", "Choose System, No proxy, or Manual proxy in Settings → Network."),
+    //: src/network.rs
+    QT_TRANSLATE_NOOP("Messages", "Could not read the proxy password from the system keyring."),
+    //: src/network.rs
+    QT_TRANSLATE_NOOP("Messages", "Enter a proxy URL, or choose System or No proxy in Settings → Network."),
+    //: src/network.rs
+    QT_TRANSLATE_NOOP("Messages", "Enter a proxy port between 1 and 65535."),
+    //: src/network.rs
+    QT_TRANSLATE_NOOP("Messages", "Proxy port must be a number between 1 and 65535."),
+    //: src/network.rs
+    QT_TRANSLATE_NOOP("Messages", "Proxy port must be between 1 and 65535."),
+    //: src/network.rs
+    QT_TRANSLATE_NOOP("Messages", "Put brackets around IPv6 proxy addresses, such as http://[::1]:8080."),
+    //: src/network.rs
+    QT_TRANSLATE_NOOP("Messages", "Put proxy credentials in the username and password fields, not the URL."),
+    //: src/network.rs
+    QT_TRANSLATE_NOOP("Messages", "Start the proxy URL with http://, https://, socks5://, or socks4://."),
+    //: src/network.rs
+    QT_TRANSLATE_NOOP("Messages", "The proxy %1 contains unsupported characters (spaces, control characters, or @ / ? # \\)."),
+    //: src/network.rs
+    QT_TRANSLATE_NOOP("Messages", "The proxy %1 is too long."),
+    //: src/network.rs
+    QT_TRANSLATE_NOOP("Messages", "The proxy IPv6 address is missing a closing bracket."),
+    //: src/network.rs
+    QT_TRANSLATE_NOOP("Messages", "The proxy IPv6 address is not valid."),
+    //: src/network.rs
+    QT_TRANSLATE_NOOP("Messages", "The proxy URL is too long."),
+    //: src/network.rs
+    QT_TRANSLATE_NOOP("Messages", "The proxy URL must contain only scheme, host, and port."),
+    //: src/network.rs
+    QT_TRANSLATE_NOOP("Messages", "The proxy URL must not contain spaces."),
+    //: src/network.rs
+    QT_TRANSLATE_NOOP("Messages", "The proxy URL needs a host name or IP address."),
+    //: src/network.rs
+    QT_TRANSLATE_NOOP("Messages", "The proxy URL port is not valid."),
+    //: src/network.rs
+    QT_TRANSLATE_NOOP("Messages", "The proxy address or credentials are not valid. Check Settings → Network."),
+    //: src/network.rs
+    QT_TRANSLATE_NOOP("Messages", "The proxy host name is not valid."),
+    //: src/network.rs
+    QT_TRANSLATE_NOOP("Messages", "The saved proxy password was not found in the system keyring. Re-enter it in Settings → Network."),
+    //: src/network.rs
+    QT_TRANSLATE_NOOP("Messages", "The system keyring is locked. Unlock it and retry."),
+    //: src/network.rs
+    QT_TRANSLATE_NOOP("Messages", "The system keyring is not available. Start a keyring service, set an environment variable, or re-enter the proxy password in Settings → Network."),
+    //: src/network.rs
+    QT_TRANSLATE_NOOP("Messages", "Unsupported proxy scheme. Use http://, https://, socks5://, or socks4://."),
     //: src/ocr.rs
     QT_TRANSLATE_NOOP("Messages", "Apple Vision could not read this image. To use the bundled engine instead, choose Tesseract in Settings → Text recognition."),
     //: src/ocr.rs
@@ -192,7 +240,7 @@ const char *const BackendMessages::sources[] = {
     //: src/packs.rs
     QT_TRANSLATE_NOOP("Messages", "Choose one or more languages from the catalog."),
     //: src/packs.rs
-    QT_TRANSLATE_NOOP("Messages", "Could not download the OCR language pack. Check your connection and try again."),
+    QT_TRANSLATE_NOOP("Messages", "Could not download the OCR language pack. Check your connection or proxy settings and try again."),
     //: src/packs.rs
     QT_TRANSLATE_NOOP("Messages", "Download cancelled."),
     //: src/packs.rs
@@ -265,6 +313,18 @@ const char *const BackendMessages::sources[] = {
     QT_TRANSLATE_NOOP("Messages", "Google is temporarily limiting requests from your network (\"unusual traffic\"). Try again later, or choose another provider."),
     //: src/provider/http.rs
     QT_TRANSLATE_NOOP("Messages", "%1 returned an unexpected or oversized response. The service may be down or blocking automated requests. %2"),
+    //: src/provider/http.rs
+    QT_TRANSLATE_NOOP("Messages", "Could not reach the proxy server. Check that it is running and verify Settings → Network."),
+    //: src/provider/http.rs
+    QT_TRANSLATE_NOOP("Messages", "The SOCKS proxy refused the connection. Check Settings → Network."),
+    //: src/provider/http.rs
+    QT_TRANSLATE_NOOP("Messages", "The proxy address is not valid. Check Settings → Network."),
+    //: src/provider/http.rs
+    QT_TRANSLATE_NOOP("Messages", "The proxy server refused the connection. Check your proxy settings in Settings → Network."),
+    //: src/provider/http.rs
+    QT_TRANSLATE_NOOP("Messages", "The proxy server rejected the username or password. Check Settings → Network."),
+    //: src/provider/http.rs
+    QT_TRANSLATE_NOOP("Messages", "The proxy server requires authentication. Check the username and password in Settings → Network."),
     //: src/provider/libretranslate.rs
     QT_TRANSLATE_NOOP("Messages", "LibreTranslate refused the request: %1. Check the server URL and languages in Settings → Translation, or choose another provider."),
     //: src/provider/libretranslate.rs
@@ -313,6 +373,16 @@ const char *const BackendMessages::sources[] = {
     QT_TRANSLATE_NOOP("Messages", "This runtime uses its configured default. You can type a model identifier manually."),
     //: src/runtimes.rs
     QT_TRANSLATE_NOOP("Messages", "Translation failed: the runtime returned no usable text. Check its login, model, and output-format arguments, then retry or choose another runtime."),
+    //: src/secrets.rs
+    QT_TRANSLATE_NOOP("Messages", "Could not read the saved API key from the system keyring."),
+    //: src/secrets.rs
+    QT_TRANSLATE_NOOP("Messages", "Could not save the secret in the system keyring."),
+    //: src/secrets.rs
+    QT_TRANSLATE_NOOP("Messages", "The saved API key for %1 was not found in the system keyring. Re-enter it in Settings → Translation."),
+    //: src/secrets.rs
+    QT_TRANSLATE_NOOP("Messages", "The system keyring is locked. Unlock it and try saving again."),
+    //: src/secrets.rs
+    QT_TRANSLATE_NOOP("Messages", "The system keyring is not available. Start a keyring service, set an environment variable, or re-enter the key in Settings → Translation."),
     //: src/snapshot.rs
     QT_TRANSLATE_NOOP("Messages", "No text found in this region. Select a larger area or change the OCR language."),
     //: src/snapshot.rs

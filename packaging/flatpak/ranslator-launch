@@ -4,5 +4,10 @@ export LD_LIBRARY_PATH="/app/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export QT_PLUGIN_PATH=/app/plugins
 export QT_QPA_PLATFORM_PLUGIN_PATH=/app/plugins/platforms
 export RANSLATOR_TESSDATA=/app/share/ranslator/tessdata
+if [ -x /app/libexec/QtWebEngineProcess ]; then
+    export QTWEBENGINEPROCESS_PATH=/app/libexec/QtWebEngineProcess
+    export QTWEBENGINE_RESOURCES_PATH=/app/share/qt6/resources
+    export QTWEBENGINE_LOCALES_PATH=/app/share/qt6/translations/qtwebengine_locales
+fi
 unset QT_QPA_PLATFORMTHEME
 exec /app/bin/ranslator "$@"

@@ -6,6 +6,7 @@
   "endpoint": "",
   "model": "",
   "api_key": "",
+  "api_key_storage": "none",
   "api_key_env": "RANSLATOR_API_KEY",
   "cli_program": "",
   "cli_args": [],
@@ -46,5 +47,15 @@
   "dictionary": {
     "enabled": true,
     "online_lookup": false
-  }
+  },
+  "network": {
+    "proxy_mode": "system",
+    "proxy_url": "",
+    "proxy_username": "",
+    "proxy_password": "",
+    "proxy_password_storage": "none",
+    "proxy_password_env": "",
+    "no_proxy": "localhost,127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+  },
+  "check_updates": true
 }

@@ -661,6 +661,7 @@ static QString symbolName(const QString &glyph) {
                                                {"trash", "trash"},
                                                {"back", "chevron.backward"},
                                                {"browser", "arrow.up.forward.square"},
+                                               {"network", "network"},
                                                {"notice", "exclamationmark.circle"}};
     return names.value(glyph);
 }
@@ -726,6 +727,7 @@ static bool drawDesktopSymbol(QPainter &p, const QString &glyph, QRectF rect, QC
         {"starred", {"starred-symbolic", "starred"}},
         {"trash", {"user-trash-symbolic", "edit-delete"}},
         {"back", {"go-previous-symbolic", "go-previous"}},
+        {"network", {"network-workgroup-symbolic", "preferences-system-network-symbolic"}},
         {"browser", {"external-link-symbolic", "web-browser-symbolic"}}};
     // Keep our language and appearance outlines: KDE can resolve even a "-symbolic"
     // request to a colored tile whose alpha mask loses its detail when tinted.
@@ -1084,6 +1086,12 @@ void drawGlyph(QPainter &p, const QString &name, QRectF rect, QColor color, bool
         for (const QPointF origin : {QPointF(4, 4), QPointF(13.5, 4), QPointF(4, 13.5)})
             p.drawRoundedRect(QRectF(origin, QSizeF(6.5, 6.5)), 1.8, 1.8);
         p.drawEllipse(QRectF(13.5, 13.5, 6.5, 6.5));
+    } else if (name == "network") {
+        // Connected globe/nodes: proxy and network routing settings.
+        p.drawEllipse(QPointF(12, 12), 8.2, 8.2);
+        p.drawEllipse(QPointF(12, 12), 3.6, 8.2);
+        p.drawLine(QPointF(4.1, 9.2), QPointF(19.9, 9.2));
+        p.drawLine(QPointF(4.1, 14.8), QPointF(19.9, 14.8));
     } else if (name == "notice") {
         // Something to look at: an exclamation mark in a ring.
         p.drawEllipse(QPointF(12, 12), 8.5, 8.5);
@@ -1101,7 +1109,7 @@ QImage glyphSheet() {
         "restore",    "collapse", "settings", "spark",    "translate",   "language", "keyboard",
         "appearance", "power",    "pin",      "speak",    "stop",        "check",    "select-all",
         "window",     "search",   "zoom-in",  "zoom-out", "more",        "grip",     "history",
-        "star",       "starred",  "trash",    "back",     "browser",     "notice"};
+        "star",       "starred",  "trash",    "back",     "browser",     "network",  "notice"};
     const QList<int> sizes{16, 20, 24, 48};
     const int cell = 60, label = 96, scale = 2;
     const int columns = sizes.size() * 2;

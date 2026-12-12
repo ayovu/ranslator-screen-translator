@@ -1323,13 +1323,199 @@
         <translation>Выделенная область слишком велика для загрузки. Выделите область поменьше.</translation>
     </message>
     <message>
-        <location line="+82"/>
+        <location line="+2"/>
+        <source>Choose System, No proxy, or Manual proxy in Settings → Network.</source>
+        <extracomment>src/network.rs</extracomment>
+        <translation>Выберите системный, прямой или ручной прокси в разделе «Настройки → Сеть».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not read the proxy password from the system keyring.</source>
+        <extracomment>src/network.rs</extracomment>
+        <translation>Не удалось прочитать пароль прокси из системного хранилища ключей.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Enter a proxy URL, or choose System or No proxy in Settings → Network.</source>
+        <extracomment>src/network.rs</extracomment>
+        <translation>Введите адрес прокси либо выберите «Системный» или «Без прокси» в разделе «Настройки → Сеть».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Enter a proxy port between 1 and 65535.</source>
+        <extracomment>src/network.rs</extracomment>
+        <translation>Введите порт прокси от 1 до 65535.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Proxy port must be a number between 1 and 65535.</source>
+        <extracomment>src/network.rs</extracomment>
+        <translation>Порт прокси должен быть числом от 1 до 65535.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Proxy port must be between 1 and 65535.</source>
+        <extracomment>src/network.rs</extracomment>
+        <translation>Порт прокси должен быть от 1 до 65535.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Put brackets around IPv6 proxy addresses, such as http://[::1]:8080.</source>
+        <extracomment>src/network.rs</extracomment>
+        <translation>Заключите IPv6-адрес прокси в квадратные скобки, например http://[::1]:8080.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Put proxy credentials in the username and password fields, not the URL.</source>
+        <extracomment>src/network.rs</extracomment>
+        <translation>Укажите логин и пароль прокси в отдельных полях, а не в адресе.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Start the proxy URL with http://, https://, socks5://, or socks4://.</source>
+        <extracomment>src/network.rs</extracomment>
+        <translation>Адрес прокси должен начинаться с http://, https://, socks5:// или socks4://.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The proxy %1 contains unsupported characters (spaces, control characters, or @ / ? # \).</source>
+        <extracomment>src/network.rs</extracomment>
+        <translation>Поле прокси (%1) содержит недопустимые символы (пробелы, управляющие символы или @ / ? # \).</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The proxy %1 is too long.</source>
+        <extracomment>src/network.rs</extracomment>
+        <translation>Поле прокси (%1) слишком длинное.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The proxy IPv6 address is missing a closing bracket.</source>
+        <extracomment>src/network.rs</extracomment>
+        <translation>В IPv6-адресе прокси отсутствует закрывающая скобка.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The proxy IPv6 address is not valid.</source>
+        <extracomment>src/network.rs</extracomment>
+        <translation>Некорректный IPv6-адрес прокси.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The proxy URL is too long.</source>
+        <extracomment>src/network.rs</extracomment>
+        <translation>Адрес прокси слишком длинный.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The proxy URL must contain only scheme, host, and port.</source>
+        <extracomment>src/network.rs</extracomment>
+        <translation>Адрес прокси должен содержать только схему, хост и порт.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The proxy URL must not contain spaces.</source>
+        <extracomment>src/network.rs</extracomment>
+        <translation>Адрес прокси не должен содержать пробелов.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The proxy URL needs a host name or IP address.</source>
+        <extracomment>src/network.rs</extracomment>
+        <translation>Укажите имя хоста или IP-адрес в адресе прокси.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The proxy URL port is not valid.</source>
+        <extracomment>src/network.rs</extracomment>
+        <translation>Некорректный порт в адресе прокси.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The proxy address or credentials are not valid. Check Settings → Network.</source>
+        <extracomment>src/network.rs</extracomment>
+        <translation>Некорректный адрес или учётные данные прокси. Проверьте раздел «Настройки → Сеть».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The proxy host name is not valid.</source>
+        <extracomment>src/network.rs</extracomment>
+        <translation>Некорректное имя хоста прокси.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The saved proxy password was not found in the system keyring. Re-enter it in Settings → Network.</source>
+        <extracomment>src/network.rs</extracomment>
+        <translation>Сохранённый пароль прокси не найден в системном хранилище ключей. Введите его заново в разделе «Настройки → Сеть».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The system keyring is locked. Unlock it and retry.</source>
+        <extracomment>src/network.rs</extracomment>
+        <translation>Системное хранилище ключей заблокировано. Разблокируйте его и повторите.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The system keyring is not available. Start a keyring service, set an environment variable, or re-enter the proxy password in Settings → Network.</source>
+        <extracomment>src/network.rs</extracomment>
+        <translation>Системное хранилище ключей недоступно. Запустите службу связки ключей, задайте переменную окружения или введите пароль прокси заново в разделе «Настройки → Сеть».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Unsupported proxy scheme. Use http://, https://, socks5://, or socks4://.</source>
+        <extracomment>src/network.rs</extracomment>
+        <translation>Неподдерживаемая схема прокси. Используйте http://, https://, socks5:// или socks4://.</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>Could not download the OCR language pack. Check your connection or proxy settings and try again.</source>
+        <extracomment>src/packs.rs</extracomment>
+        <translation>Не удалось скачать языковой пакет OCR. Проверьте подключение или настройки прокси и повторите.</translation>
+    </message>
+    <message>
+        <location line="+70"/>
         <source>Google is temporarily limiting requests from your network (&quot;unusual traffic&quot;). Try again later, or choose another provider.</source>
         <extracomment>src/provider/google.rs</extracomment>
         <translation>Google временно ограничивает запросы из вашей сети («необычный трафик»). Повторите попытку позже или выберите другой сервис.</translation>
     </message>
     <message>
-        <location line="+28"/>
+        <location line="+4"/>
+        <source>Could not reach the proxy server. Check that it is running and verify Settings → Network.</source>
+        <extracomment>src/provider/http.rs</extracomment>
+        <translation>Не удалось подключиться к прокси-серверу. Убедитесь, что он запущен, и проверьте раздел «Настройки → Сеть».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The SOCKS proxy refused the connection. Check Settings → Network.</source>
+        <extracomment>src/provider/http.rs</extracomment>
+        <translation>SOCKS-прокси отклонил подключение. Проверьте раздел «Настройки → Сеть».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The proxy address is not valid. Check Settings → Network.</source>
+        <extracomment>src/provider/http.rs</extracomment>
+        <translation>Некорректный адрес прокси. Проверьте раздел «Настройки → Сеть».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The proxy server refused the connection. Check your proxy settings in Settings → Network.</source>
+        <extracomment>src/provider/http.rs</extracomment>
+        <translation>Прокси-сервер отклонил подключение. Проверьте настройки прокси в разделе «Настройки → Сеть».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The proxy server rejected the username or password. Check Settings → Network.</source>
+        <extracomment>src/provider/http.rs</extracomment>
+        <translation>Прокси-сервер отклонил имя пользователя или пароль. Проверьте раздел «Настройки → Сеть».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The proxy server requires authentication. Check the username and password in Settings → Network.</source>
+        <extracomment>src/provider/http.rs</extracomment>
+        <translation>Прокси-сервер требует авторизацию. Проверьте имя пользователя и пароль в разделе «Настройки → Сеть».</translation>
+    </message>
+    <message>
+        <location line="+26"/>
         <source>MyMemory translates at most 50000 characters per day. Select less text, or choose Google Translate or another provider in Settings → Translation.</source>
         <extracomment>src/provider/mymemory.rs</extracomment>
         <translation>MyMemory переводит не более 50000 символов в день. Выделите меньше текста или выберите Google Translate либо другой сервис в разделе «Настройки → Перевод».</translation>
@@ -1358,7 +1544,7 @@
         <translation type="vanished">TinEye не принимает загрузки из приложений; вставьте изображение на его странице.</translation>
     </message>
     <message>
-        <location line="-114"/>
+        <location line="-126"/>
         <source>Apple Vision could not read this image. To use the bundled engine instead, choose Tesseract in Settings → Text recognition.</source>
         <extracomment>src/ocr.rs</extracomment>
         <translation>Apple Vision не смог прочитать это изображение. Чтобы использовать встроенный движок, выберите Tesseract в разделе «Настройки → Распознавание текста».</translation>
@@ -1388,13 +1574,12 @@
         <translation>Выберите один или несколько языков из каталога.</translation>
     </message>
     <message>
-        <location line="+2"/>
         <source>Could not download the OCR language pack. Check your connection and try again.</source>
         <extracomment>src/packs.rs</extracomment>
-        <translation>Не удалось скачать языковой пакет OCR. Проверьте подключение и повторите.</translation>
+        <translation type="vanished">Не удалось скачать языковой пакет OCR. Проверьте подключение и повторите.</translation>
     </message>
     <message>
-        <location line="+2"/>
+        <location line="+4"/>
         <source>Download cancelled.</source>
         <extracomment>src/packs.rs</extracomment>
         <translation>Загрузка отменена.</translation>
@@ -1544,7 +1729,7 @@
         <translation>Этот сервис не предоставляет список моделей.</translation>
     </message>
     <message>
-        <location line="+24"/>
+        <location line="+36"/>
         <source>LibreTranslate refused the request: %1. Check the server URL and languages in Settings → Translation, or choose another provider.</source>
         <extracomment>src/provider/libretranslate.rs</extracomment>
         <translation>LibreTranslate отклонил запрос: %1. Проверьте адрес сервера и языки в разделе «Настройки → Перевод» или выберите другой сервис.</translation>
@@ -1568,13 +1753,13 @@
         <translation>Сервис перевода не вернул текст</translation>
     </message>
     <message>
-        <location line="-28"/>
+        <location line="-40"/>
         <source>Unsupported provider</source>
         <extracomment>src/provider.rs</extracomment>
         <translation>Неподдерживаемый сервис</translation>
     </message>
     <message>
-        <location line="-238"/>
+        <location line="-286"/>
         <source>%1 could not translate this — used %2.</source>
         <extracomment>scripts/extract-rust-messages.py</extracomment>
         <translation>%1 не смог перевести этот текст — использован %2.</translation>
@@ -1586,7 +1771,7 @@
         <translation>%1 ограничивает запросы из этой сети — использован %2.</translation>
     </message>
     <message>
-        <location line="+238"/>
+        <location line="+286"/>
         <source>Use HTTPS for remote APIs, or HTTP for localhost runtimes.</source>
         <extracomment>src/provider.rs</extracomment>
         <translation>Используйте HTTPS для удалённых API или HTTP для локальных сред.</translation>
@@ -1640,7 +1825,7 @@
         <translation>%1 вернул неожиданный или слишком большой ответ. Возможно, сервис недоступен или блокирует автоматические запросы. %2</translation>
     </message>
     <message>
-        <location line="+10"/>
+        <location line="+22"/>
         <source>The Lingva instance returned no translation. It may be overloaded; try another instance URL. %1</source>
         <extracomment>src/provider/lingva.rs</extracomment>
         <translation>Сервер Lingva не вернул перевод. Возможно, он перегружен; попробуйте другой адрес сервера. %1</translation>
@@ -1744,6 +1929,36 @@
         <source>Translation failed: the runtime returned no usable text. Check its login, model, and output-format arguments, then retry or choose another runtime.</source>
         <extracomment>src/runtimes.rs</extracomment>
         <translation>Ошибка перевода: среда не вернула пригодный текст. Проверьте вход, модель и аргументы формата вывода, затем повторите или выберите другую среду.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not read the saved API key from the system keyring.</source>
+        <extracomment>src/secrets.rs</extracomment>
+        <translation>Не удалось прочитать сохранённый API-ключ из системного хранилища ключей.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not save the secret in the system keyring.</source>
+        <extracomment>src/secrets.rs</extracomment>
+        <translation>Не удалось сохранить секрет в системном хранилище ключей.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The saved API key for %1 was not found in the system keyring. Re-enter it in Settings → Translation.</source>
+        <extracomment>src/secrets.rs</extracomment>
+        <translation>Сохранённый API-ключ для %1 не найден в системном хранилище ключей. Введите его заново в разделе «Настройки → Перевод».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The system keyring is locked. Unlock it and try saving again.</source>
+        <extracomment>src/secrets.rs</extracomment>
+        <translation>Системное хранилище ключей заблокировано. Разблокируйте его и сохраните снова.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The system keyring is not available. Start a keyring service, set an environment variable, or re-enter the key in Settings → Translation.</source>
+        <extracomment>src/secrets.rs</extracomment>
+        <translation>Системное хранилище ключей недоступно. Запустите службу связки ключей, задайте переменную окружения или введите ключ заново в разделе «Настройки → Перевод».</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -1915,7 +2130,7 @@
     </message>
     <message>
         <location line="+39"/>
-        <location filename="../native/ui.cpp" line="+6740"/>
+        <location filename="../native/ui.cpp" line="+7379"/>
         <source>Stop</source>
         <translation>Стоп</translation>
     </message>
@@ -1980,8 +2195,8 @@
     <message>
         <location line="+550"/>
         <location line="+64"/>
-        <location filename="../native/ui.cpp" line="-1341"/>
-        <location line="+278"/>
+        <location filename="../native/ui.cpp" line="-1613"/>
+        <location line="+319"/>
         <source>Custom command</source>
         <translation>Своя команда</translation>
     </message>
@@ -2132,8 +2347,8 @@
     </message>
     <message>
         <location filename="../native/language_picker.cpp" line="+404"/>
-        <location filename="../native/ui.cpp" line="-407"/>
-        <location line="+1983"/>
+        <location filename="../native/ui.cpp" line="-447"/>
+        <location line="+2267"/>
         <source>Languages</source>
         <translation>Языки</translation>
     </message>
@@ -2190,7 +2405,7 @@
     <message>
         <location filename="../native/modes.cpp" line="-4"/>
         <location line="+41"/>
-        <location filename="../native/ui.cpp" line="-474"/>
+        <location filename="../native/ui.cpp" line="-487"/>
         <source>Translate screen</source>
         <translation>Перевести экран</translation>
     </message>
@@ -2288,11 +2503,11 @@
         <location filename="../native/dictate.cpp" line="-1140"/>
         <location filename="../native/screen_translate.cpp" line="-641"/>
         <location line="+131"/>
-        <location filename="../native/ui.cpp" line="-4585"/>
+        <location filename="../native/ui.cpp" line="-4999"/>
         <location line="+781"/>
         <location line="+128"/>
         <location line="+60"/>
-        <location line="+1225"/>
+        <location line="+1367"/>
         <source>Translating…</source>
         <translation>Перевод…</translation>
     </message>
@@ -2382,7 +2597,7 @@
     </message>
     <message>
         <location line="+282"/>
-        <location filename="../native/ui.cpp" line="+1075"/>
+        <location filename="../native/ui.cpp" line="+1076"/>
         <source>Translate into</source>
         <translation>Переводить на</translation>
     </message>
@@ -2453,7 +2668,7 @@
     </message>
     <message>
         <location filename="../native/dictate.cpp" line="+1202"/>
-        <location filename="../native/ui.cpp" line="-5087"/>
+        <location filename="../native/ui.cpp" line="-5401"/>
         <source>Type to search by name or ISO code, or choose from the list.</source>
         <translation>Введите название или код ISO либо выберите язык из списка.</translation>
     </message>
@@ -2486,7 +2701,7 @@
         <location line="+12"/>
         <location filename="../native/ui.cpp" line="+1"/>
         <location line="+7"/>
-        <location line="+744"/>
+        <location line="+915"/>
         <location line="+129"/>
         <location line="+1680"/>
         <location line="+127"/>
@@ -2620,8 +2835,8 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="-290"/>
-        <location filename="../native/ui.cpp" line="+3154"/>
-        <location line="+827"/>
+        <location filename="../native/ui.cpp" line="+3369"/>
+        <location line="+1039"/>
         <source>History</source>
         <translation>История</translation>
     </message>
@@ -2638,7 +2853,7 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+5"/>
-        <location filename="../native/search_panel.cpp" line="+2078"/>
+        <location filename="../native/search_panel.cpp" line="+2118"/>
         <source>Searches</source>
         <translation>Поиски</translation>
     </message>
@@ -2871,25 +3086,25 @@ They stay on this computer.</source>
         <translation>История очищена</translation>
     </message>
     <message>
-        <location filename="../native/ui.cpp" line="-6666"/>
+        <location filename="../native/ui.cpp" line="-7264"/>
         <source>Detected source: %1. Choose a language to correct this estimate.</source>
         <translation>Определён язык: %1. Выберите язык, если он определён неверно.</translation>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+2684"/>
+        <location line="+2855"/>
         <source>Detect the source language, or choose it yourself.</source>
         <translation>Определить исходный язык автоматически или выбрать вручную.</translation>
     </message>
     <message>
-        <location line="-2682"/>
+        <location line="-2853"/>
         <source>Detected %1 → %2</source>
         <translation>Определён %1 → %2</translation>
     </message>
     <message>
         <location line="+0"/>
         <location line="+10"/>
-        <location line="+863"/>
+        <location line="+1034"/>
         <source>%1 → %2</source>
         <translation>%1 → %2</translation>
     </message>
@@ -2909,14 +3124,14 @@ They stay on this computer.</source>
         <location line="+1666"/>
         <location line="+159"/>
         <location line="+67"/>
-        <location line="+717"/>
-        <location line="+2938"/>
+        <location line="+859"/>
+        <location line="+3210"/>
         <location line="+72"/>
         <source>TRANSLATION</source>
         <translation>ПЕРЕВОД</translation>
     </message>
     <message>
-        <location line="-5748"/>
+        <location line="-6162"/>
         <location line="+95"/>
         <source>Read this translation full screen</source>
         <translation>Открыть этот перевод на весь экран</translation>
@@ -2973,8 +3188,8 @@ They stay on this computer.</source>
         <translation type="vanished">%1 хочет убедиться, что вы не робот. Пройдите проверку ниже.</translation>
     </message>
     <message>
-        <location line="-704"/>
-        <location filename="../native/visual_search.cpp" line="+972"/>
+        <location line="-715"/>
+        <location filename="../native/visual_search.cpp" line="+971"/>
         <location line="+10"/>
         <source>Could not open the browser.</source>
         <translation>Не удалось открыть браузер.</translation>
@@ -2993,7 +3208,7 @@ They stay on this computer.</source>
         <translation type="vanished">Выделенная область</translation>
     </message>
     <message>
-        <location line="+809"/>
+        <location line="+820"/>
         <source>Search this image with another engine</source>
         <translation>Найти изображение в другой поисковой системе</translation>
     </message>
@@ -3014,23 +3229,23 @@ They stay on this computer.</source>
         <translation>Обновить</translation>
     </message>
     <message>
-        <location line="-1205"/>
-        <location line="+1206"/>
+        <location line="-1216"/>
+        <location line="+1217"/>
         <source>Open in browser</source>
         <translation>Открыть в браузере</translation>
     </message>
     <message>
-        <location line="-1220"/>
-        <location line="+1300"/>
-        <location filename="../native/ui.cpp" line="-800"/>
-        <location line="+705"/>
-        <location filename="../native/visual_search.cpp" line="-1172"/>
+        <location line="-1231"/>
+        <location line="+1311"/>
+        <location filename="../native/ui.cpp" line="-971"/>
+        <location line="+876"/>
+        <location filename="../native/visual_search.cpp" line="-1171"/>
         <location line="+437"/>
         <source>Retry</source>
         <translation>Повторить</translation>
     </message>
     <message>
-        <location line="-1627"/>
+        <location line="-1638"/>
         <source>Drag to resize · Double-click to enlarge or restore</source>
         <translation>Потяните, чтобы изменить размер · Двойной щелчок — развернуть или вернуть</translation>
     </message>
@@ -3046,12 +3261,12 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+104"/>
-        <location line="+1299"/>
+        <location line="+1310"/>
         <source>Try another engine</source>
         <translation>Другая поисковая система</translation>
     </message>
     <message>
-        <location line="-1010"/>
+        <location line="-1021"/>
         <source>Open this result</source>
         <translation>Открыть этот результат</translation>
     </message>
@@ -3066,7 +3281,7 @@ They stay on this computer.</source>
         <translation>Не удалось запустить просмотр результатов. Выберите «Открыть в браузере».</translation>
     </message>
     <message>
-        <location line="+72"/>
+        <location line="+75"/>
         <source>%1 answered with a server error (%2).</source>
         <translation>%1 ответил ошибкой сервера (%2).</translation>
     </message>
@@ -3112,7 +3327,7 @@ They stay on this computer.</source>
         <translation>Не удалось связаться с %1</translation>
     </message>
     <message>
-        <location line="+118"/>
+        <location line="+126"/>
         <source>%1 showed its start page instead of the results. Open it in your browser and paste the image there, retry, or try another engine.</source>
         <translation>%1 показал свою начальную страницу вместо результатов. Откройте его в браузере и вставьте туда изображение, повторите попытку или выберите другую поисковую систему.</translation>
     </message>
@@ -3235,13 +3450,13 @@ They stay on this computer.</source>
     <message>
         <location line="+44"/>
         <location line="+1903"/>
-        <location line="+4153"/>
+        <location line="+4580"/>
         <location line="+278"/>
         <source>COULD NOT TRANSLATE</source>
         <translation>НЕ УДАЛОСЬ ПЕРЕВЕСТИ</translation>
     </message>
     <message>
-        <location line="-6000"/>
+        <location line="-6427"/>
         <source>Move the snapshot toolbar</source>
         <translation>Переместить панель снимка</translation>
     </message>
@@ -3275,13 +3490,13 @@ They stay on this computer.</source>
     <message>
         <location filename="../native/screen_translate.cpp" line="+146"/>
         <location filename="../native/ui.cpp" line="+115"/>
-        <location line="+5604"/>
-        <location filename="../native/visual_search.cpp" line="+233"/>
+        <location line="+6031"/>
+        <location filename="../native/visual_search.cpp" line="+232"/>
         <source>%1 is turned off. Enable it in Settings → Modes.</source>
         <translation>Режим «%1» выключен. Включите его в разделе «Настройки → Режимы».</translation>
     </message>
     <message>
-        <location filename="../native/ui.cpp" line="-5098"/>
+        <location filename="../native/ui.cpp" line="-5525"/>
         <location line="+93"/>
         <source>Could not prepare this region. Select again to retry.</source>
         <translation>Не удалось подготовить эту область. Выделите её ещё раз.</translation>
@@ -3307,24 +3522,26 @@ They stay on this computer.</source>
         <location line="+13"/>
         <location line="+9"/>
         <location filename="../native/history.cpp" line="-422"/>
-        <location filename="../native/ui.cpp" line="-35"/>
-        <location line="+2470"/>
+        <location filename="../native/ui.cpp" line="-2271"/>
+        <location line="+105"/>
+        <location line="+2131"/>
+        <location line="+2612"/>
         <source>Cancel</source>
         <translation>Отмена</translation>
     </message>
     <message>
-        <location filename="../native/ui.cpp" line="-2470"/>
+        <location filename="../native/ui.cpp" line="-2612"/>
         <source>Leave the snapshot (Esc)</source>
         <translation>Закрыть снимок (Esc)</translation>
     </message>
     <message>
         <location line="-49"/>
-        <location line="+2508"/>
+        <location line="+2650"/>
         <source>Select all</source>
         <translation>Выделить всё</translation>
     </message>
     <message>
-        <location line="-2507"/>
+        <location line="-2649"/>
         <source>Select all recognized text (Ctrl+A)</source>
         <translation>Выделить весь распознанный текст (Ctrl+A)</translation>
     </message>
@@ -3340,13 +3557,13 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="-833"/>
-        <location line="+2363"/>
-        <location line="+1726"/>
+        <location line="+2505"/>
+        <location line="+1767"/>
         <source>Translate selection</source>
         <translation>Перевести выделенное</translation>
     </message>
     <message>
-        <location line="-4087"/>
+        <location line="-4270"/>
         <source>Translate the selected words (Enter)</source>
         <translation>Перевести выделенные слова (Enter)</translation>
     </message>
@@ -3406,7 +3623,7 @@ They stay on this computer.</source>
     <message>
         <location filename="../native/screen_translate.cpp" line="-383"/>
         <location filename="../native/ui.cpp" line="-59"/>
-        <location filename="../native/visual_search.cpp" line="-141"/>
+        <location filename="../native/visual_search.cpp" line="-140"/>
         <source>Open in translator</source>
         <translation>В переводчик</translation>
     </message>
@@ -3476,12 +3693,12 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+91"/>
-        <location line="+1224"/>
+        <location line="+1366"/>
         <source>TRANSLATING</source>
         <translation>ПЕРЕВОД…</translation>
     </message>
     <message>
-        <location line="-679"/>
+        <location line="-814"/>
         <source>Waiting for the system… Approve its permission dialog if shown.</source>
         <translation>Ожидание системы… Подтвердите запрос разрешения, если он появится.</translation>
     </message>
@@ -3502,14 +3719,14 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+3419"/>
+        <location line="+3839"/>
         <location line="+12"/>
         <source>Start at login</source>
         <translation>Запуск при входе</translation>
     </message>
     <message>
-        <location line="-4036"/>
-        <location line="+631"/>
+        <location line="-4463"/>
+        <location line="+773"/>
         <source>Translate into %1; use %2 when the source already matches. Choose a language to override.</source>
         <translation>Перевод на %1; на %2, если текст уже на этом языке. Выберите язык, чтобы изменить.</translation>
     </message>
@@ -3519,16 +3736,16 @@ They stay on this computer.</source>
         <translation>Перевести снова</translation>
     </message>
     <message>
-        <location line="-1971"/>
+        <location line="-2113"/>
         <location line="+869"/>
-        <location line="+1102"/>
-        <location line="+3011"/>
+        <location line="+1244"/>
+        <location line="+3283"/>
         <location filename="../native/visual_search.cpp" line="-67"/>
         <source>Translate</source>
         <translation>Перевести</translation>
     </message>
     <message>
-        <location line="-4978"/>
+        <location line="-5392"/>
         <source>Translate all recognized text</source>
         <translation>Перевести весь распознанный текст</translation>
     </message>
@@ -3575,7 +3792,7 @@ They stay on this computer.</source>
         <translation type="vanished">Выделяйте текст где угодно — %1</translation>
     </message>
     <message>
-        <location line="+1598"/>
+        <location line="+1740"/>
         <source>Select text, then press %1</source>
         <translation>Выделите текст и нажмите %1</translation>
     </message>
@@ -3586,15 +3803,15 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+10"/>
-        <location line="+2504"/>
-        <location line="+726"/>
+        <location line="+2776"/>
+        <location line="+739"/>
         <source>Your words,
 in another language.</source>
         <translation>Ваши слова —
 на другом языке.</translation>
     </message>
     <message>
-        <location line="-3157"/>
+        <location line="-3442"/>
         <source>Image is invalid or exceeds 120 megapixels.</source>
         <translation>Изображение повреждено или больше 120 мегапикселей.</translation>
     </message>
@@ -3830,7 +4047,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Закрыть настройки</translation>
     </message>
     <message>
-        <location line="+54"/>
+        <location line="+55"/>
         <source>Text is translated into your preferred language, or into the second language when it is already in the first.</source>
         <translation>Текст переводится на основной язык, а если он уже на нём — на второй язык.</translation>
     </message>
@@ -3860,15 +4077,15 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Переводчик переводит текст вскоре после того, как вы перестанете печатать. %1 переводит сразу.</translation>
     </message>
     <message>
-        <location line="-1199"/>
+        <location line="-1200"/>
         <location line="+119"/>
-        <location line="+1121"/>
-        <location line="+1909"/>
+        <location line="+1122"/>
+        <location line="+2193"/>
         <source>Translation</source>
         <translation>Перевод</translation>
     </message>
     <message>
-        <location line="-5673"/>
+        <location line="-6100"/>
         <source>Select text · Hold Shift for several · Esc to leave</source>
         <translation>Выделите текст · Shift — несколько · Esc — выход</translation>
     </message>
@@ -3891,7 +4108,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="vanished">Переводить каждое новое выделение в других приложениях; нажмите ещё раз, чтобы остановить</translation>
     </message>
     <message>
-        <location line="+644"/>
+        <location line="+650"/>
         <source>Snapshot: freeze the screen and select text to translate</source>
         <translation>Снимок: заморозить экран и выделить текст для перевода</translation>
     </message>
@@ -3908,12 +4125,12 @@ Try again, or choose another method in Settings → Text recognition.</source>
     <message>
         <location line="+13"/>
         <location line="+1"/>
-        <location line="+4341"/>
+        <location line="+4762"/>
         <source>Waiting for a selection…</source>
         <translation>Жду выделения…</translation>
     </message>
     <message>
-        <location line="-4043"/>
+        <location line="-4463"/>
         <source>Restarting Ranslator…</source>
         <translation>Перезапуск Ranslator…</translation>
     </message>
@@ -3923,7 +4140,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Не удалось перезапустить Ranslator. Закройте его и запустите снова, чтобы сменить язык интерфейса.</translation>
     </message>
     <message>
-        <location line="+320"/>
+        <location line="+455"/>
         <source>The clipboard has no text to translate.</source>
         <translation>В буфере обмена нет текста для перевода.</translation>
     </message>
@@ -4047,7 +4264,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Этот рабочий стол не передаёт текущее выделение. Используйте «Перевести следующее выделение» или «Снимок».</translation>
     </message>
     <message>
-        <location line="+857"/>
+        <location line="+858"/>
         <source>Restart now</source>
         <translation>Перезапустить</translation>
     </message>
@@ -4151,7 +4368,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Найти модели в запущенной локальной среде или API.</translation>
     </message>
     <message>
-        <location line="+6"/>
+        <location line="+5"/>
         <source>API key</source>
         <translation>Ключ API</translation>
     </message>
@@ -4253,12 +4470,12 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>До выхода из Ranslator</translation>
     </message>
     <message>
-        <location line="+56"/>
+        <location line="+79"/>
         <source>Looking for models…</source>
         <translation>Поиск моделей…</translation>
     </message>
     <message numerus="yes">
-        <location line="+26"/>
+        <location line="+32"/>
         <source>Connected · %n models available</source>
         <translation>
             <numerusform>Подключено · доступна %n модель</numerusform>
@@ -4340,7 +4557,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Модель среды по умолчанию, или введите ID модели.</translation>
     </message>
     <message>
-        <location line="+71"/>
+        <location line="+83"/>
         <source> · Found</source>
         <translation> · Найдена</translation>
     </message>
@@ -4368,14 +4585,14 @@ Try again, or choose another method in Settings → Text recognition.</source>
         </translation>
     </message>
     <message>
-        <location line="-1648"/>
-        <location line="+1662"/>
-        <location line="+1528"/>
+        <location line="-1689"/>
+        <location line="+1703"/>
+        <location line="+1772"/>
         <source>Shortcuts</source>
         <translation>Комбинации клавиш</translation>
     </message>
     <message>
-        <location line="-1527"/>
+        <location line="-1771"/>
         <source>Start each tool from any app with a key combination.</source>
         <translation>Запускайте инструменты из любого приложения комбинацией клавиш.</translation>
     </message>
@@ -4384,7 +4601,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="vanished">Выделить один раз</translation>
     </message>
     <message>
-        <location line="+522"/>
+        <location line="+753"/>
         <source>Unsaved changes</source>
         <translation>Несохранённые изменения</translation>
     </message>
@@ -4402,17 +4619,17 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <location filename="../native/history.cpp" line="-661"/>
         <location filename="../native/modes.cpp" line="+37"/>
         <location line="+0"/>
-        <location filename="../native/ui.cpp" line="-2652"/>
-        <location line="+1726"/>
+        <location filename="../native/ui.cpp" line="-2924"/>
+        <location line="+1767"/>
         <location line="+176"/>
-        <location line="+865"/>
+        <location line="+1096"/>
         <location line="+3"/>
-        <location line="+157"/>
+        <location line="+170"/>
         <source>Snapshot</source>
         <translation>Снимок</translation>
     </message>
     <message>
-        <location filename="../native/ui.cpp" line="-1182"/>
+        <location filename="../native/ui.cpp" line="-1426"/>
         <source>Record shortcut: %1</source>
         <translation>Записать сочетание: %1</translation>
     </message>
@@ -4500,12 +4717,12 @@ Try again, or choose another method in Settings → Text recognition.</source>
     </message>
     <message>
         <location line="+7"/>
-        <location line="+1360"/>
+        <location line="+1604"/>
         <source>Text recognition</source>
         <translation>Распознавание текста</translation>
     </message>
     <message>
-        <location line="-1359"/>
+        <location line="-1603"/>
         <source>How Snapshot captures the screen and reads its text.</source>
         <translation>Как «Снимок» захватывает экран и распознаёт текст.</translation>
     </message>
@@ -4580,8 +4797,8 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Распознавание</translation>
     </message>
     <message>
-        <location line="-5173"/>
-        <location line="+5176"/>
+        <location line="-5356"/>
+        <location line="+5359"/>
         <source>OCR languages</source>
         <translation>Языки OCR</translation>
     </message>
@@ -4626,8 +4843,8 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Цветовая схема, прозрачность и анимация.</translation>
     </message>
     <message>
-        <location line="-710"/>
-        <location line="+712"/>
+        <location line="-750"/>
+        <location line="+752"/>
         <source>Follow system</source>
         <translation>Как в системе</translation>
     </message>
@@ -4647,12 +4864,12 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Цветовая схема</translation>
     </message>
     <message>
-        <location line="-710"/>
+        <location line="-750"/>
         <source>Interface language</source>
         <translation>Язык интерфейса</translation>
     </message>
     <message>
-        <location line="-4892"/>
+        <location line="-5035"/>
         <source>Math equations</source>
         <translation>Математические формулы</translation>
     </message>
@@ -4717,7 +4934,38 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Скачать…</translation>
     </message>
     <message>
+        <location line="-331"/>
+        <source>Replace</source>
+        <translation>Заменить</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <location line="+124"/>
+        <source>Clear</source>
+        <translation>Очистить</translation>
+    </message>
+    <message>
+        <location line="-11"/>
+        <source>Will be removed when saved.</source>
+        <translation>Будет удалено при сохранении.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Undo</source>
+        <translation>Отменить</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Saved in system keyring</source>
+        <translation>Сохранено в связке ключей</translation>
+    </message>
+    <message>
         <location line="+1"/>
+        <source>Saved in config file (unencrypted)</source>
+        <translation>Сохранено в файле настроек (без шифрования)</translation>
+    </message>
+    <message>
+        <location line="+207"/>
         <source>How to install</source>
         <translation>Как установить</translation>
     </message>
@@ -4777,7 +5025,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>В выделенной области нет текста. Проведите по словам, которые нужно перевести.</translation>
     </message>
     <message>
-        <location line="+657"/>
+        <location line="+663"/>
         <source>Translate next selection</source>
         <translation>Перевести следующее выделение</translation>
     </message>
@@ -4819,8 +5067,105 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <source>Translate every text you select in other apps until you turn it off.</source>
         <translation>Переводит всё, что вы выделяете в других приложениях, пока вы не выключите автоперевод.</translation>
     </message>
+    <message>
+        <location line="+419"/>
+        <location line="+23"/>
+        <source>Update %1 available</source>
+        <translation>Доступно обновление %1</translation>
+    </message>
+    <message>
+        <location line="-22"/>
+        <source>View release notes for %1</source>
+        <translation>Открыть описание релиза %1</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <location line="+2667"/>
+        <source>Check now</source>
+        <translation>Проверить</translation>
+    </message>
+    <message>
+        <location line="-2660"/>
+        <source>Checking for updates…</source>
+        <translation>Проверка обновлений…</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Update available: %1 → %2</source>
+        <translation>Доступно обновление: %1 → %2</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Could not check for updates right now.</source>
+        <translation>Не удалось проверить обновления.</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>You are up to date.</source>
+        <translation>Установлена последняя версия.</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Version %1 · Up to date</source>
+        <translation>Версия %1 · Актуальна</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Not checked yet.</source>
+        <translation>Ещё не проверялось.</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Version %1</source>
+        <translation>Версия %1</translation>
+    </message>
+    <message>
+        <location line="+20"/>
+        <source>Update available</source>
+        <translation>Доступно обновление</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Ranslator %1 is available</source>
+        <translation>Доступен Ranslator %1</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Ranslator %1 → %2</source>
+        <translation>Ranslator %1 → %2</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>No release notes provided.</source>
+        <translation>Описание изменений отсутствует.</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Installed via a package manager. Update Ranslator using your system&apos;s package manager, or open the release page on GitHub.</source>
+        <translation>Установлено через пакетный менеджер. Обновите Ranslator системным пакетным менеджером или откройте страницу релиза на GitHub.</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Installed via Flatpak. Update Ranslator through your software store or Flatpak, or open the release page on GitHub.</source>
+        <translation>Установлено через Flatpak. Обновите Ranslator в магазине приложений либо через Flatpak или откройте страницу релиза на GitHub.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Download the new release from the GitHub release page.</source>
+        <translation>Скачайте новый релиз на странице релизов GitHub.</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Skip this version</source>
+        <translation>Пропустить версию</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Open release page</source>
+        <translation>Открыть релиз</translation>
+    </message>
     <message numerus="yes">
-        <location line="+433"/>
+        <location line="+51"/>
         <source>Select text in another app within %n s to translate it · Esc stops waiting</source>
         <translation>
             <numerusform>Выделите текст в другом приложении в течение %n с, чтобы перевести его · Esc — не ждать</numerusform>
@@ -4844,7 +5189,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Установлено: %1 · Выбрано: %2 · Скачать: %3</translation>
     </message>
     <message>
-        <location line="+265"/>
+        <location line="+266"/>
         <source>Restart Ranslator to apply a new interface language. Translation languages are separate.</source>
         <translation>Перезапустите Ranslator, чтобы сменить язык интерфейса. Языки перевода настраиваются отдельно.</translation>
     </message>
@@ -4854,7 +5199,12 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Автоматически · локальная Ollama, иначе Google, Яндекс, затем MyMemory</translation>
     </message>
     <message>
-        <location line="+182"/>
+        <location line="+38"/>
+        <source>Enter API key</source>
+        <translation>Введите API-ключ</translation>
+    </message>
+    <message>
+        <location line="+172"/>
         <source>Connected · 1 model available</source>
         <translation>Подключено · доступна 1 модель</translation>
     </message>
@@ -4869,7 +5219,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Выделенный текст отправляется в Яндекс без аккаунта через сервис, которым Яндекс Браузер переводит страницы; действуют условия и политика конфиденциальности Яндекса. Длинный текст отправляется частями. Снимки экрана обрабатываются на устройстве.</translation>
     </message>
     <message>
-        <location line="+121"/>
+        <location line="+133"/>
         <source>1 runtime found on the host. Uses its existing login; no account setup is changed.</source>
         <translation>На хосте найдена 1 среда. Используется её существующий вход; учётные записи не меняются.</translation>
     </message>
@@ -4961,7 +5311,27 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Открыть настройки объектов входа</translation>
     </message>
     <message>
+        <location line="+7"/>
+        <source>Updates</source>
+        <translation>Обновления</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Check for updates automatically</source>
+        <translation>Проверять обновления автоматически</translation>
+    </message>
+    <message>
+        <location line="+14"/>
+        <source>What&apos;s new</source>
+        <translation>Что нового</translation>
+    </message>
+    <message>
         <location line="+8"/>
+        <source>Checks GitHub Releases at most once a day using your network proxy settings. No personal data is sent.</source>
+        <translation>Проверяет GitHub Releases не чаще раза в день через настройки прокси. Личные данные не отправляются.</translation>
+    </message>
+    <message>
+        <location line="+10"/>
         <source>Modes</source>
         <translation>Режимы</translation>
     </message>
@@ -4976,7 +5346,83 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Что Ranslator хранит на этом компьютере и как долго. История не покидает ваше устройство.</translation>
     </message>
     <message>
-        <location line="+17"/>
+        <location line="+12"/>
+        <source>Network</source>
+        <translation>Сеть</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Route online requests through a proxy. Applies to online translation services, dictionary lookups, OCR language downloads, visual search and update checks; local Ollama and your browser are unaffected.</source>
+        <translation>Направлять сетевые запросы через прокси. Действует для онлайн-переводчиков, словаря, загрузки языков OCR, поиска по картинке и проверки обновлений; на локальную Ollama и ваш браузер не влияет.</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Follow system (environment, KDE, GNOME)</source>
+        <translation>Системный (окружение, KDE, GNOME)</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>No proxy (direct connection)</source>
+        <translation>Без прокси (напрямую)</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Manual proxy</source>
+        <translation>Ручной прокси</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Proxy</source>
+        <translation>Прокси</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Proxy URL</source>
+        <translation>Адрес прокси</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <location line="+3"/>
+        <source>Optional</source>
+        <translation>Необязательно</translation>
+    </message>
+    <message>
+        <location line="-2"/>
+        <source>Username</source>
+        <translation>Имя пользователя</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>Password</source>
+        <translation>Пароль</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Or password environment variable</source>
+        <translation>Или переменная среды для пароля</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Bypass proxy for</source>
+        <translation>Исключения прокси</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Localhost and 127.0.0.1 always connect directly so local Ollama keeps working. SOCKS5 resolves domain names through the proxy.</source>
+        <translation>Localhost и 127.0.0.1 всегда идут напрямую, чтобы работала локальная Ollama. SOCKS5 разрешает домены через прокси.</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Test connection</source>
+        <translation>Проверить соединение</translation>
+    </message>
+    <message>
+        <location line="+31"/>
+        <source>Testing connection…</source>
+        <translation>Проверка соединения…</translation>
+    </message>
+    <message>
+        <location line="+49"/>
         <source>Save</source>
         <translation>Сохранить</translation>
     </message>
@@ -4985,13 +5431,14 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <location line="+78"/>
         <location line="+12"/>
         <location filename="../native/screen_translate.cpp" line="+295"/>
-        <location filename="../native/ui.cpp" line="+1"/>
+        <location filename="../native/ui.cpp" line="-2767"/>
+        <location line="+2768"/>
         <location filename="../native/visual_search.cpp" line="+5"/>
         <source>Close</source>
         <translation>Закрыть</translation>
     </message>
     <message>
-        <location filename="../native/ui.cpp" line="+26"/>
+        <location filename="../native/ui.cpp" line="+27"/>
         <source>CLI arguments must be a JSON array of strings.</source>
         <translation>Аргументы CLI должны быть массивом строк JSON.</translation>
     </message>
@@ -5001,12 +5448,12 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Каждый аргумент CLI должен быть строкой.</translation>
     </message>
     <message>
-        <location line="+14"/>
+        <location line="+18"/>
         <source>Fix the CLI argument array in %1 before saving.</source>
         <translation>Перед сохранением исправьте массив аргументов CLI в разделе «%1».</translation>
     </message>
     <message>
-        <location line="+368"/>
+        <location line="+435"/>
         <source>A little closer to understanding.</source>
         <translation>Чуть ближе к пониманию.</translation>
     </message>
@@ -5105,15 +5552,15 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="vanished">Выделить</translation>
     </message>
     <message>
-        <location line="-1006"/>
-        <location line="+1034"/>
+        <location line="-1237"/>
+        <location line="+1265"/>
         <location line="+2"/>
-        <location line="+182"/>
+        <location line="+195"/>
         <source>Auto translate</source>
         <translation>Автоперевод</translation>
     </message>
     <message>
-        <location line="-6649"/>
+        <location line="-7247"/>
         <source>Open Settings → Translation</source>
         <translation>Открыть раздел «Настройки → Перевод»</translation>
     </message>
@@ -5134,7 +5581,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="vanished">Снимок: заморозьте экран и выделите текст для перевода · %1</translation>
     </message>
     <message>
-        <location line="+6606"/>
+        <location line="+7204"/>
         <source>Ranslator — ready</source>
         <translation>Ranslator — готов</translation>
     </message>
@@ -5144,29 +5591,29 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Открыть переводчик</translation>
     </message>
     <message>
-        <location line="-6609"/>
+        <location line="-7207"/>
         <source>Change provider…</source>
         <translation>Сменить сервис…</translation>
     </message>
     <message>
-        <location line="+6511"/>
-        <location line="+144"/>
+        <location line="+7096"/>
+        <location line="+157"/>
         <source>Open image…</source>
         <translation>Открыть изображение…</translation>
     </message>
     <message>
-        <location line="-3149"/>
+        <location line="-3434"/>
         <source>Translate text in an image</source>
         <translation>Перевести текст на изображении</translation>
     </message>
     <message>
         <location line="+1"/>
-        <location filename="../native/visual_search.cpp" line="+230"/>
+        <location filename="../native/visual_search.cpp" line="+229"/>
         <source>Images</source>
         <translation>Изображения</translation>
     </message>
     <message>
-        <location line="+2544"/>
+        <location line="+2816"/>
         <source>Restore window size</source>
         <translation>Вернуть прежний размер</translation>
     </message>
@@ -5182,14 +5629,24 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Другие способы перевода</translation>
     </message>
     <message>
-        <location line="-1065"/>
-        <location line="+1079"/>
-        <location line="+144"/>
+        <location line="-1296"/>
+        <location line="+1310"/>
+        <location line="+157"/>
         <source>Translate clipboard</source>
         <translation>Перевести буфер обмена</translation>
     </message>
     <message>
-        <location line="-15"/>
+        <location line="-804"/>
+        <source>No system keyring available</source>
+        <translation>Системное хранилище ключей недоступно</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Save unencrypted</source>
+        <translation>Сохранить без шифрования</translation>
+    </message>
+    <message>
+        <location line="+784"/>
         <source>Back to search results</source>
         <translation>Вернуться к результатам поиска</translation>
     </message>
@@ -5238,14 +5695,14 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Автоперевод включён</translation>
     </message>
     <message>
-        <location line="-3925"/>
+        <location line="-4210"/>
         <location line="+543"/>
-        <location line="+3383"/>
+        <location line="+3668"/>
         <source>Ready</source>
         <translation>Готово</translation>
     </message>
     <message>
-        <location line="-3928"/>
+        <location line="-4213"/>
         <source>Select text in another app to translate it · Esc stops waiting</source>
         <translation>Выделите текст в другом приложении, чтобы перевести его · Esc — не ждать</translation>
     </message>
@@ -5255,7 +5712,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Автоперевод включён · Esc — выключить</translation>
     </message>
     <message>
-        <location line="+3924"/>
+        <location line="+4209"/>
         <source>Ranslator — %1</source>
         <translation>Ranslator — %1</translation>
     </message>
@@ -5269,7 +5726,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         </translation>
     </message>
     <message>
-        <location line="+31"/>
+        <location line="+38"/>
         <source>Saved. You can keep changing settings.</source>
         <translation>Сохранено. Можно продолжать менять настройки.</translation>
     </message>
@@ -5288,7 +5745,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="vanished">Изображения (*.png *.jpg *.webp)</translation>
     </message>
     <message>
-        <location line="-322"/>
+        <location line="-321"/>
         <source>Search actions</source>
         <translation>Действия поиска</translation>
     </message>
@@ -5305,7 +5762,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Не удалось подготовить выделенную область. Выделите её ещё раз.</translation>
     </message>
     <message>
-        <location line="-643"/>
+        <location line="-654"/>
         <location line="+78"/>
         <location filename="../native/visual_search.cpp" line="-80"/>
         <source>Could not open the browser. The results link was copied to the clipboard.</source>
@@ -5323,7 +5780,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Найти картинку</translation>
     </message>
     <message>
-        <location filename="../native/search_panel.cpp" line="+925"/>
+        <location filename="../native/search_panel.cpp" line="+936"/>
         <location filename="../native/visual_search.cpp" line="+6"/>
         <source>Image search engine</source>
         <translation>Поисковая система</translation>
@@ -5366,7 +5823,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="vanished">Скопировать выделенную область и открыть TinEye, чтобы вставить её</translation>
     </message>
     <message>
-        <location line="+228"/>
+        <location line="+227"/>
         <source>Upload the selected area to %1 and open the results in your browser</source>
         <translation>Загрузить выделенную область в %1 и открыть результаты в браузере</translation>
     </message>
@@ -5376,7 +5833,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Открывается %1…</translation>
     </message>
     <message>
-        <location filename="../native/search_panel.cpp" line="-515"/>
+        <location filename="../native/search_panel.cpp" line="-523"/>
         <location filename="../native/visual_search.cpp" line="+1"/>
         <source>Searching with %1…</source>
         <translation>Поиск через %1…</translation>
@@ -5403,7 +5860,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Изображение сохранено.</translation>
     </message>
     <message>
-        <location filename="../native/search_panel.cpp" line="-430"/>
+        <location filename="../native/search_panel.cpp" line="-433"/>
         <location filename="../native/visual_search.cpp" line="+10"/>
         <location line="+397"/>
         <source>Image copied. Paste it on %1 with Ctrl+V.</source>
@@ -5447,7 +5904,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Изображение скопировано. Когда %1 откроется, вставьте его с помощью Ctrl+V.</translation>
     </message>
     <message>
-        <location line="+361"/>
+        <location line="+360"/>
         <source>Show results in Ranslator</source>
         <translation>Показывать результаты в Ranslator</translation>
     </message>
@@ -5460,7 +5917,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="vanished">«Найти картинку» отправляет выделенную область в %1 и показывает результаты в окне Ranslator. Ничего не отправляется, пока вы не выделите область и не выберете поиск.</translation>
     </message>
     <message>
-        <location line="+17"/>
+        <location line="+16"/>
         <source>Search image copies the selected area and opens %1, where you paste it with Ctrl+V. Your browser then uploads it; nothing is sent before that.</source>
         <translation>«Найти картинку» копирует выделенную область и открывает %1, где вы вставляете её через Ctrl+V. Затем изображение загружает браузер; до этого ничего не отправляется.</translation>
     </message>
@@ -5471,7 +5928,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
     </message>
     <message>
         <location line="+18"/>
-        <location line="+14"/>
+        <location line="+13"/>
         <source>Clear search data</source>
         <translation>Очистить данные поиска</translation>
     </message>
@@ -5480,7 +5937,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="vanished">Удалить cookie, кэш и историю окна результатов. Браузер это не затрагивает.</translation>
     </message>
     <message>
-        <location line="-760"/>
+        <location line="-756"/>
         <source>Translation of this area</source>
         <translation>Перевод этой области</translation>
     </message>
@@ -5507,7 +5964,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Скрыть перевод (Esc)</translation>
     </message>
     <message>
-        <location line="+167"/>
+        <location line="+166"/>
         <source>Search the selected area with %1 and show the results beside it</source>
         <translation>Найти выделенную область через %1 и показать результаты рядом с ней</translation>
     </message>
@@ -5532,12 +5989,12 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Сохранённая картинка этого поиска пропала.</translation>
     </message>
     <message>
-        <location line="+48"/>
+        <location line="+47"/>
         <source>Search image shows the engine&apos;s results in a panel beside the selected area; links on it open in your browser.</source>
         <translation>«Найти картинку» показывает результаты на панели рядом с выделенной областью; ссылки с неё открываются в браузере.</translation>
     </message>
     <message>
-        <location line="+9"/>
+        <location line="+8"/>
         <source>Search image sends the selected area to %1 and shows the results in a panel beside it. Nothing is sent until you select an area and choose a search.</source>
         <translation>«Найти картинку» отправляет выделенную область в %1 и показывает результаты на панели рядом с ней. Ничего не отправляется, пока вы не выделите область и не выберете поиск.</translation>
     </message>
@@ -5547,12 +6004,12 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Удалить cookie, кэш и историю панели результатов. Браузер это не затрагивает.</translation>
     </message>
     <message>
-        <location line="+9"/>
+        <location line="+8"/>
         <source>Search data cleared</source>
         <translation>Данные поиска очищены</translation>
     </message>
     <message>
-        <location line="+17"/>
+        <location line="+18"/>
         <source>Custom URL</source>
         <translation>Свой URL</translation>
     </message>
@@ -5642,7 +6099,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Копировать весь переведённый текст (Ctrl+C)</translation>
     </message>
     <message>
-        <location filename="../native/visual_search.cpp" line="-847"/>
+        <location filename="../native/visual_search.cpp" line="-844"/>
         <source>Copy image (Ctrl+C)</source>
         <translation>Копировать изображение (Ctrl+C)</translation>
     </message>
@@ -5667,7 +6124,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Не переведено</translation>
     </message>
     <message>
-        <location filename="../native/visual_search.cpp" line="+410"/>
+        <location filename="../native/visual_search.cpp" line="+409"/>
         <source>Open %1 and paste</source>
         <translation>Открыть %1 и вставить</translation>
     </message>
@@ -5683,7 +6140,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Оригинал скопирован</translation>
     </message>
     <message>
-        <location filename="../native/visual_search.cpp" line="-418"/>
+        <location filename="../native/visual_search.cpp" line="-417"/>
         <source>Read the text in the area and search for it</source>
         <translation>Распознать текст в области и найти его</translation>
     </message>
@@ -5702,12 +6159,12 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Повторить перевод неудачных блоков</translation>
     </message>
     <message>
-        <location filename="../native/visual_search.cpp" line="+422"/>
+        <location filename="../native/visual_search.cpp" line="+421"/>
         <source>Retry, or choose More options → Open %1 and paste.</source>
         <translation>Повторите или выберите «Другие параметры» → «Открыть %1 и вставить».</translation>
     </message>
     <message>
-        <location line="-411"/>
+        <location line="-410"/>
         <source>Save the image, or open the search page to paste it</source>
         <translation>Сохранить изображение или открыть страницу поиска, чтобы вставить его</translation>
     </message>
@@ -5761,7 +6218,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
     </message>
     <message>
         <location line="+533"/>
-        <location filename="../native/ui.cpp" line="-5116"/>
+        <location filename="../native/ui.cpp" line="-5550"/>
         <location filename="../native/visual_search.cpp" line="+429"/>
         <source>Capture mode</source>
         <translation>Режим захвата</translation>
@@ -5964,6 +6421,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
     </message>
     <message>
         <location line="+245"/>
+        <location filename="../native/ui.cpp" line="+1139"/>
         <source>Checking…</source>
         <translation>Проверка…</translation>
     </message>
@@ -6193,7 +6651,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
     </message>
     <message>
         <location line="+15"/>
-        <location filename="../native/ui.cpp" line="+4334"/>
+        <location filename="../native/ui.cpp" line="+3609"/>
         <source>Search area</source>
         <translation>Поиск области</translation>
     </message>

@@ -53,7 +53,7 @@ QString load() {
     if (!install)
         return library.errorString();
     static const SearchViewHost host{phoneUserAgent, acceptLanguage, I18n::interfaceLanguage,
-                                     releaseViews};
+                                     releaseViews, readProxyCredentials};
     install(&host, &module);
     return module.create ? QString() : QStringLiteral("the module has no view");
 }

@@ -34,6 +34,7 @@ struct SearchViewHost {
     QString (*acceptLanguage)(const QString &locale);
     QString (*interfaceLanguage)();
     void (*releaseViews)();
+    bool (*proxyCredentials)(QString &user, QString &password);
 };
 struct SearchViewModule {
     SearchPanel::View *(*create)(QWidget *parent) = nullptr;
