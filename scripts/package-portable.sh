@@ -38,9 +38,17 @@ fi
         cmake -S native -B build/portable/native-tests \
             -DRANSLATOR_FONT_TESTS=ON -DRANSLATOR_UI_TESTS=ON -DRANSLATOR_AUTOSTART_TESTS=ON \
             "-DRANSLATOR_WEBENGINE=$webengine_flag"
-        cmake --build build/portable/native-tests --target font_probe ui_tests autostart_tests appearance_tests desktop_tests dictate_tests --parallel 2
+        test_targets=(font_probe ui_tests autostart_tests appearance_tests desktop_tests dictate_tests)
+        # Without Qt WebEngine this target does not exist, so a bundle meant to show Search
+        # results stops here instead of shipping without them.
+        if [[ $webengine_flag == ON ]]; then test_targets+=(search_view_loader_tests); fi
+        cmake --build build/portable/native-tests --target "${test_targets[@]}" --parallel 2
         ctest --test-dir build/portable/native-tests --output-on-failure
         scripts/package-appimage.sh
+        if [[ $webengine_flag == ON && ! -x build/portable/AppDir/usr/libexec/QtWebEngineProcess ]]; then
+            printf "The bundle has no Qt WebEngine: Search results would open only in the browser.\n" >&2
+            exit 1
+        fi
     '
 python3 scripts/verify-portability.py --appdir build/portable/AppDir --max-glibc 2.35
 python3 scripts/build-source-manifest.py build/portable/source-manifest.after.sha256
