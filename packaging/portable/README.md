@@ -32,9 +32,14 @@ smaller bundle without it, where the panel offers **Open in browser** instead.
 glibc requirement above 2.35 or accidental build-machine loader paths. The ABI
 report also records the required GLIBCXX version. The host C++ runtime is used
 to avoid breaking newer host graphics drivers with an older bundled copy.
-The separate `libOpenGL.so.0` API wrapper is included because Ubuntu Wayland
-desktops can omit that package. EGL/GLX/GLdispatch and Mesa/NVIDIA drivers stay
-with the host graphics stack.
+EGL/GLX/GLdispatch, the `libOpenGL.so.0` API wrapper and Mesa/NVIDIA drivers stay
+with the host graphics stack: a wrapper from the build system breaks against a
+newer host GLVND. Where the host has no `libOpenGL.so.0` (Ubuntu's `libopengl0` and
+Fedora's `libglvnd-opengl` are optional), `AppRun` adds a stand-in from
+`usr/lib/opengl` that forwards to the host's `libGL.so.1`. With Qt WebEngine the
+bundle also carries the NSS crypto modules (`libsoftokn3` and friends, in `usr/lib/nss`
+as on Ubuntu): Chromium stops when NSS cannot open them, and the host's are newer
+than the bundled NSS.
 
 Build a Flatpak from the same tested binaries:
 

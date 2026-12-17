@@ -50,9 +50,9 @@ for plugin in "$plugins"/platforms/libqwayland*.so "$plugins"/platforms/libqxcb.
     category="$(basename "$(dirname "$plugin")")"
     cp "$plugin" "$appdir/usr/plugins/$category/"
 done
-# Qt directly needs the split GLVND OpenGL wrapper; a Wayland/Mesa desktop
-# does not necessarily install it. Keep EGL/GLX/dispatch and GPU drivers on the host.
-"$file" --appdir "$appdir" --executable "$target/release/ranslator" --executable "$(command -v tesseract)" --library "$(pkg-config --variable=libdir harfbuzz)/libharfbuzz.so.0" --library "$(ldconfig -p | awk '$1 == "libgpg-error.so.0" { path=$NF } END { print path }')" --library "$(ldconfig -p | awk '$1 == "libOpenGL.so.0" { path=$NF } END { print path }')" --desktop-file "$repo/assets/io.github.ranslator.Ranslator.desktop" --icon-file "$repo/assets/io.github.ranslator.Ranslator.svg" "${plugin_args[@]}"
+# EGL/GLX/GLdispatch, the OpenGL wrapper and GPU drivers stay on the host (see the stand-in
+# for libOpenGL.so.0 below).
+"$file" --appdir "$appdir" --executable "$target/release/ranslator" --executable "$(command -v tesseract)" --library "$(pkg-config --variable=libdir harfbuzz)/libharfbuzz.so.0" --library "$(ldconfig -p | awk '$1 == "libgpg-error.so.0" { path=$NF } END { print path }')" --desktop-file "$repo/assets/io.github.ranslator.Ranslator.desktop" --icon-file "$repo/assets/io.github.ranslator.Ranslator.svg" "${plugin_args[@]}"
 if [[ -d "$plugins/kf6/kwindowsystem" ]]; then
     mkdir -p "$appdir/usr/plugins/kf6/kwindowsystem"
     cp "$plugins"/kf6/kwindowsystem/*.so "$appdir/usr/plugins/kf6/kwindowsystem/"
@@ -94,13 +94,40 @@ if [[ -n "$search_view_module" && -f "$search_view_module" ]]; then
     if [[ -f "$appdir/usr/lib/libnss3.so" ]]; then
         nss_path="$(ldconfig -p | awk '$1 == "libnss3.so" { path=$NF } END { print path }')"
         nss_dir="$(dirname "${nss_path:-/usr/lib/libnss3.so}")"
-        for nss_lib in libsoftokn3.so libfreeblpriv3.so libfreebl3.so; do
+        # NSS opens its crypto modules beside libnss3, or from nss/ there (Debian and Ubuntu), and
+        # Chromium stops the whole process when it cannot. The host's own modules are newer than
+        # the bundled libnssutil3 and fail to load, so the bundle carries them in the same places.
+        for nss_lib in libsoftokn3.so libfreeblpriv3.so libfreebl3.so libnssdbm3.so; do
             if [[ -f "$nss_dir/$nss_lib" && ! -f "$appdir/usr/lib/$nss_lib" ]]; then
                 "$file" --appdir "$appdir" --library "$nss_dir/$nss_lib"
             fi
+            if [[ -f "$nss_dir/nss/$nss_lib" ]]; then
+                install -Dm644 "$(readlink -f "$nss_dir/nss/$nss_lib")" "$appdir/usr/lib/nss/$nss_lib"
+            fi
+            # Integrity checksums, read in FIPS mode.
+            for dir in "$nss_dir" "$nss_dir/nss"; do
+                checksum="$dir/${nss_lib%.so}.chk"
+                target_dir="$appdir/usr/lib${dir#"$nss_dir"}"
+                if [[ -f "$checksum" && -f "$target_dir/$nss_lib" ]]; then
+                    install -m644 "$checksum" "$target_dir/"
+                fi
+            done
         done
+        if [[ ! -f "$appdir/usr/lib/libsoftokn3.so" && ! -f "$appdir/usr/lib/nss/libsoftokn3.so" ]]; then
+            printf 'NSS libsoftokn3.so not found beside %s\n' "$nss_path" >&2
+            exit 1
+        fi
     fi
 fi
+# Qt links libOpenGL.so.0, the GLVND OpenGL wrapper. It has to come from the host's GLVND: the
+# build system's copy breaks against a newer host libGLdispatch (Qt reads no GL strings and a
+# web view freezes or crashes its window). AppRun uses the host's; where it is not installed
+# (Ubuntu's libopengl0, Fedora's libglvnd-opengl), this stand-in forwards to the host's libGL.so.1,
+# which exports every GL function Qt calls directly.
+rm -f "$appdir/usr/lib/libOpenGL.so.0"
+mkdir -p "$appdir/usr/lib/opengl"
+printf '' | "${CC:-cc}" -x c -shared -fPIC -o "$appdir/usr/lib/opengl/libOpenGL.so.0" \
+    -Wl,-soname,libOpenGL.so.0 -Wl,--no-as-needed -l:libGL.so.1 -
 RANSLATOR_APPDIR="$appdir" python3 scripts/collect-licenses.py
 python3 scripts/verify-portability.py --appdir "$appdir" ${RANSLATOR_GLIBC_MAX:+--max-glibc "$RANSLATOR_GLIBC_MAX"}
 install -Dm644 assets/io.github.ranslator.Ranslator.metainfo.xml "$appdir/usr/share/metainfo/io.github.ranslator.Ranslator.metainfo.xml"

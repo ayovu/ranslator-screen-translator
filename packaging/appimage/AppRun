@@ -14,6 +14,26 @@ done
 export RANSLATOR_BUNDLE="$appdir"
 export PATH="$appdir/usr/bin:$PATH"
 export LD_LIBRARY_PATH="$appdir/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# Qt needs libOpenGL.so.0 from the host's own GLVND. Where it is not installed (Ubuntu's
+# libopengl0, Fedora's libglvnd-opengl), the bundle's stand-in forwards to the host's libGL.so.1.
+case "$(uname -m)" in
+    x86_64) abi='x86-64' ;;
+    aarch64) abi='AArch64' ;;
+    *) abi='' ;;
+esac
+host_opengl=0
+for ldconfig in "$(command -v ldconfig 2>/dev/null || true)" /sbin/ldconfig /usr/sbin/ldconfig; do
+    if [ -n "$ldconfig" ] && [ -x "$ldconfig" ]; then
+        if [ -n "$abi" ] && "$ldconfig" -p 2>/dev/null |
+            awk -v abi="$abi" '$1 == "libOpenGL.so.0" && index($0, abi) { found = 1 } END { exit !found }'; then
+            host_opengl=1
+        fi
+        break
+    fi
+done
+if [ "$host_opengl" = 0 ]; then
+    export LD_LIBRARY_PATH="$LD_LIBRARY_PATH:$appdir/usr/lib/opengl"
+fi
 export QT_PLUGIN_PATH="$appdir/usr/plugins"
 export QT_QPA_PLATFORM_PLUGIN_PATH="$appdir/usr/plugins/platforms"
 export RANSLATOR_TESSDATA="$appdir/usr/share/ranslator/tessdata"

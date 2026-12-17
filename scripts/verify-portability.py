@@ -34,11 +34,23 @@ for path in sorted(args.appdir.rglob('*')):
                 needed_libraries.add(value)
             assert not any(part.startswith(('/home/', '/opt/', '/src/')) for part in value.split(':')), \
                 f'Build-machine path leaked into {path}: {value}'
-            if '(NEEDED)' in line and (value.startswith(('libQt6', 'libKF6')) or value == 'libOpenGL.so.0'):
+            if '(NEEDED)' in line and value.startswith(('libQt6', 'libKF6')):
                 assert (args.appdir / 'usr/lib' / value).is_file(), \
                     f'Plugin/framework dependency is not bundled: {path} needs {value}'
     requirements.append({'path': str(path.relative_to(args.appdir)),
                          'glibc': '.'.join(map(str, maximum)), 'glibcxx': '.'.join(map(str, cxx_maximum))})
+# libOpenGL.so.0 must come from the host's GLVND (AppRun); a copy from the build system breaks
+# against a newer host libGLdispatch. Only the stand-in that forwards to libGL.so.1 is bundled,
+# outside the library path.
+if 'libOpenGL.so.0' in needed_libraries:
+    assert not (args.appdir / 'usr/lib/libOpenGL.so.0').exists(), \
+        'Do not bundle libOpenGL.so.0: it breaks against a newer host GLVND'
+    assert (args.appdir / 'usr/lib/opengl/libOpenGL.so.0').is_file(), 'Missing the libOpenGL.so.0 stand-in'
+# Chromium stops the process when NSS cannot open its crypto module, and the host's is newer than
+# the bundled NSS.
+if (args.appdir / 'usr/libexec/QtWebEngineProcess').exists() and \
+        (args.appdir / 'usr/lib/libnss3.so').exists():
+    assert list(args.appdir.glob('usr/lib/**/libsoftokn3.so')), 'Bundle NSS libsoftokn3.so with libnss3'
 maximum = max(tuple(map(int, item['glibc'].split('.'))) for item in requirements)
 cxx_maximum = max(tuple(map(int, item['glibcxx'].split('.'))) for item in requirements)
 report = {'minimum_glibc': '.'.join(map(str, maximum)), 'minimum_glibcxx': '.'.join(map(str, cxx_maximum)), 'elf_files': len(requirements),
