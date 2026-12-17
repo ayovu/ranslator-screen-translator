@@ -65,6 +65,8 @@ QT_QPA_PLATFORM=offscreen /bundle/AppRun --smoke-test /results/{name}.png
 QT_QPA_PLATFORM=xcb xvfb-run -a /bundle/AppRun --smoke-test /results/{name}-x11.png
 /bundle/AppRun --ocr /results/{name}.png > /results/{name}-ocr.json
 export LD_LIBRARY_PATH=/bundle/usr/lib QT_PLUGIN_PATH=/bundle/usr/plugins QT_QPA_PLATFORM=offscreen
+# As AppRun does: the stand-in libOpenGL.so.0 where the system has none.
+if ! test -s /results/{name}-system-opengl.txt; then LD_LIBRARY_PATH=$LD_LIBRARY_PATH:/bundle/usr/lib/opengl; fi
 export FONTCONFIG_FILE=/font-fixtures/bundled-fonts-only.conf
 /font-probe /results/{name}-fonts.png > /results/{name}-fonts.json 2>&1
 set +e
