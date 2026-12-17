@@ -494,6 +494,7 @@ QPixmap thumbnail(const QImage &image, int size, qreal ratio, qreal corner, bool
 }
 
 bool available() { return static_cast<bool>(createView); }
+bool sandboxUnavailable = false;
 
 namespace {
 // While a consent dialog or robot check is on the page, or TinEye's upload box has not come
@@ -1276,9 +1277,15 @@ struct Panel::Private {
         if (!view) {
 #ifdef HAVE_WEBENGINE
             // Qt WebEngine is part of this build but did not start (see the warning on stderr).
-            fail(r, State::NoView, UiText::tr("The results view could not start"),
-                 UiText::tr("Open the results of %1 in your browser instead.")
-                     .arg(engineName(r->engine)));
+            if (sandboxUnavailable)
+                fail(r, State::NoView,
+                     UiText::tr("%1 opens in your browser").arg(engineName(r->engine)),
+                     UiText::tr("This system does not allow the sandbox Ranslator keeps web "
+                                "pages in. Choose Open in browser to see the results."));
+            else
+                fail(r, State::NoView, UiText::tr("The results view could not start"),
+                     UiText::tr("Open the results of %1 in your browser instead.")
+                         .arg(engineName(r->engine)));
 #else
             fail(r, State::NoView,
                  UiText::tr("%1 opens in your browser").arg(engineName(r->engine)),

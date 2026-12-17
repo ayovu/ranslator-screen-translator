@@ -2853,7 +2853,7 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+5"/>
-        <location filename="../native/search_panel.cpp" line="+2152"/>
+        <location filename="../native/search_panel.cpp" line="+2160"/>
         <source>Searches</source>
         <translation>Поиски</translation>
     </message>
@@ -3179,7 +3179,12 @@ They stay on this computer.</source>
         <translation>Открыть эти результаты в браузере</translation>
     </message>
     <message>
-        <location line="-695"/>
+        <location line="-699"/>
+        <source>This system does not allow the sandbox Ranslator keeps web pages in. Choose Open in browser to see the results.</source>
+        <translation>Система не разрешает песочницу, в которой Ranslator открывает веб-страницы. Нажмите «Открыть в браузере», чтобы увидеть результаты.</translation>
+    </message>
+    <message>
+        <location line="+3"/>
         <source>The results view could not start</source>
         <translation>Окно результатов не запустилось</translation>
     </message>
@@ -3189,7 +3194,8 @@ They stay on this computer.</source>
         <translation>Откройте результаты %1 в браузере.</translation>
     </message>
     <message>
-        <location line="+3"/>
+        <location line="-5"/>
+        <location line="+9"/>
         <source>%1 opens in your browser</source>
         <translation>%1 открывается в браузере</translation>
     </message>
@@ -3208,7 +3214,7 @@ They stay on this computer.</source>
         <translation type="vanished">%1 хочет убедиться, что вы не робот. Пройдите проверку ниже.</translation>
     </message>
     <message>
-        <location line="-724"/>
+        <location line="-731"/>
         <location filename="../native/visual_search.cpp" line="+971"/>
         <location line="+10"/>
         <source>Could not open the browser.</source>
@@ -3219,7 +3225,7 @@ They stay on this computer.</source>
         <translation type="vanished">Страница перестала работать. Нажмите «Обновить».</translation>
     </message>
     <message>
-        <location line="+150"/>
+        <location line="+157"/>
         <source>Search results</source>
         <translation>Результаты поиска</translation>
     </message>
@@ -3249,14 +3255,14 @@ They stay on this computer.</source>
         <translation>Обновить</translation>
     </message>
     <message>
-        <location line="-1248"/>
-        <location line="+1249"/>
+        <location line="-1255"/>
+        <location line="+1256"/>
         <source>Open in browser</source>
         <translation>Открыть в браузере</translation>
     </message>
     <message>
-        <location line="-1263"/>
-        <location line="+1343"/>
+        <location line="-1270"/>
+        <location line="+1350"/>
         <location filename="../native/ui.cpp" line="-971"/>
         <location line="+876"/>
         <location filename="../native/visual_search.cpp" line="-1171"/>
@@ -3265,7 +3271,7 @@ They stay on this computer.</source>
         <translation>Повторить</translation>
     </message>
     <message>
-        <location line="-1672"/>
+        <location line="-1679"/>
         <source>Drag to resize · Double-click to enlarge or restore</source>
         <translation>Потяните, чтобы изменить размер · Двойной щелчок — развернуть или вернуть</translation>
     </message>
@@ -3281,12 +3287,12 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+104"/>
-        <location line="+1342"/>
+        <location line="+1349"/>
         <source>Try another engine</source>
         <translation>Другая поисковая система</translation>
     </message>
     <message>
-        <location line="-1030"/>
+        <location line="-1037"/>
         <source>Open this result</source>
         <translation>Открыть этот результат</translation>
     </message>
@@ -3300,7 +3306,7 @@ They stay on this computer.</source>
         <translation type="vanished">Не удалось запустить просмотр результатов. Выберите «Открыть в браузере».</translation>
     </message>
     <message>
-        <location line="+179"/>
+        <location line="+186"/>
         <source>%1 answered with a server error (%2).</source>
         <translation>%1 ответил ошибкой сервера (%2).</translation>
     </message>
@@ -5781,7 +5787,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Не удалось подготовить выделенную область. Выделите её ещё раз.</translation>
     </message>
     <message>
-        <location line="-663"/>
+        <location line="-670"/>
         <location line="+78"/>
         <location filename="../native/visual_search.cpp" line="-80"/>
         <source>Could not open the browser. The results link was copied to the clipboard.</source>
@@ -5799,7 +5805,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Найти картинку</translation>
     </message>
     <message>
-        <location filename="../native/search_panel.cpp" line="+945"/>
+        <location filename="../native/search_panel.cpp" line="+952"/>
         <location filename="../native/visual_search.cpp" line="+6"/>
         <source>Image search engine</source>
         <translation>Поисковая система</translation>
@@ -5879,7 +5885,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Изображение сохранено.</translation>
     </message>
     <message>
-        <location filename="../native/search_panel.cpp" line="-442"/>
+        <location filename="../native/search_panel.cpp" line="-449"/>
         <location filename="../native/visual_search.cpp" line="+10"/>
         <location line="+397"/>
         <source>Image copied. Paste it on %1 with Ctrl+V.</source>

@@ -206,6 +206,9 @@ extern std::function<bool(QString &user, QString &password)> proxyCredentials;
 bool readProxyCredentials(QString &user, QString &password);
 // Whether this build can show results in the panel.
 bool available();
+// Set when the web view did not start because this system does not let Chromium keep web pages
+// in its sandbox (search_view_loader.cpp); the panel then says so. Tests set it.
+extern bool sandboxUnavailable;
 // How long a stage (upload, loading a page, waiting for an upload box) may take before the
 // panel shows an error instead of loading, in milliseconds. Tests shorten it.
 extern int stageTimeout;

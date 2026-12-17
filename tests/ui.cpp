@@ -6611,6 +6611,34 @@ class UiTests : public QObject {
         QVERIFY(!QApplication::clipboard()->image().isNull());
         closeVisualSearch();
     }
+#ifdef HAVE_WEBENGINE
+    // A system that does not let Chromium sandbox web pages (an AppImage on Ubuntu 23.10 and
+    // later): the web engine does not start, and the panel says why and offers the browser.
+    void search_panel_without_the_web_sandbox_says_why_and_offers_the_browser() {
+        using SearchPanel::State;
+        FakeSearchViews views;
+        SearchPanel::createView = [](QWidget *) -> SearchPanel::View * { return nullptr; };
+        SearchPanel::sandboxUnavailable = true;
+        struct Reset {
+            ~Reset() { SearchPanel::sandboxUnavailable = false; }
+        } reset;
+        VisualSearchHost host({{"engine", "bing"}});
+        auto *overlay = openVisualSearch();
+        auto *panel = panelOf(overlay);
+        drag(overlay, {{100, 40}, {300, 180}});
+        visualAction(overlay, "search")->click();
+        QCOMPARE(panel->state(), State::NoView);
+        QCOMPARE(panel->findChild<QLabel *>("searchPanelStateTitle")->text(),
+                 UiText::tr("%1 opens in your browser").arg("Bing"));
+        QCOMPARE(panel->findChild<QLabel *>("searchPanelStateDetail")->text(),
+                 UiText::tr("This system does not allow the sandbox Ranslator keeps web pages "
+                            "in. Choose Open in browser to see the results."));
+        QVERIFY(!panel->findChild<QPushButton *>("searchPanelRetry")->isVisible());
+        auto *browser = panel->findChild<QPushButton *>("searchPanelStateBrowser");
+        QVERIFY(browser->isVisible() && !browser->property("quiet").toBool());
+        closeVisualSearch();
+    }
+#endif
     // Bing shows results only to the session that uploaded the image, and its start page to
     // any other: the panel's own page uploads, as Bing's upload button does, and keeps the
     // results link it is sent to. A start page instead of results is searched once more, then

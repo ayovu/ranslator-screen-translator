@@ -216,6 +216,17 @@ if(RANSLATOR_UI_TESTS)
     target_include_directories(search_view_loader_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(search_view_loader_tests PRIVATE Qt6::Widgets Qt6::Test)
     add_test(NAME search_view_module COMMAND ${CMAKE_COMMAND} -E env QT_QPA_PLATFORM=offscreen $<TARGET_FILE:search_view_loader_tests>)
+    # The same without user namespaces, as on Ubuntu 23.10 and later for an AppImage: the web
+    # engine must not start (Chromium would abort Ranslator). Needs bubblewrap 0.8 or later.
+    find_program(RANSLATOR_BWRAP bwrap)
+    if(RANSLATOR_BWRAP)
+      set(RANSLATOR_NO_USERNS ${RANSLATOR_BWRAP} --dev-bind / / --unshare-user --disable-userns --)
+      add_test(NAME search_view_without_user_namespaces COMMAND sh -c
+        "\"$0\" --dev-bind / / --unshare-user --disable-userns -- true 2>/dev/null || exit 77; exec \"$@\""
+        ${RANSLATOR_BWRAP} ${RANSLATOR_NO_USERNS} ${CMAKE_COMMAND} -E env QT_QPA_PLATFORM=offscreen
+        RANSLATOR_EXPECT_NO_SANDBOX=1 $<TARGET_FILE:search_view_loader_tests>)
+      set_tests_properties(search_view_without_user_namespaces PROPERTIES SKIP_RETURN_CODE 77)
+    endif()
   endif()
   add_executable(desktop_tests ../tests/desktop.cpp desktop.cpp)
   target_include_directories(desktop_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

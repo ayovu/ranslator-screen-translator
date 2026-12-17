@@ -25,6 +25,10 @@ View *createWebView(QWidget *parent);
 void clearWebData();
 // Loads the module once; false when it could not be loaded (search_view_loader.cpp).
 bool loadWebView();
+// Why Chromium could not sandbox web pages here, or empty when it can or the sandbox is turned
+// off (QTWEBENGINE_DISABLE_SANDBOX, --no-sandbox). Chromium stops the whole process when it
+// cannot, so the module does not load then (search_view_loader.cpp).
+QString sandboxProblem();
 } // namespace SearchPanel
 
 // What the module uses of Ranslator, and what it gives back. The module is built with Ranslator

@@ -11,7 +11,13 @@
 #include <QLibrary>
 #include <QMetaObject>
 #include <cerrno>
+#include <cstdio>
+#include <fcntl.h>
+#include <linux/capability.h>
+#include <sched.h>
 #include <sys/mman.h>
+#include <sys/syscall.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 extern "C" const char ranslator_search_view_start[];
@@ -22,7 +28,56 @@ namespace {
 SearchViewModule module;
 bool tried = false;
 
+// Chromium's own test before it chooses its sandbox (sandbox/linux/services/credentials.cc): a
+// child in a new user namespace maps its user and group, drops its capabilities and can create
+// one more. Ubuntu 23.10 and later let only programs with an AppArmor profile do this, which an
+// AppImage does not have; Flatpak and some containers forbid it.
+bool userNamespacesWork() {
+    char uidMap[48];
+    char gidMap[48];
+    const int uidLength = std::snprintf(uidMap, sizeof uidMap, "%u %u 1\n", unsigned(::getuid()),
+                                        unsigned(::getuid()));
+    const int gidLength = std::snprintf(gidMap, sizeof gidMap, "%u %u 1\n", unsigned(::getgid()),
+                                        unsigned(::getgid()));
+    const pid_t pid = ::fork();
+    if (pid < 0)
+        return false;
+    if (pid == 0) {
+        // The parent has other threads: only async-signal-safe calls from here on.
+        const auto put = [](const char *path, const char *text, int length) {
+            const int fd = ::open(path, O_WRONLY | O_CLOEXEC);
+            if (fd < 0)
+                return false;
+            const bool written = ::write(fd, text, size_t(length)) == length;
+            ::close(fd);
+            return written;
+        };
+        if (::unshare(CLONE_NEWUSER) != 0)
+            ::_exit(1);
+        // Kernels before 3.19 have no setgroups file and need no "deny".
+        if (::access("/proc/self/setgroups", F_OK) == 0 && !put("/proc/self/setgroups", "deny", 4))
+            ::_exit(1);
+        if (!put("/proc/self/gid_map", gidMap, gidLength) ||
+            !put("/proc/self/uid_map", uidMap, uidLength))
+            ::_exit(1);
+        __user_cap_header_struct header{_LINUX_CAPABILITY_VERSION_3, 0};
+        __user_cap_data_struct none[_LINUX_CAPABILITY_U32S_3] = {};
+        if (::syscall(SYS_capset, &header, none) != 0 || ::unshare(CLONE_NEWUSER) != 0)
+            ::_exit(1);
+        ::_exit(0);
+    }
+    int status = 0;
+    while (::waitpid(pid, &status, 0) < 0)
+        if (errno != EINTR)
+            return false;
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
 QString load() {
+    if (const QString problem = sandboxProblem(); !problem.isEmpty()) {
+        sandboxUnavailable = true;
+        return problem;
+    }
     const char *data = ranslator_search_view_start;
     const qsizetype size = ranslator_search_view_end - ranslator_search_view_start;
     const int fd = ::memfd_create("ranslator-search-view", MFD_CLOEXEC);
@@ -58,6 +113,21 @@ QString load() {
     return module.create ? QString() : QStringLiteral("the module has no view");
 }
 } // namespace
+
+QString sandboxProblem() {
+    // Turned off on purpose: Qt WebEngine starts without it.
+    if (qEnvironmentVariableIsSet("QTWEBENGINE_DISABLE_SANDBOX") ||
+        qgetenv("QTWEBENGINE_CHROMIUM_FLAGS").contains("--no-sandbox"))
+        return {};
+    if (::getuid() == 0)
+        return QStringLiteral("Chromium does not run as root with its sandbox");
+    if (!userNamespacesWork())
+        return QStringLiteral(
+            "this system does not let Chromium keep web pages in its sandbox, which needs "
+            "unprivileged user namespaces; QTWEBENGINE_DISABLE_SANDBOX=1 shows the results "
+            "in Ranslator without it");
+    return {};
+}
 
 bool loadWebView() {
     if (std::exchange(tried, true))
