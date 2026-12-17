@@ -2,8 +2,8 @@
 # Qt WebEngine (Chromium) for the Search area results panel, compiled against this container's
 # glibc 2.35 in an image layer of its own. Official Qt WebEngine binaries need glibc 2.39, so it
 # is built here once per version (about two hours); later releases reuse the cached layer.
-# WebEngine needs Qt Quick and QML (qtdeclarative) to build, so that comes first. Node.js is a
-# build tool for Chromium's code generators and is not installed.
+# WebEngine needs Qt Quick and QML (qtdeclarative, which needs qtshadertools) to build, so they
+# come first. Node.js is a build tool for Chromium's code generators and is not installed.
 set -euo pipefail
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
@@ -41,17 +41,21 @@ tar xJf "$work/node.tar.xz" --strip-components=1 -C "$work/node"
 export PATH="$work/node/bin:$PATH"
 node --version
 
-fetch qtdeclarative "$work/qtdeclarative.tar.gz"
-mkdir -p "$work/qtdeclarative"
-tar xzf "$work/qtdeclarative.tar.gz" --strip-components=1 -C "$work/qtdeclarative"
-cmake -S "$work/qtdeclarative" -B "$work/qtdeclarative-build" -GNinja \
-    -DCMAKE_INSTALL_PREFIX=/opt/ranslator -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_BUILD_TYPE=Release \
-    -DQT_BUILD_TESTS=OFF -DQT_BUILD_EXAMPLES=OFF
-cmake --build "$work/qtdeclarative-build" --parallel "$jobs"
-cmake --install "$work/qtdeclarative-build"
-mkdir -p "$notices/qtdeclarative"
-cp -a "$work/qtdeclarative/LICENSES" "$notices/qtdeclarative/"
-rm -rf "$work/qtdeclarative" "$work/qtdeclarative-build" "$work/qtdeclarative.tar.gz"
+# Qt Quick needs the shader baker (qsb) from qtshadertools; WebEngine needs Qt Quick and QML.
+for module in qtshadertools qtdeclarative; do
+    fetch "$module" "$work/$module.tar.gz"
+    mkdir -p "$work/$module"
+    tar xzf "$work/$module.tar.gz" --strip-components=1 -C "$work/$module"
+    cmake -S "$work/$module" -B "$work/$module-build" -GNinja \
+        -DCMAKE_INSTALL_PREFIX=/opt/ranslator -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_BUILD_TYPE=Release \
+        -DQT_BUILD_TESTS=OFF -DQT_BUILD_EXAMPLES=OFF
+    cmake --build "$work/$module-build" --parallel "$jobs"
+    cmake --install "$work/$module-build"
+    mkdir -p "$notices/$module"
+    cp -a "$work/$module/LICENSES" "$notices/$module/"
+    rm -rf "$work/$module" "$work/$module-build" "$work/$module.tar.gz"
+done
+test -f /opt/ranslator/lib/cmake/Qt6Quick/Qt6QuickConfig.cmake
 
 fetch qtwebengine "$work/qtwebengine.tar.xz"
 mkdir -p "$work/qtwebengine"

@@ -44,7 +44,7 @@ RUN apt-get update && apt-get install --no-install-recommends -y alsa-utils && r
 RUN apt-get update && apt-get install --no-install-recommends -y \
     gperf bison flex cpio python3-html5lib libnss3-dev libglib2.0-dev libexpat1-dev \
     libxcomposite-dev libxdamage-dev libxrandr-dev libxtst-dev libxshmfence-dev libxkbfile-dev \
-    libdrm-dev libasound2-dev libpci-dev \
+    libdrm-dev libasound2-dev libpci-dev libxcb-dri3-dev libxcursor-dev \
     && rm -rf /var/lib/apt/lists/*
 COPY packaging/portable/webengine.json packaging/portable/build-webengine.sh /tmp/portable/
 RUN bash /tmp/portable/build-webengine.sh
