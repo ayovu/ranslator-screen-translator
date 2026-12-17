@@ -20,16 +20,14 @@ Outputs and Cargo intermediates are separated from normal developer builds:
 
 The builder requires Qt accessibility with its AT-SPI bridge, both KDE libraries,
 and the generic X11 integration. Missing dependencies fail the release build
-instead of silently dropping those features. Native AppImage builds
-(`scripts/package-appimage.sh`) bundle Qt WebEngine (including `QtWebEngineProcess`,
-resources, locales, and license notices) automatically when `qt6-webengine` is
-installed on the build host. The Ubuntu 22.04 portable container still defaults to
-`RANSLATOR_WEBENGINE=0` because official Qt 6.12 prebuilt binaries target glibc 2.39+
-(Ubuntu 24.04) and would exceed the glibc 2.35 baseline, while compiling Qt WebEngine
-(Chromium) from source against glibc 2.35 takes ~1.5–2 hours on a 16-core machine.
-Without WebEngine, the Search area panel still opens in-app and offers **Open in
-browser** and engine switching. Set `RANSLATOR_WEBENGINE=1` once `qtwebengine` is
-built into `/opt/ranslator` (or when targeting a glibc 2.39+ container).
+instead of silently dropping those features. Release bundles include Qt WebEngine
+(`QtWebEngineProcess`, resources, locales and Chromium's license notices), so Search
+area results show inside Ranslator. Official Qt WebEngine binaries need glibc 2.39, so
+`build-webengine.sh` compiles the pinned release (`webengine.json`: Qt WebEngine with
+Chromium, Qt Quick/QML, and Node.js as a build tool) against glibc 2.35 in an image layer
+of its own. The first build takes about two hours and several tens of GB of disk; later
+builds reuse the layer. `RANSLATOR_WEBENGINE=0 scripts/package-portable.sh` builds a
+smaller bundle without it, where the panel offers **Open in browser** instead.
 `scripts/verify-portability.py` examines every bundled ELF file and rejects a
 glibc requirement above 2.35 or accidental build-machine loader paths. The ABI
 report also records the required GLIBCXX version. The host C++ runtime is used

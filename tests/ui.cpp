@@ -5644,7 +5644,7 @@ class UiTests : public QObject {
                             {"id", host.sent.last()["id"]},
                             {"engine", "bing"},
                             {"url", results}});
-            QCOMPARE(panel->state(), SearchPanel::State::Unavailable);
+            QCOMPARE(panel->state(), SearchPanel::State::NoView);
             auto *browser = panel->findChild<QPushButton *>("searchPanelStateBrowser");
             QVERIFY(browser && browser->isVisible());
             browser->click();
@@ -5753,7 +5753,7 @@ class UiTests : public QObject {
                          {"engine", "yandex"},
                          {"url", "https://yandex.com/images/search?rpt=imageview&cbir_id=y0"}});
                 }
-                QCOMPARE(panel->state(), State::Unavailable);
+                QCOMPARE(panel->state(), State::NoView);
                 QVERIFY(panel->isVisible() && overlay->isVisible());
                 QVERIFY(host.opened.isEmpty());
                 auto *browser = panel->findChild<QPushButton *>("searchPanelStateBrowser");
@@ -6584,12 +6584,31 @@ class UiTests : public QObject {
         auto *panel = panelOf(overlay);
         drag(overlay, {{100, 40}, {300, 180}});
         visualAction(overlay, "search")->click();
-        QCOMPARE(panel->state(), State::Unavailable);
+        // Not an engine failure: no red mark, no Retry or other engine (neither can help), and
+        // Open in browser is the main action.
+        QCOMPARE(panel->state(), State::NoView);
+#ifdef HAVE_WEBENGINE
         QCOMPARE(panel->findChild<QLabel *>("searchPanelStateTitle")->text(),
-                 UiText::tr("%1 is not available right now").arg("Google Lens"));
+                 UiText::tr("The results view could not start"));
         QCOMPARE(panel->findChild<QLabel *>("searchPanelStateDetail")->text(),
-                 UiText::tr("The results view could not start. Choose Open in browser."));
+                 UiText::tr("Open the results of %1 in your browser instead.").arg("Google Lens"));
+#else
+        QCOMPARE(panel->findChild<QLabel *>("searchPanelStateTitle")->text(),
+                 UiText::tr("%1 opens in your browser").arg("Google Lens"));
+        QCOMPARE(panel->findChild<QLabel *>("searchPanelStateDetail")->text(),
+                 UiText::tr("This build of Ranslator has no results view. Choose Open in "
+                            "browser to see the results."));
+#endif
+        QVERIFY(!panel->findChild<QPushButton *>("searchPanelRetry")->isVisible());
+        QVERIFY(!panel->findChild<QPushButton *>("searchPanelOtherEngine")->isVisible());
+        auto *browser = panel->findChild<QPushButton *>("searchPanelStateBrowser");
+        QVERIFY(browser->isVisible() && !browser->property("quiet").toBool());
         QVERIFY(panel->findChild<QAbstractButton *>("searchPanelBrowser")->isEnabled());
+        // The image goes to the clipboard and Google Lens opens, where it is pasted.
+        QApplication::clipboard()->clear();
+        browser->click();
+        QCOMPARE(host.opened, QList<QUrl>{SearchPanel::pasteUrl("google")});
+        QVERIFY(!QApplication::clipboard()->image().isNull());
         closeVisualSearch();
     }
     // Bing shows results only to the session that uploaded the image, and its start page to
@@ -7342,7 +7361,7 @@ class UiTests : public QObject {
             auto *overlay = VisualSearch::overlay();
             auto *panel = panelOf(overlay);
             QVERIFY(panel && panel->isVisible());
-            QCOMPARE(panel->state(), State::Unavailable);
+            QCOMPARE(panel->state(), State::NoView);
             closeVisualSearch();
         }
     }

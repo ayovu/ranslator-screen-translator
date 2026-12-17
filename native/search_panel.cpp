@@ -638,6 +638,8 @@ class ResultChip final : public QAbstractButton {
             dot = QColor("#f5a524");
         else if (state == State::NetworkError || state == State::Unavailable)
             dot = Design::errorColor();
+        else if (state == State::NoView)
+            dot = t.secondary();
         if (hovered()) {
             // The close mark: a small disc with a cross, over the state dot.
             const QRectF mark = closeMark().adjusted(1, 1, -1, -1);
@@ -890,7 +892,17 @@ class StateCard final : public QWidget {
         title->setText(heading);
         detail->setText(text);
         detail->setVisible(!text.isEmpty());
-        browser->setVisible(value == State::Unavailable);
+        // Without a results view, retrying or another engine cannot help: the browser is the way.
+        const bool noView = value == State::NoView;
+        retry->setVisible(!noView);
+        other->setVisible(!noView);
+        browser->setVisible(value == State::Unavailable || noView);
+        if (browser->property("quiet").toBool() == noView) {
+            browser->setProperty("quiet", !noView);
+            browser->style()->unpolish(browser);
+            browser->style()->polish(browser);
+            browser->update();
+        }
         setAccessibleName(text.isEmpty() ? heading : heading + ". " + text);
         animate();
         update();
@@ -930,6 +942,19 @@ class StateCard final : public QWidget {
             sweep.setColorAt(0.7, QColor(t.accent.red(), t.accent.green(), t.accent.blue(), 0));
             p.setPen(QPen(QBrush(sweep), 3.5, Qt::SolidLine, Qt::RoundCap));
             p.drawArc(mark.adjusted(4, 4, -4, -4), int(-angle * 16), -270 * 16);
+            return;
+        }
+        if (state == State::NoView) {
+            // An "i" in a soft accent disc: nothing failed, the results open elsewhere.
+            QColor disc = t.accent;
+            disc.setAlpha(t.dark ? 60 : 36);
+            p.setPen(Qt::NoPen);
+            p.setBrush(disc);
+            p.drawEllipse(mark);
+            p.setBrush(t.accent);
+            const QPointF c = mark.center();
+            p.drawEllipse(QRectF(c.x() - 2.4, c.y() - 11, 4.8, 4.8));
+            p.drawRoundedRect(QRectF(c.x() - 2, c.y() - 3, 4, 14), 2, 2);
             return;
         }
         // An exclamation mark in a soft disc: red for errors, amber for a check.
@@ -1249,7 +1274,17 @@ struct Panel::Private {
         r->view = createView ? createView(pageHost) : nullptr;
         auto *view = r->view;
         if (!view) {
-            unavailable(r, UiText::tr("The results view could not start. Choose Open in browser."));
+#ifdef HAVE_WEBENGINE
+            // Qt WebEngine is part of this build but did not start (see the warning on stderr).
+            fail(r, State::NoView, UiText::tr("The results view could not start"),
+                 UiText::tr("Open the results of %1 in your browser instead.")
+                     .arg(engineName(r->engine)));
+#else
+            fail(r, State::NoView,
+                 UiText::tr("%1 opens in your browser").arg(engineName(r->engine)),
+                 UiText::tr("This build of Ranslator has no results view. Choose Open in "
+                            "browser to see the results."));
+#endif
             return nullptr;
         }
         view->widget()->setObjectName("searchPanelView");

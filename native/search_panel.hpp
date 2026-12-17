@@ -227,6 +227,8 @@ enum class State {
     Check,   // A robot check ("unusual traffic", Cloudflare): the user completes it.
     NetworkError,
     Unavailable, // The engine answered without results, or its page stopped working.
+    NoView,      // No results view here (a build without Qt WebEngine, or it could not start):
+                 // the browser shows the results.
     Showing,     // The results page.
 };
 
