@@ -31,7 +31,7 @@ Screenshots come from the running app on KDE Plasma Wayland with synthetic conte
 
 [Releases](https://github.com/ayovu/ranslator-screen-translator/releases) · [Build from source](docs/USER_GUIDE.md#build-and-verify) · [User guide](docs/USER_GUIDE.md)
 
-**Current: 0.3.0-beta.2 (beta).** See the [release notes](docs/RELEASE_NOTES_0.3.0-beta.2.md) and the [changelog](CHANGELOG.md). Linux packages are produced as **AppImage** and **Flatpak**, with Qt, Tesseract and English OCR included. Additional OCR packs include Ukrainian, Japanese, Chinese and Arabic. No LLM weights are downloaded automatically.
+**Current: 0.3.0-beta.3 (beta).** See the [release notes](docs/RELEASE_NOTES_0.3.0-beta.3.md) and the [changelog](CHANGELOG.md). Linux packages are produced as **AppImage** and **Flatpak**, with Qt, Tesseract and English OCR included. Additional OCR packs include Ukrainian, Japanese, Chinese and Arabic. No LLM weights are downloaded automatically.
 
 Automatic translation uses an available local Ollama model, kept loaded so the first translation does not wait, and keeps the text on your device, even when that model fails. Only without a local model does it use Google Translate online, then Yandex Translate when Google blocks your network (common behind VPNs), then MyMemory.
 
@@ -60,7 +60,7 @@ cargo run --release --locked -- --window
 
 On Linux, `scripts/install.sh` installs to `~/.local`.
 
-Optional: with Qt WebEngine installed (Arch `qt6-webengine`, Debian/Ubuntu `qt6-webengine-dev`, Fedora `qt6-qtwebengine-devel`), Search screen area shows image search results in a Ranslator window instead of the browser. `RANSLATOR_WEBENGINE=0 cargo build --release --locked` builds without it; release bundles leave it out.
+Optional: with Qt WebEngine installed (Arch `qt6-webengine`, Debian/Ubuntu `qt6-webengine-dev`, Fedora `qt6-qtwebengine-devel`), Search screen area shows image search results in a Ranslator window instead of the browser. `RANSLATOR_WEBENGINE=0 cargo build --release --locked` builds without it; the release AppImage and portable archive include it.
 
 ## Contribute
 

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.0-beta.3 — 2026-12-17 (beta)
+
+Fixes Search screen area in the AppImage. Tested on **Arch Linux / KDE Plasma Wayland** and in
+distribution containers. **Not launched on macOS.** Details and limits:
+[release notes](docs/RELEASE_NOTES_0.3.0-beta.3.md).
+
+### Fixed
+- **AppImage: Search screen area results show inside Ranslator.** The 0.3.0-beta.2 AppImage was built without Qt WebEngine, so every engine ended on "not available". The portable build now compiles Qt WebEngine 6.140.1 against glibc 2.35 and bundles it.
+- The AppImage with Qt WebEngine bundles the NSS crypto modules (on systems with a newer NSS, Chromium otherwise stopped Ranslator at the first search) and uses the system's `libOpenGL.so.0` (the one from Ubuntu 22.04 froze the screen overlay against a newer GLVND), with a small stand-in where the system has none.
+- Systems that do not let Chromium sandbox web pages (no unprivileged user namespaces, as for an AppImage on Ubuntu 23.10 and later) no longer crash at the first search: the panel says why and offers **Open in browser**. `QTWEBENGINE_DISABLE_SANDBOX=1` shows the results in the panel without the sandbox.
+- A missing results view is no longer shown as an engine failure: the panel shows a neutral card with **Open in browser** instead of **Retry** and **Try another engine**.
+
+### Changed
+- The AppImage is about 190 MB (was about 60 MB) because it includes Qt WebEngine.
+- `scripts/package-portable.sh` builds with Qt WebEngine by default, tests the search view module (also without user namespaces) and refuses to package a bundle without it.
+
 ## 0.3.0-beta.2 — 2026-12-12 (beta)
 
 Tested on **Arch Linux / KDE Plasma Wayland** (including live HTTP CONNECT and SOCKS5 proxy tests and portable multi-distro container verification). **Not launched on macOS.** Details and limits: [release notes](docs/RELEASE_NOTES_0.3.0-beta.2.md).

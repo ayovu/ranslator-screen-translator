@@ -1,6 +1,6 @@
 # Ranslator user and build guide
 
-A native Linux translator with a Rust core and Qt 6 widgets, developed on KDE Plasma/Wayland. macOS adapters and local packaging are experimental and still require real-Mac validation. Select text in another application, or capture the screen and select OCR words. No browser engine, background model download, or root input access.
+A native Linux translator with a Rust core and Qt 6 widgets, developed on KDE Plasma/Wayland. macOS adapters and local packaging are experimental and still require real-Mac validation. Select text in another application, or capture the screen and select OCR words. No background model download or root input access; a browser engine (Qt WebEngine) loads only to show Search screen area results.
 
 ![Compact translation popup](../assets/screenshots/quick-light.png)
 

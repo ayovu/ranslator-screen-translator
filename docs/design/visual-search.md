@@ -233,8 +233,12 @@ process exits.
 
 Builds: CMake option `RANSLATOR_WEBENGINE` (default on for source builds, used when
 `Qt6::WebEngineWidgets` is found); `RANSLATOR_WEBENGINE=0` turns it off for `cargo build`.
-Release bundles (AppImage, portable, Flatpak, macOS) set it off: WebEngine is about
-280 MB. Without it Settings shows no panel option and Search image opens the browser.
+The portable bundles (AppImage, the portable archive and the Flatpak made from them) include
+it, compiled for glibc 2.35 in `packaging/portable`; macOS bundles leave it out. Without a
+results view the panel says so and offers Open in browser. Chromium stops the whole process
+when it cannot sandbox web pages (no unprivileged user namespaces, as for an AppImage on Ubuntu
+23.10 and later), so `search_view_loader.cpp` runs Chromium's own check first and does not load
+the module then; the panel says why. `QTWEBENGINE_DISABLE_SANDBOX=1` skips the check.
 
 ## Search history
 
