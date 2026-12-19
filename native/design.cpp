@@ -331,6 +331,7 @@ void configure(const QJsonObject &config) {
       QMessageBox { background: %5; }
       QLabel#heading { font-size: 26px; font-weight: 600; letter-spacing: -0.7px; }
       QLabel#sectionHeading { font-size: 16px; font-weight: 600; letter-spacing: -0.2px; padding-top: 14px; }
+      QLabel#updateDialogHeading { font-size: 20px; font-weight: 600; letter-spacing: -0.4px; }
       QLabel#brand { font-size: 17px; font-weight: 600; letter-spacing: -0.4px; }
       QLabel#muted, QLabel#status, QLabel[muted="true"] { color: %2; font-size: 12px; }
       QLabel#rowTitle { font-size: 14px; font-weight: 600; }

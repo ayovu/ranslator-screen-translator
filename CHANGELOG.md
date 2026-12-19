@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- **The update window was black**, with the light theme's dark text on it: it was a plain dialog without a background of its own. It is now a glass card like the welcome and Settings, readable in both themes, and a test checks the colours that reach the screen for it, the welcome card and Settings.
+- Release notes in the update window read as text: tables show one row per line, list items as bullets, and code fences, rules and the repeated title are gone.
+
+### Added
+- `ranslator --update-preview` opens the update window for the latest release whenever you like, also when you already have it; offline it shows sample notes.
+
 ## 0.3.0-beta.3 — 2026-12-17 (beta)
 
 Fixes Search screen area in the AppImage. Tested on **Arch Linux / KDE Plasma Wayland** and in

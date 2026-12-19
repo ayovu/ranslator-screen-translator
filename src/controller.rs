@@ -484,6 +484,13 @@ impl App {
             }
             // Window actions belong to the native UI, which owns the window and the clipboard.
             "show_window" | "translate_clipboard" => crate::emit(json!({"type":action})),
+            // ranslator --update-preview: the update window for the latest published release,
+            // whatever version runs and whether or not automatic checks are on.
+            "update_preview" => {
+                std::thread::spawn(|| {
+                    crate::emit(updates::preview(env!("CARGO_PKG_VERSION")).to_preview_message())
+                });
+            }
             _ => (),
         }
     }

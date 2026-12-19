@@ -11187,6 +11187,205 @@ class UiTests : public QObject {
                     .contains("package manager", Qt::CaseInsensitive));
         pmDlg->close();
     }
+
+    // ==== Readable windows ======================================================================
+    // Twice a window came out black with dark text: a plain QDialog (the update window, the
+    // file chooser) has no background of its own under the app's style sheet, and the
+    // compositor shows the pixels it leaves transparent as black. These checks look at what
+    // reaches the screen, in both themes.
+  private:
+    // What the compositor shows of `window`: a glass window over the preview backdrop, any other
+    // window as it paints itself on black.
+    static QImage onScreen(QWidget *window) {
+        if (window->testAttribute(Qt::WA_TranslucentBackground))
+            return Design::preview(window).convertToFormat(QImage::Format_ARGB32);
+        const auto painted = window->grab().toImage();
+        QImage image(painted.size(), QImage::Format_ARGB32);
+        image.setDevicePixelRatio(painted.devicePixelRatio());
+        image.fill(Qt::black);
+        QPainter painter(&image);
+        painter.drawImage(QPoint(), painted);
+        return image;
+    }
+    static double relativeLuminance(const QColor &c) {
+        const auto linear = [](double v) {
+            return v <= .04045 ? v / 12.92 : std::pow((v + .055) / 1.055, 2.4);
+        };
+        return .2126 * linear(c.redF()) + .7152 * linear(c.greenF()) + .0722 * linear(c.blueF());
+    }
+    // Every visible label and text view of `window` is readable against what is drawn behind
+    // it (the median of its area, which is mostly background), and the window has the theme's
+    // brightness. Secondary text may be softer than body text, never faint.
+    static void verifyReadable(QWidget *window, bool dark, const QString &name) {
+        const auto image = onScreen(window);
+        if (qEnvironmentVariableIsSet("RANSLATOR_TEST_SHOTS"))
+            image.save(QDir(qEnvironmentVariable("RANSLATOR_TEST_SHOTS"))
+                           .filePath(name + (dark ? "-dark.png" : "-light.png")));
+        const qreal scale = image.devicePixelRatio();
+        const auto backgroundAt = [&](QRect area) {
+            QList<double> values;
+            const QRect pixels(QPoint(qRound(area.left() * scale), qRound(area.top() * scale)),
+                               QPoint(qRound((area.right() + 1) * scale) - 1,
+                                      qRound((area.bottom() + 1) * scale) - 1));
+            for (int y = qMax(0, pixels.top()); y <= qMin(image.height() - 1, pixels.bottom()); ++y)
+                for (int x = qMax(0, pixels.left()); x <= qMin(image.width() - 1, pixels.right());
+                     ++x)
+                    values << relativeLuminance(QColor(image.pixel(x, y)));
+            std::sort(values.begin(), values.end());
+            return values.isEmpty() ? -1.0 : values[values.size() / 2];
+        };
+        // The window body, inside its rounded corners and edge.
+        const double body = backgroundAt(window->rect().adjusted(24, 24, -24, -24));
+        QVERIFY2(dark ? body < .2 : body > .45,
+                 qPrintable(QString("%1: body luminance %2 in the %3 theme")
+                                .arg(name)
+                                .arg(body)
+                                .arg(dark ? "dark" : "light")));
+        int checked = 0;
+        for (auto *widget : window->findChildren<QWidget *>()) {
+            if (!widget->isVisibleTo(window) || widget->window() != window)
+                continue;
+            QWidget *area = widget;
+            auto role = widget->foregroundRole();
+            if (auto *text = qobject_cast<QLabel *>(widget)) {
+                if (text->text().trimmed().isEmpty() || !text->pixmap().isNull())
+                    continue;
+            } else if (auto *view = qobject_cast<QPlainTextEdit *>(widget)) {
+                if (view->toPlainText().isEmpty())
+                    continue;
+                area = view->viewport();
+                role = QPalette::Text;
+            } else {
+                continue;
+            }
+            const auto ink = widget->palette().color(QPalette::Active, role);
+            const double behind = backgroundAt(QRect(area->mapTo(window, QPoint()), area->size()));
+            const double ratio = (qMax(behind, relativeLuminance(ink)) + .05) /
+                                 (qMin(behind, relativeLuminance(ink)) + .05);
+            const bool secondary = widget->objectName() == "muted" ||
+                                   widget->objectName() == "eyebrow" ||
+                                   widget->property("muted").toBool();
+            // The theme's secondary text is soft on purpose (2.9:1 on the welcome card's rows in
+            // the dark theme); dark text on black is about 1:1.
+            QVERIFY2(ratio >= (secondary ? 2.5 : 4.5),
+                     qPrintable(QString("%1: \"%2\" (%3) has contrast %4 in the %5 theme")
+                                    .arg(name, widget->objectName(),
+                                         qobject_cast<QLabel *>(widget)
+                                             ? qobject_cast<QLabel *>(widget)->text().left(40)
+                                             : QString("text view"))
+                                    .arg(ratio, 0, 'f', 2)
+                                    .arg(dark ? "dark" : "light")));
+            ++checked;
+        }
+        QVERIFY2(checked >= 2, qPrintable(name + ": no text was checked"));
+    }
+
+  private slots:
+    // The update window is a glass card like the welcome and Settings, readable in both themes,
+    // with Markdown tables and lists already turned into lines by the core.
+    void update_window_is_a_readable_glass_card_in_both_themes() {
+        auto restore = qScopeGuard([] { Design::configure(defaults()); });
+        const QString releaseUrl =
+            "https://github.com/ayovu/ranslator-screen-translator/releases/tag/v0.3.0-beta.4";
+        const QString notes =
+            "Fixes Search screen area in the AppImage: image search results now show in the "
+            "panel inside Ranslator.\n\nWhere it was tested\n\nArch Linux, KDE Plasma, Wayland — "
+            "Developed and tested here\nmacOS — Not launched\n\nWhat's new\n• Qt WebEngine in "
+            "the AppImage\n• Open in browser where Chromium has no sandbox";
+        for (const bool dark : {false, true}) {
+            auto cfg = defaults();
+            cfg["appearance"] = dark ? "dark" : "light";
+            cfg["_app_version"] = "0.3.0-beta.3";
+            cfg["_install_kind"] = "appimage";
+            Design::configure(cfg);
+            Window window(cfg, true);
+            window.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&window));
+            window.receive({{"type", "update_status"},
+                            {"state", "available"},
+                            {"current", "0.3.0-beta.3"},
+                            {"latest", "0.3.0-beta.4"},
+                            {"url", releaseUrl},
+                            {"notes", notes},
+                            {"manual", false}});
+            window.findChild<QPushButton *>("updateBanner")->click();
+            QPointer<QDialog> dialog = window.findChild<QDialog *>("updateDialog");
+            QVERIFY(dialog);
+            QVERIFY(QTest::qWaitForWindowExposed(dialog));
+            QVERIFY(dynamic_cast<GlassDialog *>(dialog.data()));
+            QVERIFY(dialog->testAttribute(Qt::WA_TranslucentBackground));
+            QCOMPARE(dialog->findChild<QPlainTextEdit *>("updateDialogNotes")->toPlainText(),
+                     notes);
+            QVERIFY(dialog->findChild<QWidget *>("updateDialogNotesCard"));
+            verifyReadable(dialog, dark, "update-window");
+            if (QTest::currentTestFailed())
+                return;
+            // The × in the corner closes it, like Close and Escape.
+            dialog->findChild<QPushButton *>("updateDialogClose")->click();
+            QTRY_VERIFY(!dialog);
+        }
+    }
+    // The welcome card and Settings, the other cards Ranslator opens, in both themes.
+    void welcome_and_settings_are_readable_in_both_themes() {
+        auto restore = qScopeGuard([] { Design::configure(defaults()); });
+        for (const bool dark : {false, true}) {
+            auto cfg = defaults();
+            cfg["appearance"] = dark ? "dark" : "light";
+            cfg["welcome_shown"] = false;
+            Design::configure(cfg);
+            Window window(cfg, true);
+            window.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&window));
+            window.showWelcome();
+            auto *welcome = window.findChild<QDialog *>("welcome");
+            QVERIFY(welcome);
+            welcome->show();
+            QVERIFY(QTest::qWaitForWindowExposed(welcome));
+            verifyReadable(welcome, dark, "welcome");
+            if (QTest::currentTestFailed())
+                return;
+            welcome->close();
+            QPointer<QDialog> settings = openSettingsDialog(window);
+            QVERIFY(settings);
+            QVERIFY(QTest::qWaitForWindowExposed(settings));
+            verifyReadable(settings, dark, "settings");
+            if (QTest::currentTestFailed())
+                return;
+            settings->close();
+        }
+    }
+    // ranslator --update-preview: the window for the latest release opens on demand, even for the
+    // running version; the update state (banner, Settings) stays, and Skip only closes it.
+    void update_preview_opens_the_window_without_changing_the_update_state() {
+        auto cfg = defaults();
+        cfg["_app_version"] = "0.3.0-beta.3";
+        Window window(cfg, true);
+        auto *banner = window.findChild<QPushButton *>("updateBanner");
+        QVERIFY(banner && !banner->isVisible());
+        sent = {};
+        window.receive({{"type", "update_status"},
+                        {"preview", true},
+                        {"state", "available"},
+                        {"current", "0.3.0-beta.3"},
+                        {"latest", "0.3.0-beta.3"},
+                        {"url", "https://github.com/ayovu/ranslator-screen-translator/releases/"
+                                "tag/v0.3.0-beta.3"},
+                        {"notes", "Arch — Tested"},
+                        {"manual", true}});
+        QPointer<QDialog> dialog = window.findChild<QDialog *>("updateDialog");
+        QVERIFY(dialog && dialog->isVisible());
+        QVERIFY(dialog->property("preview").toBool());
+        QVERIFY(!banner->isVisible());
+        QCOMPARE(dialog->findChild<QLabel *>("updateDialogHeading")->text(),
+                 UiText::tr("Ranslator %1").arg("0.3.0-beta.3"));
+        QVERIFY(!dialog->findChildren<QLabel *>("eyebrow").isEmpty());
+        QCOMPARE(dialog->findChildren<QLabel *>("eyebrow").first()->text(),
+                 UiText::tr("UPDATE WINDOW PREVIEW"));
+        dialog->findChild<QPushButton *>("updateSkipVersion")->click();
+        QTRY_VERIFY(!dialog);
+        QVERIFY(sent.isEmpty());
+        QVERIFY(!banner->isVisible());
+    }
 };
 QTEST_MAIN(UiTests)
 #include "ui.moc"

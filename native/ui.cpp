@@ -3842,44 +3842,67 @@ class Window : public GlassWindow {
             }
         }
     }
-    void openUpdateDialog() {
-        const QString latest = updateInfo["latest"].toString();
-        const QString url = updateInfo["url"].toString();
+    void openUpdateDialog() { showUpdateDialog(updateInfo, false); }
+    // The newest release and its notes, in the same glass card as the welcome and Settings
+    // (a plain QDialog has no background of its own under the app's style sheet: it showed
+    // black, with the light theme's dark text on it). `preview` (ranslator --update-preview)
+    // shows the window for the latest published release whatever version runs; Skip then only
+    // closes it.
+    void showUpdateDialog(const QJsonObject &info, bool preview) {
+        const QString latest = info["latest"].toString();
+        const QString url = info["url"].toString();
         if (latest.isEmpty() || !isAllowedReleaseUrl(url))
             return;
         if (updateDialog) {
-            updateDialog->raise();
-            updateDialog->activateWindow();
+            if (!smokeMode)
+                Activation::bringToFront(updateDialog);
             return;
         }
         QWidget *owner = settings ? static_cast<QWidget *>(settings.data())
                                   : static_cast<QWidget *>(this);
-        auto *dialog = new QDialog(owner);
+        auto *dialog = new GlassDialog(owner);
         updateDialog = dialog;
         dialog->setObjectName("updateDialog");
+        dialog->setProperty("preview", preview);
         dialog->setAttribute(Qt::WA_DeleteOnClose);
         dialog->setWindowTitle(UiText::tr("Update available"));
         dialog->setWindowModality(Qt::WindowModal);
-        dialog->setFont(font());
-        dialog->resize(460, 340);
+        dialog->setMinimumWidth(520);
+        dialog->resize(560, 560);
         auto *layout = new QVBoxLayout(dialog);
-        layout->setContentsMargins(18, 16, 18, 16);
+        layout->setContentsMargins(30, 26, 30, 26);
         layout->setSpacing(10);
+        auto *top = new QHBoxLayout;
+        top->addWidget(
+            label(preview ? UiText::tr("UPDATE WINDOW PREVIEW") : UiText::tr("UPDATE AVAILABLE"),
+                  "eyebrow"));
+        top->addStretch();
+        auto *close = iconButton("close", UiText::tr("Close update window"));
+        close->setObjectName("updateDialogClose");
+        top->addWidget(close);
+        layout->addLayout(top);
         const QString current = appVersion();
-        auto *heading = label(current.isEmpty()
-                                  ? UiText::tr("Ranslator %1 is available").arg(latest)
+        auto *heading = label(current.isEmpty() || current == latest
+                                  ? UiText::tr("Ranslator %1").arg(latest)
                                   : UiText::tr("Ranslator %1 → %2").arg(current, latest),
-                              "sectionHeading");
-        heading->setObjectName("updateDialogHeading");
+                              "updateDialogHeading");
         heading->setWordWrap(true);
         layout->addWidget(heading);
+        layout->addSpacing(4);
+        auto *card = new GlassSurface;
+        card->setObjectName("updateDialogNotesCard");
+        auto *cardLayout = new QVBoxLayout(card);
+        cardLayout->setContentsMargins(16, 12, 6, 12);
         auto *notes = new QPlainTextEdit;
         notes->setObjectName("updateDialogNotes");
         notes->setReadOnly(true);
-        const QString body = updateInfo["notes"].toString().trimmed();
+        notes->setFrameShape(QFrame::NoFrame);
+        notes->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+        const QString body = info["notes"].toString().trimmed();
         notes->setPlainText(body.isEmpty() ? UiText::tr("No release notes provided.") : body);
-        notes->setMinimumHeight(140);
-        layout->addWidget(notes, 1);
+        notes->setMinimumHeight(220);
+        cardLayout->addWidget(notes);
+        layout->addWidget(card, 1);
         const QString kind = installKind();
         const QString installNote =
             kind == "package_manager"
@@ -3891,16 +3914,21 @@ class Window : public GlassWindow {
                 : UiText::tr("Download the new release from the GitHub release page.");
         auto *hint = label(installNote, "muted");
         hint->setObjectName("updateDialogInstallHint");
+        hint->setProperty("muted", true);
         hint->setWordWrap(true);
         layout->addWidget(hint);
+        layout->addSpacing(6);
         auto *row = new QHBoxLayout;
-        row->setSpacing(8);
+        row->setSpacing(10);
         auto *skip = button(UiText::tr("Skip this version"));
         skip->setObjectName("updateSkipVersion");
         auto *closeBtn = button(UiText::tr("Close"));
         closeBtn->setObjectName("updateCloseDialog");
         auto *openBtn = button(UiText::tr("Open release page"), "primary");
         openBtn->setObjectName("updateOpenRelease");
+        openBtn->setDefault(true);
+        for (auto *b : {skip, closeBtn, openBtn})
+            b->setFixedHeight(36);
         row->addWidget(skip);
         row->addStretch();
         row->addWidget(closeBtn);
@@ -3910,15 +3938,20 @@ class Window : public GlassWindow {
             if (isAllowedReleaseUrl(url))
                 openExternalUrl(QUrl(url));
         });
-        connect(skip, &QPushButton::clicked, dialog, [this, dialog, latest] {
-            send({{"type", "update_skip"}, {"version", latest}});
-            updateInfo["state"] = "up_to_date";
-            updateInfo["latest"] = "";
-            syncUpdateUi();
+        connect(skip, &QPushButton::clicked, dialog, [this, dialog, latest, preview] {
+            if (!preview) {
+                send({{"type", "update_skip"}, {"version", latest}});
+                updateInfo["state"] = "up_to_date";
+                updateInfo["latest"] = "";
+                syncUpdateUi();
+            }
             dialog->accept();
         });
+        connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
         connect(closeBtn, &QPushButton::clicked, dialog, &QDialog::reject);
         dialog->open();
+        if (!smokeMode)
+            Activation::bringToFront(dialog);
     }
     void updateLanguageHint() {
         Languages::seedRecent(recentTargets() +
@@ -8202,8 +8235,14 @@ class Window : public GlassWindow {
             }
             QFile::remove(path);
         } else if (type == "update_status") {
-            updateInfo = value;
-            syncUpdateUi();
+            // ranslator --update-preview: the window for the latest release, leaving the
+            // update state (tray, banner, Settings) as it is.
+            if (value["preview"].toBool())
+                showUpdateDialog(value, true);
+            else {
+                updateInfo = value;
+                syncUpdateUi();
+            }
         } else if (type == "network_test_result") {
             if (onNetworkTest)
                 onNetworkTest(value);

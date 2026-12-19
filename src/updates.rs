@@ -171,12 +171,53 @@ pub fn plain_text_notes(raw: &str) -> String {
     text = text.replace('\r', "");
 
     // 4. Clean lines: strip heading `#`, emphasis markers, code ticks, and control chars.
+    // Tables read as one line per row ("cell — cell", without the header row), list items as
+    // bullets; code fences, table rules and horizontal rules are dropped. A leading `# ` title
+    // repeats the release name the window already shows.
+    let source: Vec<&str> = text.lines().collect();
     let mut lines = Vec::new();
     let mut blank_run = 0usize;
-    for raw_line in text.lines() {
+    let mut seen_text = false;
+    for (index, raw_line) in source.iter().enumerate() {
+        let indent = raw_line.len() - raw_line.trim_start().len();
         let mut line = raw_line.trim().to_string();
+        if line.starts_with("```") || line.starts_with("~~~") || is_rule_line(&line) {
+            continue;
+        }
+        if is_table_row(&line) {
+            if source
+                .get(index + 1)
+                .is_some_and(|next| is_rule_line(next.trim()))
+            {
+                continue; // The header row.
+            }
+            line = line
+                .trim_matches('|')
+                .split('|')
+                .map(str::trim)
+                .filter(|cell| !cell.is_empty())
+                .collect::<Vec<_>>()
+                .join(" — ");
+        }
+        if !seen_text && line.starts_with("# ") {
+            seen_text = true;
+            continue;
+        }
         if line.starts_with('#') {
             line = line.trim_start_matches('#').trim().to_string();
+        }
+        if let Some(rest) = line.strip_prefix("> ") {
+            line = rest.to_string();
+        }
+        if let Some(rest) = ["- ", "* ", "+ ", "• "]
+            .iter()
+            .find_map(|bullet| line.strip_prefix(bullet))
+        {
+            line = format!(
+                "{}• {}",
+                if indent >= 2 { "    " } else { "" },
+                rest.trim_start()
+            );
         }
         line = line
             .replace("**", "")
@@ -185,13 +226,14 @@ pub fn plain_text_notes(raw: &str) -> String {
             .chars()
             .filter(|c| !c.is_control() || *c == '\t')
             .collect();
-        let line = line.trim();
-        if line.is_empty() {
+        let line = line.trim_end();
+        if line.trim().is_empty() {
             blank_run += 1;
             if blank_run == 1 && !lines.is_empty() {
                 lines.push(String::new());
             }
         } else {
+            seen_text = true;
             blank_run = 0;
             lines.push(line.to_string());
         }
@@ -207,6 +249,22 @@ pub fn plain_text_notes(raw: &str) -> String {
     truncated = truncated.trim_end().to_string();
     truncated.push('…');
     truncated
+}
+
+/// A Markdown table row: `| a | b |` (or `a | b` with at least two cells).
+fn is_table_row(line: &str) -> bool {
+    line.starts_with('|') && line.len() > 1 && line[1..].contains('|')
+}
+
+/// A table's header rule (`| --- | :---: |`) or a horizontal rule (`---`, `***`, `___`).
+fn is_rule_line(line: &str) -> bool {
+    line.chars()
+        .filter(|c| matches!(c, '-' | '*' | '_'))
+        .count()
+        >= 3
+        && line
+            .chars()
+            .all(|c| matches!(c, '|' | ':' | '-' | '*' | '_' | ' '))
 }
 
 fn strip_markdown_links(input: &str) -> String {
@@ -345,6 +403,13 @@ pub struct UpdateStatus {
 }
 
 impl UpdateStatus {
+    /// The same message marked as a preview: the window opens, the update state stays as it is.
+    pub fn to_preview_message(&self) -> Value {
+        let mut message = self.to_message();
+        message["preview"] = json!(true);
+        message
+    }
+
     pub fn to_message(&self) -> Value {
         json!({
             "type": "update_status",
@@ -420,7 +485,9 @@ fn status_from_state(current: &Version, state: &UpdateState, manual: bool) -> Up
             current: current.as_str().to_string(),
             latest: latest.as_str().to_string(),
             url: state.latest_url.clone(),
-            notes: state.latest_notes.clone(),
+            // Notes saved by an earlier version kept Markdown tables; the same cleanup again
+            // leaves cleaned notes as they are.
+            notes: plain_text_notes(&state.latest_notes),
             checked_at: state.last_checked_unix,
             manual,
             error: String::new(),
@@ -473,6 +540,131 @@ pub fn skip_version(state_path: &Path, current_version: &str, version: &str) -> 
 /// Checks for updates using `endpoint` (GitHub Releases API in production, local mock server in
 /// tests). When `force` is false, enforces the 24-hour cache interval and stays silent on all
 /// network/HTTP/parse errors.
+const CHECK_FAILED: &str = "Could not check for updates right now.";
+
+enum Fetched {
+    NotModified,
+    Releases(Vec<GithubRelease>, String),
+}
+
+/// One request to the Releases API through the configured proxy, with `etag` when there is one.
+/// Errors are the message for the person who asked (a proxy error names the proxy).
+fn fetch_releases(endpoint: &str, current: &Version, etag: &str) -> Result<Fetched, String> {
+    let (agent, via_proxy) = http::agent_for(endpoint).map_err(|err| err.to_string())?;
+    let mut req = agent
+        .get(endpoint)
+        .header("Accept", "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2022-11-28")
+        .header("User-Agent", &format!("Ranslator/{}", current.as_str()));
+    if !etag.is_empty() {
+        req = req.header("If-None-Match", etag);
+    }
+    let response = req
+        .config()
+        .timeout_global(Some(Duration::from_secs(REQUEST_TIMEOUT_SECS)))
+        .http_status_as_error(false)
+        .build()
+        .call()
+        .map_err(|err| {
+            http::proxy_error(&err, via_proxy)
+                .map(|e| e.to_string())
+                .unwrap_or_else(|| CHECK_FAILED.to_string())
+        })?;
+    match response.status().as_u16() {
+        304 => return Ok(Fetched::NotModified),
+        200 => {}
+        _ => return Err(CHECK_FAILED.to_string()),
+    }
+    let etag = response
+        .headers()
+        .get("etag")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .unwrap_or("")
+        .to_string();
+    let mut body = Vec::new();
+    let read_res = response
+        .into_body()
+        .into_reader()
+        .take((MAX_BODY_BYTES + 1) as u64)
+        .read_to_end(&mut body);
+    if read_res.is_err() || body.len() > MAX_BODY_BYTES {
+        return Err(CHECK_FAILED.to_string());
+    }
+    let releases = serde_json::from_slice(&body).map_err(|_| CHECK_FAILED.to_string())?;
+    Ok(Fetched::Releases(releases, etag))
+}
+
+/// Notes for `ranslator --update-preview` when the latest release cannot be loaded: a line of
+/// each kind release notes have, to judge the window by.
+const PREVIEW_SAMPLE_NOTES: &str = "# Ranslator
+This is a preview of the update window with sample notes: the latest release could not be \
+loaded.
+
+## What's new
+- **Search screen area** shows results inside Ranslator.
+- Clearer messages when the results view cannot start.
+  - Open in browser is the main action then.
+
+## Where it was tested
+| Platform | Status |
+| --- | --- |
+| Arch Linux, KDE Plasma, Wayland | Tested |
+| macOS | Not launched |
+";
+
+/// The latest published release offered as an update, whatever version runs, so the update
+/// window can be opened on demand (`ranslator --update-preview`). The same request and proxy as
+/// a check, but the saved update state is neither read (no ETag, no skipped version) nor
+/// written. Without `endpoint`, or when the request fails, sample notes for this version.
+pub fn preview_at(endpoint: Option<&str>, current_version: &str) -> UpdateStatus {
+    let current = Version::parse(current_version);
+    // Beta builds are offered betas, stable builds only stable releases (select_best_release).
+    let floor = Version::parse(if current.as_ref().is_some_and(Version::is_prerelease) {
+        "0.0.0-0"
+    } else {
+        "0.0.0"
+    })
+    .expect("a valid version");
+    let latest =
+        endpoint
+            .zip(current.as_ref())
+            .and_then(
+                |(endpoint, current)| match fetch_releases(endpoint, current, "") {
+                    Ok(Fetched::Releases(releases, _)) => select_best_release(&floor, &releases),
+                    _ => None,
+                },
+            );
+    let version = current
+        .as_ref()
+        .map_or(current_version.trim(), Version::as_str)
+        .to_string();
+    let (latest, url, notes) = match latest {
+        Some((latest, url, notes)) => (latest.as_str().to_string(), url, notes),
+        None => (
+            version.clone(),
+            format!("{ALLOWED_RELEASE_URL_PREFIX}tag/v{version}"),
+            plain_text_notes(PREVIEW_SAMPLE_NOTES),
+        ),
+    };
+    UpdateStatus {
+        state: "available",
+        current: version,
+        latest,
+        url,
+        notes,
+        checked_at: now_unix(),
+        manual: true,
+        error: String::new(),
+    }
+}
+
+/// `preview_at` against GitHub; offline (sample notes) with RANSLATOR_NO_UPDATE_CHECK.
+pub fn preview(current_version: &str) -> UpdateStatus {
+    let online = std::env::var_os("RANSLATOR_NO_UPDATE_CHECK").is_none();
+    preview_at(online.then_some(RELEASES_API_URL), current_version)
+}
+
 pub fn check_updates_at(
     endpoint: &str,
     current_version: &str,
@@ -489,9 +681,14 @@ pub fn check_updates_at(
         return Some(status_from_state(&current, &state, false));
     }
 
-    let (agent, via_proxy) = match http::agent_for(endpoint) {
-        Ok(pair) => pair,
-        Err(err) => {
+    let (releases, etag) = match fetch_releases(endpoint, &current, &state.etag) {
+        Ok(Fetched::Releases(releases, etag)) => (releases, etag),
+        Ok(Fetched::NotModified) => {
+            state.last_checked_unix = now;
+            let _ = state.save(state_path);
+            return Some(status_from_state(&current, &state, force));
+        }
+        Err(error) => {
             if !force {
                 return None;
             }
@@ -503,114 +700,7 @@ pub fn check_updates_at(
                 notes: String::new(),
                 checked_at: state.last_checked_unix,
                 manual: true,
-                error: err.to_string(),
-            });
-        }
-    };
-    let mut req = agent
-        .get(endpoint)
-        .header("Accept", "application/vnd.github+json")
-        .header("X-GitHub-Api-Version", "2022-11-28")
-        .header("User-Agent", &format!("Ranslator/{}", current.as_str()));
-    if !state.etag.is_empty() {
-        req = req.header("If-None-Match", &state.etag);
-    }
-    let response = req
-        .config()
-        .timeout_global(Some(Duration::from_secs(REQUEST_TIMEOUT_SECS)))
-        .http_status_as_error(false)
-        .build()
-        .call();
-
-    let response = match response {
-        Ok(resp) => resp,
-        Err(err) => {
-            if !force {
-                return None;
-            }
-            let msg = http::proxy_error(&err, via_proxy)
-                .map(|e| e.to_string())
-                .unwrap_or_else(|| "Could not check for updates right now.".to_string());
-            return Some(UpdateStatus {
-                state: "error",
-                current: current.as_str().to_string(),
-                latest: String::new(),
-                url: String::new(),
-                notes: String::new(),
-                checked_at: state.last_checked_unix,
-                manual: true,
-                error: msg,
-            });
-        }
-    };
-
-    let status = response.status().as_u16();
-    if status == 304 {
-        state.last_checked_unix = now;
-        let _ = state.save(state_path);
-        return Some(status_from_state(&current, &state, force));
-    }
-    if status != 200 {
-        if !force {
-            return None;
-        }
-        return Some(UpdateStatus {
-            state: "error",
-            current: current.as_str().to_string(),
-            latest: String::new(),
-            url: String::new(),
-            notes: String::new(),
-            checked_at: state.last_checked_unix,
-            manual: true,
-            error: "Could not check for updates right now.".to_string(),
-        });
-    }
-
-    let etag = response
-        .headers()
-        .get("etag")
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .unwrap_or("")
-        .to_string();
-
-    let mut body = Vec::new();
-    let read_res = response
-        .into_body()
-        .into_reader()
-        .take((MAX_BODY_BYTES + 1) as u64)
-        .read_to_end(&mut body);
-    if read_res.is_err() || body.len() > MAX_BODY_BYTES {
-        if !force {
-            return None;
-        }
-        return Some(UpdateStatus {
-            state: "error",
-            current: current.as_str().to_string(),
-            latest: String::new(),
-            url: String::new(),
-            notes: String::new(),
-            checked_at: state.last_checked_unix,
-            manual: true,
-            error: "Could not check for updates right now.".to_string(),
-        });
-    }
-
-    let releases: Vec<GithubRelease> = match serde_json::from_slice(&body) {
-        Ok(list) => list,
-        Err(_) => {
-            if !force {
-                return None;
-            }
-            return Some(UpdateStatus {
-                state: "error",
-                current: current.as_str().to_string(),
-                latest: String::new(),
-                url: String::new(),
-                notes: String::new(),
-                checked_at: state.last_checked_unix,
-                manual: true,
-                error: "Could not check for updates right now.".to_string(),
+                error,
             });
         }
     };
