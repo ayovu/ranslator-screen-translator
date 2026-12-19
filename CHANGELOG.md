@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.3.0-beta.4 — 2026-12-19 (beta)
+
+Fixes the black update window. Tested on **Arch Linux / KDE Plasma Wayland** and in
+distribution containers. **Not launched on macOS.** Details and limits:
+[release notes](docs/RELEASE_NOTES_0.3.0-beta.4.md).
 
 ### Fixed
 - **The update window was black**, with the light theme's dark text on it: it was a plain dialog without a background of its own. It is now a glass card like the welcome and Settings, readable in both themes, and a test checks the colours that reach the screen for it, the welcome card and Settings.
