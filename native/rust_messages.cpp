@@ -89,6 +89,24 @@ const char *const BackendMessages::sources[] = {
     QT_TRANSLATE_NOOP("Messages", "The runtime lookup returned an incomplete result"),
     //: src/host.rs
     QT_TRANSLATE_NOOP("Messages", "The runtime lookup returned an invalid result"),
+    //: src/keyfile.rs
+    QT_TRANSLATE_NOOP("Messages", "%1 is too long to be a key."),
+    //: src/keyfile.rs
+    QT_TRANSLATE_NOOP("Messages", "Could not create %1"),
+    //: src/keyfile.rs
+    QT_TRANSLATE_NOOP("Messages", "Could not delete %1"),
+    //: src/keyfile.rs
+    QT_TRANSLATE_NOOP("Messages", "Could not make %1 private"),
+    //: src/keyfile.rs
+    QT_TRANSLATE_NOOP("Messages", "Could not read %1"),
+    //: src/keyfile.rs
+    QT_TRANSLATE_NOOP("Messages", "Could not write %1"),
+    //: src/keyfile.rs
+    QT_TRANSLATE_NOOP("Messages", "Could not write to %1"),
+    //: src/keyfile.rs
+    QT_TRANSLATE_NOOP("Messages", "Not a regular file"),
+    //: src/keyfile.rs
+    QT_TRANSLATE_NOOP("Messages", "The key file has no directory"),
     //: src/modes/dictate.rs
     QT_TRANSLATE_NOOP("Messages", "%1 could not transcribe the recording: %2"),
     //: src/modes/dictate.rs
@@ -267,6 +285,138 @@ const char *const BackendMessages::sources[] = {
     QT_TRANSLATE_NOOP("Messages", "Process output exceeded the 4 MiB limit."),
     //: src/process.rs
     QT_TRANSLATE_NOOP("Messages", "The CLI runtime needs login. Open it in a terminal, sign in again, then retry translation."),
+    //: src/pronounce/check.rs
+    QT_TRANSLATE_NOOP("Messages", "The recording could not be read. Try again."),
+    //: src/pronounce/download.rs
+    QT_TRANSLATE_NOOP("Messages", "Choose the folder with Piper voices by its full path."),
+    //: src/pronounce/download.rs
+    QT_TRANSLATE_NOOP("Messages", "Could not create a temporary file for the voice download."),
+    //: src/pronounce/download.rs
+    QT_TRANSLATE_NOOP("Messages", "Could not create the Piper voices folder."),
+    //: src/pronounce/download.rs
+    QT_TRANSLATE_NOOP("Messages", "Could not download the voice file. Check your connection or proxy settings and try again."),
+    //: src/pronounce/download.rs
+    QT_TRANSLATE_NOOP("Messages", "Could not finish writing the voice file."),
+    //: src/pronounce/download.rs
+    QT_TRANSLATE_NOOP("Messages", "Could not save the voice configuration: %1"),
+    //: src/pronounce/download.rs
+    QT_TRANSLATE_NOOP("Messages", "Could not save the voice model: %1"),
+    //: src/pronounce/download.rs
+    QT_TRANSLATE_NOOP("Messages", "Could not write the voice file. Check the free disk space."),
+    //: src/pronounce/download.rs
+    QT_TRANSLATE_NOOP("Messages", "Invalid voice name."),
+    //: src/pronounce/download.rs
+    QT_TRANSLATE_NOOP("Messages", "The voice server returned an error (HTTP %1). Try again later."),
+    //: src/pronounce/download.rs
+    QT_TRANSLATE_NOOP("Messages", "Unknown Piper voice."),
+    //: src/pronounce/download.rs
+    QT_TRANSLATE_NOOP("Messages", "Voice download address contains an invalid path."),
+    //: src/pronounce/download.rs
+    QT_TRANSLATE_NOOP("Messages", "Voice download address is not a valid URL."),
+    //: src/pronounce/download.rs
+    QT_TRANSLATE_NOOP("Messages", "Voice download address may not contain credentials."),
+    //: src/pronounce/download.rs
+    QT_TRANSLATE_NOOP("Messages", "Voice download base URL is invalid."),
+    //: src/pronounce/download.rs
+    QT_TRANSLATE_NOOP("Messages", "Voice download base URL is missing a host."),
+    //: src/pronounce/download.rs
+    QT_TRANSLATE_NOOP("Messages", "Voice download cancelled."),
+    //: src/pronounce/download.rs
+    QT_TRANSLATE_NOOP("Messages", "Voice download exceeded its expected size. Nothing was installed."),
+    //: src/pronounce/download.rs
+    QT_TRANSLATE_NOOP("Messages", "Voice download failed its checksum. Nothing was installed; try again."),
+    //: src/pronounce/download.rs
+    QT_TRANSLATE_NOOP("Messages", "Voice download followed too many redirects."),
+    //: src/pronounce/download.rs
+    QT_TRANSLATE_NOOP("Messages", "Voice download redirect address is not a valid URL."),
+    //: src/pronounce/download.rs
+    QT_TRANSLATE_NOOP("Messages", "Voice download redirect did not specify a destination."),
+    //: src/pronounce/download.rs
+    QT_TRANSLATE_NOOP("Messages", "Voice download redirect is missing a host."),
+    //: src/pronounce/download.rs
+    QT_TRANSLATE_NOOP("Messages", "Voice download redirect may not contain credentials."),
+    //: src/pronounce/download.rs
+    QT_TRANSLATE_NOOP("Messages", "Voice download redirect must use HTTPS."),
+    //: src/pronounce/download.rs
+    QT_TRANSLATE_NOOP("Messages", "Voice download redirect was missing a destination."),
+    //: src/pronounce/download.rs
+    QT_TRANSLATE_NOOP("Messages", "Voice download redirected outside the allowed host."),
+    //: src/pronounce/download.rs
+    QT_TRANSLATE_NOOP("Messages", "Voice download was interrupted. Try again."),
+    //: src/pronounce/download.rs
+    QT_TRANSLATE_NOOP("Messages", "Voice downloads are restricted to the official Piper voices catalog."),
+    //: src/pronounce/download.rs
+    QT_TRANSLATE_NOOP("Messages", "Voice downloads require HTTPS."),
+    //: src/pronounce/engines.rs
+    QT_TRANSLATE_NOOP("Messages", "espeak-ng is missing"),
+    //: src/pronounce/mod.rs
+    QT_TRANSLATE_NOOP("Messages", "Another voice download is already in progress."),
+    //: src/pronounce/mod.rs
+    QT_TRANSLATE_NOOP("Messages", "Downloading voice %1…"),
+    //: src/pronounce/mod.rs
+    QT_TRANSLATE_NOOP("Messages", "Enter the address of the speech server."),
+    //: src/pronounce/mod.rs
+    QT_TRANSLATE_NOOP("Messages", "No program that plays sound was found. Install pw-play or paplay."),
+    //: src/pronounce/mod.rs
+    QT_TRANSLATE_NOOP("Messages", "No program that speaks was found. Install espeak-ng."),
+    //: src/pronounce/mod.rs
+    QT_TRANSLATE_NOOP("Messages", "No speech-to-text engine was found."),
+    //: src/pronounce/mod.rs
+    QT_TRANSLATE_NOOP("Messages", "Slow playback must be between 0.5 and 0.9 of the normal speed."),
+    //: src/pronounce/mod.rs
+    QT_TRANSLATE_NOOP("Messages", "The key of the speech server could not be stored."),
+    //: src/pronounce/mod.rs
+    QT_TRANSLATE_NOOP("Messages", "The recording could not be read."),
+    //: src/pronounce/mod.rs
+    QT_TRANSLATE_NOOP("Messages", "The speech server cannot be used."),
+    //: src/pronounce/mod.rs
+    QT_TRANSLATE_NOOP("Messages", "The voice cannot read these characters."),
+    //: src/pronounce/mod.rs
+    QT_TRANSLATE_NOOP("Messages", "The word could not be spoken."),
+    //: src/pronounce/mod.rs
+    QT_TRANSLATE_NOOP("Messages", "There is no voice for this language."),
+    //: src/pronounce/mod.rs
+    QT_TRANSLATE_NOOP("Messages", "These settings cannot be used."),
+    //: src/pronounce/mod.rs
+    QT_TRANSLATE_NOOP("Messages", "Usage: ranslator --pronounce [--slow] WORD [LANG]"),
+    //: src/pronounce/playback.rs
+    QT_TRANSLATE_NOOP("Messages", "The sound could not be played. Check the sound output of this computer."),
+    //: src/pronounce/playback.rs
+    QT_TRANSLATE_NOOP("Messages", "speech-dispatcher could not speak. Try spd-say in a terminal."),
+    //: src/pronounce/server.rs
+    QT_TRANSLATE_NOOP("Messages", "The answer of the speech server broke off or is too large."),
+    //: src/pronounce/server.rs
+    QT_TRANSLATE_NOOP("Messages", "The key of the speech server has characters a key cannot have. Enter it again."),
+    //: src/pronounce/server.rs
+    QT_TRANSLATE_NOOP("Messages", "The speech server cannot be reached. Check that it is running."),
+    //: src/pronounce/server.rs
+    QT_TRANSLATE_NOOP("Messages", "The speech server did not send a WAV sound. Check its model in Settings → Words."),
+    //: src/pronounce/server.rs
+    QT_TRANSLATE_NOOP("Messages", "The speech server has a problem of its own. Try again later."),
+    //: src/pronounce/server.rs
+    QT_TRANSLATE_NOOP("Messages", "The speech server has reached its limit. Wait a while, then try again."),
+    //: src/pronounce/server.rs
+    QT_TRANSLATE_NOOP("Messages", "The speech server offers no speech at this address. Check it in Settings → Words."),
+    //: src/pronounce/server.rs
+    QT_TRANSLATE_NOOP("Messages", "The speech server points to another address. Enter that address in Settings → Words."),
+    //: src/pronounce/server.rs
+    QT_TRANSLATE_NOOP("Messages", "The speech server refused the key. Check it in Settings → Words."),
+    //: src/pronounce/server.rs
+    QT_TRANSLATE_NOOP("Messages", "The speech server rejected the request. Check its model and voice in Settings → Words."),
+    //: src/pronounce/server.rs
+    QT_TRANSLATE_NOOP("Messages", "The speech server sent an empty sound. Check its voice in Settings → Words."),
+    //: src/pronounce/server.rs
+    QT_TRANSLATE_NOOP("Messages", "The speech server took too long to answer."),
+    //: src/pronounce/sound.rs
+    QT_TRANSLATE_NOOP("Messages", "unsupported sample rate"),
+    //: src/pronounce/speech.rs
+    QT_TRANSLATE_NOOP("Messages", "Could not create the cache folder"),
+    //: src/pronounce/speech.rs
+    QT_TRANSLATE_NOOP("Messages", "Piper could not speak this text. Check its voice in Settings → Words."),
+    //: src/pronounce/speech.rs
+    QT_TRANSLATE_NOOP("Messages", "The sound could not be stored. Check the free disk space."),
+    //: src/pronounce/speech.rs
+    QT_TRANSLATE_NOOP("Messages", "espeak-ng could not speak this text. Try it in a terminal."),
     //: src/provider.rs
     QT_TRANSLATE_NOOP("Messages", "Automatic mode could not translate this text. %1"),
     //: src/provider.rs
@@ -391,6 +541,68 @@ const char *const BackendMessages::sources[] = {
     QT_TRANSLATE_NOOP("Messages", "The translation queue is full. Retry after another card finishes."),
     //: src/snapshot.rs
     QT_TRANSLATE_NOOP("Messages", "This translation is already queued."),
+    //: src/vocab/connection.rs
+    QT_TRANSLATE_NOOP("Messages", "The address is missing. Paste both lines that your Study server shows."),
+    //: src/vocab/connection.rs
+    QT_TRANSLATE_NOOP("Messages", "The connection to your Study server is not complete. Paste both lines again."),
+    //: src/vocab/connection.rs
+    QT_TRANSLATE_NOOP("Messages", "The key is missing. Paste the two lines that your Study server shows."),
+    //: src/vocab/connection.rs
+    QT_TRANSLATE_NOOP("Messages", "The key is not complete. Copy both lines from your Study server again."),
+    //: src/vocab/connection.rs
+    QT_TRANSLATE_NOOP("Messages", "This is not the address of a vocabulary server. It begins with https:// and ends with /api/vocab/sync."),
+    //: src/vocab/mod.rs
+    QT_TRANSLATE_NOOP("Messages", "Words cannot be saved at the moment. Try again."),
+    //: src/vocab/service.rs
+    QT_TRANSLATE_NOOP("Messages", "STUDY_VOCAB_URL or STUDY_VOCAB_TOKEN is set in the environment and is used instead of what you entered."),
+    //: src/vocab/service.rs
+    QT_TRANSLATE_NOOP("Messages", "The connection is set by STUDY_VOCAB_URL and STUDY_VOCAB_TOKEN in the environment. Remove them there."),
+    //: src/vocab/service.rs
+    QT_TRANSLATE_NOOP("Messages", "The file with the saved words was damaged and is kept as %1. Words that could be read from it: %2."),
+    //: src/vocab/service.rs
+    QT_TRANSLATE_NOOP("Messages", "The saved words are not open."),
+    //: src/vocab/service.rs
+    QT_TRANSLATE_NOOP("Messages", "The server asks for a pause."),
+    //: src/vocab/service.rs
+    QT_TRANSLATE_NOOP("Messages", "The word could not be saved."),
+    //: src/vocab/service.rs
+    QT_TRANSLATE_NOOP("Messages", "Your Study server does not accept the key any more. Make a new one there and paste both lines in Settings → Words. Until then your words wait on this computer."),
+    //: src/vocab/store.rs
+    QT_TRANSLATE_NOOP("Messages", "Another program is using the saved words. Try again in a moment."),
+    //: src/vocab/store.rs
+    QT_TRANSLATE_NOOP("Messages", "The damaged file with the saved words could not be put aside."),
+    //: src/vocab/store.rs
+    QT_TRANSLATE_NOOP("Messages", "The disk is full, so nothing was saved. Free some space and try again."),
+    //: src/vocab/store.rs
+    QT_TRANSLATE_NOOP("Messages", "The disk reported an error, so nothing was saved."),
+    //: src/vocab/store.rs
+    QT_TRANSLATE_NOOP("Messages", "The file with the saved words is damaged."),
+    //: src/vocab/store.rs
+    QT_TRANSLATE_NOOP("Messages", "The saved words cannot be written. Check the permissions of the folder."),
+    //: src/vocab/store.rs
+    QT_TRANSLATE_NOOP("Messages", "The saved words were written by a newer version of Ranslator. Update Ranslator to use them here."),
+    //: src/vocab/store.rs
+    QT_TRANSLATE_NOOP("Messages", "The words file is incomplete."),
+    //: src/vocab/store.rs
+    QT_TRANSLATE_NOOP("Messages", "The words have no folder"),
+    //: src/vocab/store.rs
+    QT_TRANSLATE_NOOP("Messages", "There is no word to save here."),
+    //: src/vocab/sync.rs
+    QT_TRANSLATE_NOOP("Messages", "The server could not prove who it is, so nothing was sent. Check the date of this computer."),
+    //: src/vocab/sync.rs
+    QT_TRANSLATE_NOOP("Messages", "The server does not answer."),
+    //: src/vocab/sync.rs
+    QT_TRANSLATE_NOOP("Messages", "The server does not understand this version of Ranslator. Your words are kept on this computer."),
+    //: src/vocab/sync.rs
+    QT_TRANSLATE_NOOP("Messages", "The server has a problem at the moment."),
+    //: src/vocab/sync.rs
+    QT_TRANSLATE_NOOP("Messages", "There is no vocabulary server at this address."),
+    //: src/vocab/sync.rs
+    QT_TRANSLATE_NOOP("Messages", "Your Study server does not accept this key. Make a new one there and paste both lines in Settings → Words."),
+    //: src/vocab/word.rs
+    QT_TRANSLATE_NOOP("Messages", "This computer gives out no random numbers, so nothing was saved."),
+    //: src/vocab/word.rs
+    QT_TRANSLATE_NOOP("Messages", "This text is too long to be saved as a word. Select one word or a short phrase."),
 };
 // clang-format on
 const int BackendMessages::count = int(sizeof sources / sizeof *sources);

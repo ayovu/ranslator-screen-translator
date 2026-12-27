@@ -72,6 +72,24 @@ Qt and other shared libraries remain replaceable: extract the AppImage with
 `squashfs-root/AppRun`. Bundled notices and source provenance are under
 `usr/share/licenses/ranslator/`.
 
+## Voices and saved words
+
+No voice is bundled. espeak-ng, Piper, speech-dispatcher and the program that plays
+the sound belong to the host, like the recorder and the speech recogniser of
+Dictation. The AppImage starts them with the host's library path, the Flatpak
+through `flatpak-spawn --host`, so the Flatpak needs no permission for sound. The
+connection to a vocabulary server needs only the existing `--share=network`.
+
+The Flatpak sees neither `~/.local/share` nor `/usr/share` of the host. Its words are
+in `~/.var/app/io.github.ranslator.Ranslator/data/ranslator/vocabulary.sqlite`, and
+it finds Piper voices only in
+`~/.var/app/io.github.ranslator.Ranslator/data/piper-voices`, a path that the host's
+`piper-tts` can read as well. `flatpak uninstall --delete-data` deletes the words too.
+
+SQLite is compiled into the program from the source in the `libsqlite3-sys` crate
+with the container's C compiler. It adds no shared library, so the list of
+libraries and the glibc check stay as they are.
+
 ## Interface translation catalogs
 
 The current English-only build does not need Qt Linguist. The builder does not

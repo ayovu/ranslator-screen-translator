@@ -89,7 +89,11 @@ QJsonObject BackendMessages::translate(QJsonObject message) {
                                          "packs_progress",
                                          "screen_translate_error",
                                          "visual_search_error",
-                                         "dictate_error"};
+                                         "dictate_error",
+                                         "pronounce_error",
+                                         "pronounce_download_progress",
+                                         "vocab_error",
+                                         "vocab_connection"};
     // Only status and error lines: "text" of other messages is user content or a translation.
     // value() and insert(), never operator[] for reading: on a non-const QJsonObject it inserts
     // missing keys as null, and an added "error": null marks successful results as failed.

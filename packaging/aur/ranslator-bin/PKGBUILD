@@ -10,11 +10,14 @@ depends=(
   'bash' 'coreutils' 'dbus' 'fontconfig' 'freetype2' 'glibc' 'hicolor-icon-theme'
   'libgcc' 'libstdc++' 'libglvnd' 'libx11' 'libxcb' 'wayland' 'zlib'
 )
+# espeak-ng and piper-tts do nothing for 0.2.0: the first release after 0.3.0-beta.2 uses them.
 optdepends=(
   'spectacle: KDE Plasma screen capture'
   'xdg-desktop-portal: desktop capture and shortcuts with a compatible portal backend'
   'at-spi2-core: selected text from accessible applications'
   'ollama: local AI translation models'
+  'espeak-ng: Listen, and transcriptions of words'
+  'piper-tts: natural offline voices for Listen'
 )
 provides=("ranslator=$pkgver")
 conflicts=('ranslator')

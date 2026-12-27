@@ -74,9 +74,18 @@ struct SettingsPage {
     std::function<QLabel *(const QString &text)> heading;
     std::function<QLabel *(const QString &text)> help;
     QList<std::function<void(QJsonObject &candidate)>> *collectors = nullptr;
+    // A key goes to the core by itself and is no setting. Save hands over one that is still in its
+    // field, and closing the dialog asks about it like about every other change.
+    struct Draft {
+        std::function<bool()> typed;
+        std::function<void()> enter;
+    };
+    QList<Draft> *drafts = nullptr;
 };
 
-// Called by the window. `id` is "screen_translate", "visual_search" or "dictate".
+// Called by the window. `id` is "screen_translate", "visual_search", "dictate", or "scan_qr":
+// Search area with a scan of the whole screen for QR codes (part of "visual_search", not a mode
+// with settings of its own).
 void action(const QString &id);
 // The screenshot requested with `Host::capture(purpose)`: the image of `screen` (device pixels).
 // Also how one capture mode hands its frozen screen to another ("snapshot" included): the
@@ -131,6 +140,9 @@ bool receive(const QJsonObject &message);
 // Opens a search saved in History ({engine, url, image}): in the results panel over a new
 // frozen screen, or in the browser when the panel is not available.
 void reopen(const QJsonObject &saved);
+// Finds the QR codes on the whole screen, on this computer: over the open overlay's frozen
+// screen, or over a new one. An area selected in the overlay is scanned without asking.
+void scanQr();
 // Results that stepped aside when one of them went to the browser: start() and resume() bring
 // them back (tray: Back to search results) until a new Search area starts.
 bool resumable();

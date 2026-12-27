@@ -574,6 +574,28 @@ class DictationTests : public QObject {
         Dictation::start();
         QTRY_VERIFY(!statuses.isEmpty());
         settled("failed");
+        QTest::keyClick(source, Qt::Key_Escape);
+        QVERIFY(!Dictation::isBusy());
+
+        // Setup pill with multiple wide action buttons wraps cleanly inside a narrow window.
+        Modes::receive({{"type", "dictate_engines"},
+                        {"active", QJsonValue::Null},
+                        {"engines", QJsonArray{QJsonObject{{"id", "voxtype"}, {"available", false}}}}});
+        Dictation::start();
+        settled("setup");
+        auto *pill = Dictation::pill();
+        auto *setup = pill->findChild<QPushButton *>("dictationSettings");
+        auto *again = pill->findChild<QPushButton *>("dictationRetry");
+        auto *close = pill->findChild<QPushButton *>("dictationCancel");
+        QVERIFY(setup->isVisible() && again->isVisible() && close->isVisible());
+        QVERIFY(pill->rect().contains(setup->geometry()));
+        QVERIFY(pill->rect().contains(again->geometry()));
+        QVERIFY(pill->rect().contains(close->geometry()));
+        Modes::receive({{"type", "dictate_engines"},
+                        {"active", "voxtype"},
+                        {"engines", QJsonArray{QJsonObject{{"id", "voxtype"},
+                                                           {"available", true},
+                                                           {"detail", "/usr/bin/voxtype"}}}}});
     }
 
     // A form in a scroll area kept the status at the height of "Looking…", cutting lines off.
@@ -750,6 +772,7 @@ class DictationTests : public QObject {
         auto *button = host->findChild<QPushButton *>("dictateButton");
         QTRY_VERIFY(
             button->toolTip().startsWith("Dictation needs setup: No speech-to-text engine"));
+        QCOMPARE(button->accessibleName(), QString("Dictation needs setup"));
         const auto raw = writeRaw("setup.raw", synthetic(100, 0));
         Dictation::setRecorderCommand(
             {"/bin/sh", "-c", "while :; do cat \"$1\"; sleep 0.1; done", "fake", raw});
@@ -769,6 +792,7 @@ class DictationTests : public QObject {
         // Check again asks again; an engine installed since lets the next press listen.
         sentMessages.clear();
         again->click();
+        QVERIFY(!again->isEnabled());
         QCOMPARE(lastOfType("dictate_engines")["type"].toString(), QString("dictate_engines"));
         Modes::receive({{"type", "dictate_engines"},
                         {"active", "voxtype"},
@@ -813,6 +837,16 @@ class DictationTests : public QObject {
         QVERIFY(hintText().startsWith("No speech was recognized"));
         QCOMPARE(Dictation::engineFailure("Не найдено", "no_engine"),
                  Dictation::engineFailure("No speech-to-text engine was found."));
+        // An engine/model disappearance on an active transcription refreshes engine readiness.
+        sentMessages.clear();
+        Dictation::pill()->findChild<QPushButton *>("dictationRetry")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!lastOfType("dictate_transcribe").isEmpty(), 5000);
+        const auto retryRequest = lastOfType("dictate_transcribe");
+        Modes::receive({{"type", "dictate_error"},
+                        {"id", retryRequest["id"]},
+                        {"reason", "no_engine"},
+                        {"text", "No speech-to-text engine was found."}});
+        QCOMPARE(lastOfType("dictate_engines")["type"].toString(), QString("dictate_engines"));
         cancelDictation();
         window.hide();
     }

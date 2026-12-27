@@ -1048,6 +1048,60 @@
     </message>
     <message>
         <location line="+2"/>
+        <source>%1 is too long to be a key.</source>
+        <extracomment>src/keyfile.rs</extracomment>
+        <translation>%1 слишком большой для файла с ключом.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not create %1</source>
+        <extracomment>src/keyfile.rs</extracomment>
+        <translation>Не удалось создать %1</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not delete %1</source>
+        <extracomment>src/keyfile.rs</extracomment>
+        <translation>Не удалось удалить %1</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not make %1 private</source>
+        <extracomment>src/keyfile.rs</extracomment>
+        <translation>Не удалось закрыть доступ других пользователей к %1</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not read %1</source>
+        <extracomment>src/keyfile.rs</extracomment>
+        <translation>Не удалось прочитать %1</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not write %1</source>
+        <extracomment>src/keyfile.rs</extracomment>
+        <translation>Не удалось записать %1</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not write to %1</source>
+        <extracomment>src/keyfile.rs</extracomment>
+        <translation>Не удалось записать в %1</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Not a regular file</source>
+        <extracomment>src/keyfile.rs</extracomment>
+        <translation>Это не обычный файл</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The key file has no directory</source>
+        <extracomment>src/keyfile.rs</extracomment>
+        <translation>У файла с ключом нет папки</translation>
+    </message>
+    <message>
+        <location line="+2"/>
         <source>%1 could not transcribe the recording: %2</source>
         <extracomment>src/modes/dictate.rs</extracomment>
         <translation>%1 не смог распознать запись: %2</translation>
@@ -1473,7 +1527,403 @@
         <translation>Не удалось скачать языковой пакет OCR. Проверьте подключение или настройки прокси и повторите.</translation>
     </message>
     <message>
-        <location line="+70"/>
+        <location line="+28"/>
+        <source>The recording could not be read. Try again.</source>
+        <extracomment>src/pronounce/check.rs</extracomment>
+        <translation>Не удалось прочитать запись. Повторите.</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Could not create a temporary file for the voice download.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation>Не удалось создать временный файл для загрузки голоса.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not create the Piper voices folder.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation>Не удалось создать папку для голосов Piper.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not download the voice file. Check your connection or proxy settings and try again.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation>Не удалось загрузить файл голоса. Проверьте подключение или настройки прокси и повторите попытку.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not finish writing the voice file.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation>Не удалось завершить запись файла голоса.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not save the voice configuration: %1</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation>Не удалось сохранить конфигурацию голоса: %1</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not save the voice model: %1</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation>Не удалось сохранить модель голоса: %1</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not write the voice file. Check the free disk space.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation>Не удалось записать файл голоса. Проверьте свободное место на диске.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Invalid voice name.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation>Недопустимое имя голоса.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The voice server returned an error (HTTP %1). Try again later.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation>Сервер голосов вернул ошибку (HTTP %1). Попробуйте позже.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Unknown Piper voice.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation>Неизвестный голос Piper.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download address contains an invalid path.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation>Адрес загрузки голоса содержит недопустимый путь.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download address is not a valid URL.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation>Адрес загрузки голоса не является корректным URL.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download address may not contain credentials.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation>Адрес загрузки голоса не должен содержать учётные данные.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download base URL is invalid.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation>Базовый URL загрузки голоса некорректен.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download base URL is missing a host.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation>В базовом URL загрузки голоса отсутствует хост.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download cancelled.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation>Загрузка голоса отменена.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download exceeded its expected size. Nothing was installed.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation>Размер загружаемого голоса превысил ожидаемый. Установка отменена.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download failed its checksum. Nothing was installed; try again.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation>Контрольная сумма загруженного голоса не совпала. Установка отменена; попробуйте снова.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download followed too many redirects.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation>При загрузке голоса произошло слишком много перенаправлений.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download redirect address is not a valid URL.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation>Адрес перенаправления загрузки голоса некорректен.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download redirect did not specify a destination.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation>Перенаправление загрузки голоса не содержит адреса назначения.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download redirect is missing a host.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation>В адресе перенаправления загрузки голоса отсутствует хост.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download redirect may not contain credentials.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation>Адрес перенаправления загрузки голоса не должен содержать учётные данные.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download redirect must use HTTPS.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation>Перенаправление загрузки голоса должно использовать HTTPS.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download redirect was missing a destination.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation>В ответе перенаправления загрузки голоса отсутствует адрес назначения.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download redirected outside the allowed host.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation>Перенаправление загрузки голоса ведёт за пределы разрешённого хоста.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download was interrupted. Try again.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation>Загрузка голоса прервалась. Попробуйте снова.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice downloads are restricted to the official Piper voices catalog.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation>Загрузка голосов разрешена только из официального каталога Piper.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice downloads require HTTPS.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation>Для загрузки голосов требуется HTTPS.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>espeak-ng is missing</source>
+        <extracomment>src/pronounce/engines.rs</extracomment>
+        <translation>Нет espeak-ng</translation>
+    </message>
+    <message>
+        <location line="-60"/>
+        <source>Choose the folder with Piper voices by its full path.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation>Укажите папку с голосами Piper полным путём.</translation>
+    </message>
+    <message>
+        <location line="+62"/>
+        <source>Another voice download is already in progress.</source>
+        <extracomment>src/pronounce/mod.rs</extracomment>
+        <translation>Другая загрузка голоса уже выполняется.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Downloading voice %1…</source>
+        <extracomment>src/pronounce/mod.rs</extracomment>
+        <translation>Загрузка голоса %1…</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Enter the address of the speech server.</source>
+        <extracomment>src/pronounce/mod.rs</extracomment>
+        <translation>Введите адрес речевого сервера.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>No program that plays sound was found. Install pw-play or paplay.</source>
+        <extracomment>src/pronounce/mod.rs</extracomment>
+        <translation>Не найдена программа для воспроизведения звука. Установите pw-play или paplay.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>No program that speaks was found. Install espeak-ng.</source>
+        <extracomment>src/pronounce/mod.rs</extracomment>
+        <translation>Не найдена программа, которая умеет говорить. Установите espeak-ng.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>No speech-to-text engine was found.</source>
+        <extracomment>src/pronounce/mod.rs</extracomment>
+        <translation>Движок распознавания речи не найден.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Slow playback must be between 0.5 and 0.9 of the normal speed.</source>
+        <extracomment>src/pronounce/mod.rs</extracomment>
+        <translation>Медленная скорость должна быть от 0,5 до 0,9 обычной.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The key of the speech server could not be stored.</source>
+        <extracomment>src/pronounce/mod.rs</extracomment>
+        <translation>Не удалось сохранить ключ речевого сервера.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The recording could not be read.</source>
+        <extracomment>src/pronounce/mod.rs</extracomment>
+        <translation>Не удалось прочитать запись.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The speech server cannot be used.</source>
+        <extracomment>src/pronounce/mod.rs</extracomment>
+        <translation>Речевым сервером нельзя пользоваться.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The voice cannot read these characters.</source>
+        <extracomment>src/pronounce/mod.rs</extracomment>
+        <translation>Голос не умеет читать эти знаки.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The word could not be spoken.</source>
+        <extracomment>src/pronounce/mod.rs</extracomment>
+        <translation>Не удалось произнести слово.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>There is no voice for this language.</source>
+        <extracomment>src/pronounce/mod.rs</extracomment>
+        <translation>Для этого языка нет голоса.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>These settings cannot be used.</source>
+        <extracomment>src/pronounce/mod.rs</extracomment>
+        <translation>С такими настройками работать нельзя.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Usage: ranslator --pronounce [--slow] WORD [LANG]</source>
+        <extracomment>src/pronounce/mod.rs</extracomment>
+        <translation>Использование: ranslator --pronounce [--slow] СЛОВО [ЯЗЫК]</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The sound could not be played. Check the sound output of this computer.</source>
+        <extracomment>src/pronounce/playback.rs</extracomment>
+        <translation>Не удалось воспроизвести звук. Проверьте вывод звука на этом компьютере.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>speech-dispatcher could not speak. Try spd-say in a terminal.</source>
+        <extracomment>src/pronounce/playback.rs</extracomment>
+        <translation>speech-dispatcher не смог произнести текст. Попробуйте spd-say в терминале.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The answer of the speech server broke off or is too large.</source>
+        <extracomment>src/pronounce/server.rs</extracomment>
+        <translation>Ответ речевого сервера оборвался или слишком большой.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The key of the speech server has characters a key cannot have. Enter it again.</source>
+        <extracomment>src/pronounce/server.rs</extracomment>
+        <translation>В ключе речевого сервера есть знаки, которых в ключе быть не может. Введите его заново.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The speech server cannot be reached. Check that it is running.</source>
+        <extracomment>src/pronounce/server.rs</extracomment>
+        <translation>Речевой сервер недоступен. Проверьте, что он запущен.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The speech server did not send a WAV sound. Check its model in Settings → Words.</source>
+        <extracomment>src/pronounce/server.rs</extracomment>
+        <translation>Речевой сервер прислал звук не в формате WAV. Проверьте модель в разделе «Настройки → Слова».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The speech server has a problem of its own. Try again later.</source>
+        <extracomment>src/pronounce/server.rs</extracomment>
+        <translation>На речевом сервере произошла ошибка. Повторите позже.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The speech server has reached its limit. Wait a while, then try again.</source>
+        <extracomment>src/pronounce/server.rs</extracomment>
+        <translation>Лимит речевого сервера исчерпан. Подождите и повторите.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The speech server offers no speech at this address. Check it in Settings → Words.</source>
+        <extracomment>src/pronounce/server.rs</extracomment>
+        <translation>По этому адресу речевой сервер не озвучивает текст. Проверьте адрес в разделе «Настройки → Слова».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The speech server points to another address. Enter that address in Settings → Words.</source>
+        <extracomment>src/pronounce/server.rs</extracomment>
+        <translation>Речевой сервер указывает на другой адрес. Введите тот адрес в разделе «Настройки → Слова».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The speech server refused the key. Check it in Settings → Words.</source>
+        <extracomment>src/pronounce/server.rs</extracomment>
+        <translation>Речевой сервер отклонил ключ. Проверьте его в разделе «Настройки → Слова».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The speech server rejected the request. Check its model and voice in Settings → Words.</source>
+        <extracomment>src/pronounce/server.rs</extracomment>
+        <translation>Речевой сервер отклонил запрос. Проверьте модель и голос в разделе «Настройки → Слова».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The speech server sent an empty sound. Check its voice in Settings → Words.</source>
+        <extracomment>src/pronounce/server.rs</extracomment>
+        <translation>Речевой сервер прислал пустой звук. Проверьте голос в разделе «Настройки → Слова».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The speech server took too long to answer.</source>
+        <extracomment>src/pronounce/server.rs</extracomment>
+        <translation>Речевой сервер слишком долго не отвечал.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>unsupported sample rate</source>
+        <extracomment>src/pronounce/sound.rs</extracomment>
+        <translation>неподдерживаемая частота дискретизации</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not create the cache folder</source>
+        <extracomment>src/pronounce/speech.rs</extracomment>
+        <translation>Не удалось создать папку кэша</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Piper could not speak this text. Check its voice in Settings → Words.</source>
+        <extracomment>src/pronounce/speech.rs</extracomment>
+        <translation>Piper не смог произнести этот текст. Проверьте голос в разделе «Настройки → Слова».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The sound could not be stored. Check the free disk space.</source>
+        <extracomment>src/pronounce/speech.rs</extracomment>
+        <translation>Не удалось сохранить звук. Проверьте свободное место на диске.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>espeak-ng could not speak this text. Try it in a terminal.</source>
+        <extracomment>src/pronounce/speech.rs</extracomment>
+        <translation>espeak-ng не смог произнести этот текст. Попробуйте в терминале.</translation>
+    </message>
+    <message>
+        <location line="+44"/>
         <source>Google is temporarily limiting requests from your network (&quot;unusual traffic&quot;). Try again later, or choose another provider.</source>
         <extracomment>src/provider/google.rs</extracomment>
         <translation>Google временно ограничивает запросы из вашей сети («необычный трафик»). Повторите попытку позже или выберите другой сервис.</translation>
@@ -1539,12 +1989,208 @@
         <translation>Бесплатная дневная квота MyMemory для этой сети исчерпана. Она обновится через %1 ч %2 мин. Добавьте адрес эл. почты в разделе «Настройки → Перевод», чтобы её увеличить, или выберите Google Translate либо другой сервис.</translation>
     </message>
     <message>
+        <location line="+36"/>
+        <source>The address is missing. Paste both lines that your Study server shows.</source>
+        <extracomment>src/vocab/connection.rs</extracomment>
+        <translation>Нет адреса. Вставьте обе строки, которые показывает ваш сервер Study.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The connection to your Study server is not complete. Paste both lines again.</source>
+        <extracomment>src/vocab/connection.rs</extracomment>
+        <translation>Подключение к серверу Study неполное. Вставьте обе строки ещё раз.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The key is missing. Paste the two lines that your Study server shows.</source>
+        <extracomment>src/vocab/connection.rs</extracomment>
+        <translation>Нет ключа. Вставьте две строки, которые показывает ваш сервер Study.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The key is not complete. Copy both lines from your Study server again.</source>
+        <extracomment>src/vocab/connection.rs</extracomment>
+        <translation>Ключ неполный. Скопируйте обе строки с сервера Study ещё раз.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>This is not the address of a vocabulary server. It begins with https:// and ends with /api/vocab/sync.</source>
+        <extracomment>src/vocab/connection.rs</extracomment>
+        <translation>Это не адрес сервера слов. Он начинается с https:// и заканчивается на /api/vocab/sync.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Words cannot be saved at the moment. Try again.</source>
+        <extracomment>src/vocab/mod.rs</extracomment>
+        <translation>Сейчас сохранить слово не получается. Повторите.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>STUDY_VOCAB_URL or STUDY_VOCAB_TOKEN is set in the environment and is used instead of what you entered.</source>
+        <extracomment>src/vocab/service.rs</extracomment>
+        <translation>В переменных среды задано STUDY_VOCAB_URL или STUDY_VOCAB_TOKEN; используются они, а не то, что вы ввели.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The connection is set by STUDY_VOCAB_URL and STUDY_VOCAB_TOKEN in the environment. Remove them there.</source>
+        <extracomment>src/vocab/service.rs</extracomment>
+        <translation>Подключение задано переменными среды STUDY_VOCAB_URL и STUDY_VOCAB_TOKEN. Уберите их там.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The file with the saved words was damaged and is kept as %1. Words that could be read from it: %2.</source>
+        <extracomment>src/vocab/service.rs</extracomment>
+        <translation>Файл с сохранёнными словами был повреждён и отложен под именем %1. Прочитано слов: %2.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The saved words are not open.</source>
+        <extracomment>src/vocab/service.rs</extracomment>
+        <translation>Сохранённые слова не открыты.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The server asks for a pause.</source>
+        <extracomment>src/vocab/service.rs</extracomment>
+        <translation>Сервер просит подождать.</translation>
+    </message>
+    <message>
+        <source>The server does not accept the key any more. Make a new one in Study and paste both lines here.</source>
+        <extracomment>src/vocab/service.rs</extracomment>
+        <translation type="vanished">Сервер больше не принимает ключ. Создайте новый в Study и вставьте сюда обе строки.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The word could not be saved.</source>
+        <extracomment>src/vocab/service.rs</extracomment>
+        <translation>Не удалось сохранить слово.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Your Study server does not accept the key any more. Make a new one there and paste both lines in Settings → Words. Until then your words wait on this computer.</source>
+        <extracomment>src/vocab/service.rs</extracomment>
+        <translation>Сервер Study больше не принимает ключ. Создайте там новый и вставьте обе строки в разделе «Настройки → Слова». До этого слова подождут на этом компьютере.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Another program is using the saved words. Try again in a moment.</source>
+        <extracomment>src/vocab/store.rs</extracomment>
+        <translation>Сохранённые слова занимает другая программа. Повторите через мгновение.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The damaged file with the saved words could not be put aside.</source>
+        <extracomment>src/vocab/store.rs</extracomment>
+        <translation>Не удалось отложить повреждённый файл с сохранёнными словами.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The disk is full, so nothing was saved. Free some space and try again.</source>
+        <extracomment>src/vocab/store.rs</extracomment>
+        <translation>На диске нет места, поэтому ничего не сохранено. Освободите место и повторите.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The disk reported an error, so nothing was saved.</source>
+        <extracomment>src/vocab/store.rs</extracomment>
+        <translation>Диск сообщил об ошибке, поэтому ничего не сохранено.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The file with the saved words is damaged.</source>
+        <extracomment>src/vocab/store.rs</extracomment>
+        <translation>Файл с сохранёнными словами повреждён.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The saved words cannot be written. Check the permissions of the folder.</source>
+        <extracomment>src/vocab/store.rs</extracomment>
+        <translation>Не удаётся записать сохранённые слова. Проверьте права на папку.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The saved words were written by a newer version of Ranslator. Update Ranslator to use them here.</source>
+        <extracomment>src/vocab/store.rs</extracomment>
+        <translation>Сохранённые слова записаны более новой версией Ranslator. Обновите Ranslator, чтобы пользоваться ими здесь.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The words file is incomplete.</source>
+        <extracomment>src/vocab/store.rs</extracomment>
+        <translation>Файл со словами неполный.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The words have no folder</source>
+        <extracomment>src/vocab/store.rs</extracomment>
+        <translation>У слов нет папки</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>There is no word to save here.</source>
+        <extracomment>src/vocab/store.rs</extracomment>
+        <translation>Здесь нет слова, которое можно сохранить.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The server could not prove who it is, so nothing was sent. Check the date of this computer.</source>
+        <extracomment>src/vocab/sync.rs</extracomment>
+        <translation>Сервер не смог подтвердить, что это он, поэтому ничего не отправлено. Проверьте дату на этом компьютере.</translation>
+    </message>
+    <message>
+        <source>The server does not accept this key. Make a new one in Study and paste both lines here.</source>
+        <extracomment>src/vocab/sync.rs</extracomment>
+        <translation type="vanished">Сервер не принимает этот ключ. Создайте новый в Study и вставьте сюда обе строки.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The server does not answer.</source>
+        <extracomment>src/vocab/sync.rs</extracomment>
+        <translation>Сервер не отвечает.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The server does not understand this version of Ranslator. Your words are kept on this computer.</source>
+        <extracomment>src/vocab/sync.rs</extracomment>
+        <translation>Сервер не понимает эту версию Ranslator. Ваши слова хранятся на этом компьютере.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The server has a problem at the moment.</source>
+        <extracomment>src/vocab/sync.rs</extracomment>
+        <translation>На сервере сейчас неполадка.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>There is no vocabulary server at this address.</source>
+        <extracomment>src/vocab/sync.rs</extracomment>
+        <translation>По этому адресу нет сервера слов.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Your Study server does not accept this key. Make a new one there and paste both lines in Settings → Words.</source>
+        <extracomment>src/vocab/sync.rs</extracomment>
+        <translation>Сервер Study не принимает этот ключ. Создайте там новый и вставьте обе строки в разделе «Настройки → Слова».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>This computer gives out no random numbers, so nothing was saved.</source>
+        <extracomment>src/vocab/word.rs</extracomment>
+        <translation>Этот компьютер не выдаёт случайных чисел, поэтому ничего не сохранено.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>This text is too long to be saved as a word. Select one word or a short phrase.</source>
+        <extracomment>src/vocab/word.rs</extracomment>
+        <translation>Этот текст слишком длинный, чтобы сохранить его как слово. Выделите одно слово или короткую фразу.</translation>
+    </message>
+    <message>
         <source>TinEye does not accept uploads from apps; paste the image on its page.</source>
         <extracomment>src/modes/visual_search.rs</extracomment>
         <translation type="vanished">TinEye не принимает загрузки из приложений; вставьте изображение на его странице.</translation>
     </message>
     <message>
-        <location line="-126"/>
+        <location line="-354"/>
         <source>Apple Vision could not read this image. To use the bundled engine instead, choose Tesseract in Settings → Text recognition.</source>
         <extracomment>src/ocr.rs</extracomment>
         <translation>Apple Vision не смог прочитать это изображение. Чтобы использовать встроенный движок, выберите Tesseract в разделе «Настройки → Распознавание текста».</translation>
@@ -1657,7 +2303,7 @@
         <translation>CLI-среде нужен вход. Откройте её в терминале, войдите снова и повторите перевод.</translation>
     </message>
     <message>
-        <location line="+2"/>
+        <location line="+134"/>
         <source>Automatic mode could not translate this text. %1</source>
         <extracomment>src/provider.rs</extracomment>
         <translation>Автоматический режим не смог перевести этот текст. %1</translation>
@@ -1759,7 +2405,7 @@
         <translation>Неподдерживаемый сервис</translation>
     </message>
     <message>
-        <location line="-286"/>
+        <location line="-436"/>
         <source>%1 could not translate this — used %2.</source>
         <extracomment>scripts/extract-rust-messages.py</extracomment>
         <translation>%1 не смог перевести этот текст — использован %2.</translation>
@@ -1771,7 +2417,7 @@
         <translation>%1 ограничивает запросы из этой сети — использован %2.</translation>
     </message>
     <message>
-        <location line="+286"/>
+        <location line="+436"/>
         <source>Use HTTPS for remote APIs, or HTTP for localhost runtimes.</source>
         <extracomment>src/provider.rs</extracomment>
         <translation>Используйте HTTPS для удалённых API или HTTP для локальных сред.</translation>
@@ -2089,7 +2735,7 @@
         <translation>Выберите область снимка</translation>
     </message>
     <message>
-        <location filename="../native/dictate.cpp" line="+121"/>
+        <location filename="../native/dictate.cpp" line="+147"/>
         <source>No microphone recorder was found. Install PipeWire&apos;s pw-record (pipewire), parecord (pulseaudio-utils) or arecord (alsa-utils).</source>
         <translation>Не найдена программа записи с микрофона. Установите pw-record (pipewire), parecord (pulseaudio-utils) или arecord (alsa-utils).</translation>
     </message>
@@ -2107,8 +2753,8 @@
     </message>
     <message>
         <location line="+270"/>
-        <location line="+8"/>
-        <location filename="../native/modes.cpp" line="+25"/>
+        <location line="+10"/>
+        <location filename="../native/modes.cpp" line="+27"/>
         <source>Dictate</source>
         <translation>Диктовка</translation>
     </message>
@@ -2122,15 +2768,18 @@
         <translation>Уровень микрофона</translation>
     </message>
     <message>
-        <location line="+110"/>
+        <location line="+112"/>
         <location line="+1"/>
         <location filename="../native/history.cpp" line="+27"/>
         <source>Dictation</source>
         <translation>Диктовка</translation>
     </message>
     <message>
-        <location line="+39"/>
-        <location filename="../native/ui.cpp" line="+7412"/>
+        <location line="+47"/>
+        <location filename="../native/ui.cpp" line="+7631"/>
+        <location filename="../native/words.cpp" line="+784"/>
+        <location line="+1324"/>
+        <location line="+3"/>
         <source>Stop</source>
         <translation>Стоп</translation>
     </message>
@@ -2140,7 +2789,7 @@
         <translation>Остановить и распознать</translation>
     </message>
     <message>
-        <location line="+46"/>
+        <location line="+47"/>
         <source>Cancel dictation</source>
         <translation>Отменить диктовку</translation>
     </message>
@@ -2165,17 +2814,18 @@
         <translation type="vanished">Нажмите «Стоп», когда закончите</translation>
     </message>
     <message>
-        <location line="+36"/>
+        <location line="-276"/>
+        <location line="+353"/>
         <source>Transcribing…</source>
         <translation>Распознаю речь…</translation>
     </message>
     <message>
-        <location line="+35"/>
+        <location line="+38"/>
         <source>Dictation failed</source>
         <translation>Ошибка диктовки</translation>
     </message>
     <message>
-        <location line="-335"/>
+        <location line="-392"/>
         <source>Stop dictation</source>
         <translation>Остановить диктовку</translation>
     </message>
@@ -2184,7 +2834,8 @@
         <translation type="vanished">Запись слишком короткая. Начинайте говорить, когда появится индикатор.</translation>
     </message>
     <message>
-        <location line="+880"/>
+        <location line="+940"/>
+        <location line="+422"/>
         <source>The recording could not be saved in %1.</source>
         <translation>Не удалось сохранить запись в %1.</translation>
     </message>
@@ -2193,9 +2844,9 @@
         <translation type="vanished">Распознавание речи выполняется на этом компьютере</translation>
     </message>
     <message>
-        <location line="+550"/>
+        <location line="+285"/>
         <location line="+64"/>
-        <location filename="../native/ui.cpp" line="-1613"/>
+        <location filename="../native/ui.cpp" line="-1641"/>
         <location line="+319"/>
         <source>Custom command</source>
         <translation>Своя команда</translation>
@@ -2229,7 +2880,7 @@
         <translation type="vanished">С сохранёнными настройками нет готового движка.</translation>
     </message>
     <message>
-        <location line="-281"/>
+        <location line="-284"/>
         <source>Ranslator can&apos;t reach the audio server (PipeWire or PulseAudio). Check that sound is running, then try again.</source>
         <translation>Ranslator не может подключиться к звуковому серверу (PipeWire или PulseAudio). Проверьте, что звук работает, и попробуйте снова.</translation>
     </message>
@@ -2264,7 +2915,8 @@
         <translation>Не удалось скопировать текст в буфер обмена.</translation>
     </message>
     <message>
-        <location line="+64"/>
+        <location line="+67"/>
+        <location filename="../native/words.cpp" line="-333"/>
         <source>Automatic</source>
         <translation>Автоматически</translation>
     </message>
@@ -2285,11 +2937,13 @@
     </message>
     <message>
         <location line="+19"/>
+        <location filename="../native/words.cpp" line="+102"/>
         <source>Found automatically</source>
         <translation>Определяется автоматически</translation>
     </message>
     <message>
         <location line="+1"/>
+        <location filename="../native/words.cpp" line="+3"/>
         <source>Choose…</source>
         <translation>Выбрать…</translation>
     </message>
@@ -2348,7 +3002,7 @@
     <message>
         <location filename="../native/language_picker.cpp" line="+404"/>
         <location filename="../native/ui.cpp" line="-447"/>
-        <location line="+2267"/>
+        <location line="+2388"/>
         <source>Languages</source>
         <translation>Языки</translation>
     </message>
@@ -2404,14 +3058,14 @@
     </message>
     <message>
         <location filename="../native/modes.cpp" line="-4"/>
-        <location line="+41"/>
-        <location filename="../native/ui.cpp" line="-487"/>
+        <location line="+45"/>
+        <location filename="../native/ui.cpp" line="-580"/>
         <source>Translate screen</source>
         <translation>Перевести экран</translation>
     </message>
     <message>
-        <location line="-39"/>
-        <location filename="../native/visual_search.cpp" line="+603"/>
+        <location line="-43"/>
+        <location filename="../native/visual_search.cpp" line="+842"/>
         <source>Search screen area</source>
         <translation>Поиск по области экрана</translation>
     </message>
@@ -2479,7 +3133,7 @@
     </message>
     <message>
         <location line="-436"/>
-        <location filename="../native/ui.cpp" line="-185"/>
+        <location filename="../native/ui.cpp" line="-189"/>
         <source>ORIGINAL</source>
         <translation>ОРИГИНАЛ</translation>
     </message>
@@ -2500,14 +3154,14 @@
         <translation>Чтение экрана…</translation>
     </message>
     <message>
-        <location filename="../native/dictate.cpp" line="-1140"/>
+        <location filename="../native/dictate.cpp" line="-1302"/>
         <location filename="../native/screen_translate.cpp" line="-641"/>
         <location line="+131"/>
-        <location filename="../native/ui.cpp" line="-5032"/>
-        <location line="+781"/>
-        <location line="+128"/>
-        <location line="+60"/>
-        <location line="+1400"/>
+        <location filename="../native/ui.cpp" line="-5244"/>
+        <location line="+831"/>
+        <location line="+199"/>
+        <location line="+75"/>
+        <location line="+1451"/>
         <source>Translating…</source>
         <translation>Перевод…</translation>
     </message>
@@ -2563,13 +3217,263 @@
         <translation type="vanished">Скопировать весь переведённый текст</translation>
     </message>
     <message>
+        <location filename="../native/qr_card.cpp" line="+21"/>
+        <source>Web link</source>
+        <translation>Веб-ссылка</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Wi-Fi network</source>
+        <translation>Сеть Wi-Fi</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>One-time password setup</source>
+        <translation>Одноразовые пароли</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Contact</source>
+        <translation>Контакт</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <location line="+31"/>
+        <source>Email</source>
+        <translation>Эл. почта</translation>
+    </message>
+    <message>
+        <location line="-29"/>
+        <source>Phone number</source>
+        <translation>Номер телефона</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Text message</source>
+        <translation>SMS-сообщение</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>App link</source>
+        <translation>Ссылка для приложения</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Text</source>
+        <translation>Текст</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Security</source>
+        <translation>Защита</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>User name</source>
+        <translation>Имя пользователя</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Hidden network</source>
+        <translation>Скрытая сеть</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Service</source>
+        <translation>Сервис</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Account</source>
+        <translation>Учётная запись</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Name</source>
+        <translation>Имя</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Organization</source>
+        <translation>Организация</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Job title</source>
+        <translation>Должность</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Phone</source>
+        <translation>Телефон</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Website</source>
+        <translation>Сайт</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Address</source>
+        <translation>Адрес</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Note</source>
+        <translation>Заметка</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Copy to</source>
+        <translation>Копия</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Subject</source>
+        <translation>Тема</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Message</source>
+        <translation>Сообщение</translation>
+    </message>
+    <message>
         <location line="+5"/>
+        <source>Yes</source>
+        <translation>Да</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>None (open network)</source>
+        <translation>Нет (открытая сеть)</translation>
+    </message>
+    <message>
+        <location line="+133"/>
+        <source>Previous code</source>
+        <translation>Предыдущий код</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Next code</source>
+        <translation>Следующий код</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <location filename="../native/screen_translate.cpp" line="+5"/>
         <location filename="../native/visual_search.cpp" line="+38"/>
         <source>Close (Esc)</source>
         <translation>Закрыть (Esc)</translation>
     </message>
     <message>
-        <location line="+377"/>
+        <location line="+0"/>
+        <source>Close the QR code</source>
+        <translation>Закрыть QR-код</translation>
+    </message>
+    <message>
+        <location line="+94"/>
+        <source>%1 of %2</source>
+        <translation>%1 из %2</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>QR code: %1</source>
+        <translation>QR-код: %1</translation>
+    </message>
+    <message>
+        <location line="+65"/>
+        <source>%1, hidden</source>
+        <translation>%1, скрыто</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Hide</source>
+        <translation>Скрыть</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Show</source>
+        <translation>Показать</translation>
+    </message>
+    <message>
+        <location line="+27"/>
+        <source>Only web links can be opened from here.</source>
+        <translation>Отсюда можно открывать только веб-ссылки.</translation>
+    </message>
+    <message>
+        <location line="+13"/>
+        <source>Secret code</source>
+        <translation>Секретный код</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Anyone who has this code can create your one-time passwords.</source>
+        <translation>Любой, у кого есть этот код, сможет создавать ваши одноразовые пароли.</translation>
+    </message>
+    <message>
+        <location line="+22"/>
+        <source>Open link</source>
+        <translation>Открыть ссылку</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Open %1 in your browser</source>
+        <translation>Открыть %1 в браузере</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Copy the link</source>
+        <translation>Скопировать ссылку</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Link copied</source>
+        <translation>Ссылка скопирована</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Copy password</source>
+        <translation>Копировать пароль</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Copy the Wi-Fi password</source>
+        <translation>Скопировать пароль от Wi-Fi</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Password copied</source>
+        <translation>Пароль скопирован</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Copy code</source>
+        <translation>Весь код</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <location line="+12"/>
+        <location line="+9"/>
+        <source>Copy the whole content of the QR code</source>
+        <translation>Скопировать всё содержимое QR-кода</translation>
+    </message>
+    <message>
+        <location line="-16"/>
+        <location line="+1"/>
+        <source>Translate the text of the QR code</source>
+        <translation>Перевести текст из QR-кода</translation>
+    </message>
+    <message>
+        <location line="+13"/>
+        <source>Copy the phone number</source>
+        <translation>Скопировать номер телефона</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Copy the email address</source>
+        <translation>Скопировать адрес эл. почты</translation>
+    </message>
+    <message>
+        <location filename="../native/screen_translate.cpp" line="+377"/>
         <source>Could not capture the screen.</source>
         <translation>Не удалось сделать снимок экрана.</translation>
     </message>
@@ -2597,7 +3501,7 @@
     </message>
     <message>
         <location line="+282"/>
-        <location filename="../native/ui.cpp" line="+1076"/>
+        <location filename="../native/ui.cpp" line="+1077"/>
         <source>Translate into</source>
         <translation>Переводить на</translation>
     </message>
@@ -2667,8 +3571,8 @@
         <translation>Рабочий стол перехватил это сочетание. Попробуйте другое или нажмите Esc.</translation>
     </message>
     <message>
-        <location filename="../native/dictate.cpp" line="+1202"/>
-        <location filename="../native/ui.cpp" line="-5434"/>
+        <location filename="../native/dictate.cpp" line="+1364"/>
+        <location filename="../native/ui.cpp" line="-5622"/>
         <source>Type to search by name or ISO code, or choose from the list.</source>
         <translation>Введите название или код ISO либо выберите язык из списка.</translation>
     </message>
@@ -2703,8 +3607,8 @@
         <location line="+7"/>
         <location line="+915"/>
         <location line="+129"/>
-        <location line="+1680"/>
-        <location line="+127"/>
+        <location line="+1740"/>
+        <location line="+189"/>
         <source>Auto</source>
         <translation>Авто</translation>
     </message>
@@ -2823,7 +3727,7 @@ They stay on this computer.</source>
         <location line="+18"/>
         <location filename="../native/screen_translate.cpp" line="-14"/>
         <location line="+16"/>
-        <location filename="../native/visual_search.cpp" line="-274"/>
+        <location filename="../native/visual_search.cpp" line="-279"/>
         <source>Translation copied</source>
         <translation>Перевод скопирован</translation>
     </message>
@@ -2835,8 +3739,8 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="-290"/>
-        <location filename="../native/ui.cpp" line="+3402"/>
-        <location line="+1039"/>
+        <location filename="../native/ui.cpp" line="+3483"/>
+        <location line="+1052"/>
         <source>History</source>
         <translation>История</translation>
     </message>
@@ -3086,18 +3990,18 @@ They stay on this computer.</source>
         <translation>История очищена</translation>
     </message>
     <message>
-        <location filename="../native/ui.cpp" line="-7297"/>
+        <location filename="../native/ui.cpp" line="-7513"/>
         <source>Detected source: %1. Choose a language to correct this estimate.</source>
         <translation>Определён язык: %1. Выберите язык, если он определён неверно.</translation>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+2855"/>
+        <location line="+2977"/>
         <source>Detect the source language, or choose it yourself.</source>
         <translation>Определить исходный язык автоматически или выбрать вручную.</translation>
     </message>
     <message>
-        <location line="-2853"/>
+        <location line="-2975"/>
         <source>Detected %1 → %2</source>
         <translation>Определён %1 → %2</translation>
     </message>
@@ -3121,17 +4025,17 @@ They stay on this computer.</source>
     <message>
         <location line="+12"/>
         <location line="+131"/>
-        <location line="+1666"/>
-        <location line="+159"/>
-        <location line="+67"/>
-        <location line="+892"/>
-        <location line="+3210"/>
+        <location line="+1709"/>
+        <location line="+234"/>
+        <location line="+85"/>
+        <location line="+893"/>
+        <location line="+3289"/>
         <location line="+72"/>
         <source>TRANSLATION</source>
         <translation>ПЕРЕВОД</translation>
     </message>
     <message>
-        <location line="-6195"/>
+        <location line="-6411"/>
         <location line="+95"/>
         <source>Read this translation full screen</source>
         <translation>Открыть этот перевод на весь экран</translation>
@@ -3179,7 +4083,13 @@ They stay on this computer.</source>
         <translation>Открыть эти результаты в браузере</translation>
     </message>
     <message>
-        <location line="-699"/>
+        <location line="-700"/>
+        <location line="+9"/>
+        <source>%1 opens in your browser</source>
+        <translation>%1 открывается в браузере</translation>
+    </message>
+    <message>
+        <location line="-8"/>
         <source>This system does not allow the sandbox Ranslator keeps web pages in. Choose Open in browser to see the results.</source>
         <translation>Система не разрешает песочницу, в которой Ranslator открывает веб-страницы. Нажмите «Открыть в браузере», чтобы увидеть результаты.</translation>
     </message>
@@ -3194,13 +4104,7 @@ They stay on this computer.</source>
         <translation>Откройте результаты %1 в браузере.</translation>
     </message>
     <message>
-        <location line="-5"/>
-        <location line="+9"/>
-        <source>%1 opens in your browser</source>
-        <translation>%1 открывается в браузере</translation>
-    </message>
-    <message>
-        <location line="+1"/>
+        <location line="+5"/>
         <source>This build of Ranslator has no results view. Choose Open in browser to see the results.</source>
         <translation>В этой сборке Ranslator нет окна результатов. Нажмите «Открыть в браузере», чтобы увидеть результаты.</translation>
     </message>
@@ -3215,7 +4119,7 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="-731"/>
-        <location filename="../native/visual_search.cpp" line="+971"/>
+        <location filename="../native/visual_search.cpp" line="+1128"/>
         <location line="+10"/>
         <source>Could not open the browser.</source>
         <translation>Не удалось открыть браузер.</translation>
@@ -3265,8 +4169,8 @@ They stay on this computer.</source>
         <location line="+1350"/>
         <location filename="../native/ui.cpp" line="-971"/>
         <location line="+876"/>
-        <location filename="../native/visual_search.cpp" line="-1171"/>
-        <location line="+437"/>
+        <location filename="../native/visual_search.cpp" line="-1539"/>
+        <location line="+653"/>
         <source>Retry</source>
         <translation>Повторить</translation>
     </message>
@@ -3328,6 +4232,7 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+154"/>
+        <location filename="../native/words.cpp" line="-1094"/>
         <source>%1 · %2</source>
         <translation>%1 · %2</translation>
     </message>
@@ -3474,14 +4379,14 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+44"/>
-        <location line="+1903"/>
-        <location line="+4613"/>
-        <location line="+278"/>
+        <location line="+2041"/>
+        <location line="+4781"/>
+        <location line="+297"/>
         <source>COULD NOT TRANSLATE</source>
         <translation>НЕ УДАЛОСЬ ПЕРЕВЕСТИ</translation>
     </message>
     <message>
-        <location line="-6460"/>
+        <location line="-6785"/>
         <source>Move the snapshot toolbar</source>
         <translation>Переместить панель снимка</translation>
     </message>
@@ -3515,13 +4420,13 @@ They stay on this computer.</source>
     <message>
         <location filename="../native/screen_translate.cpp" line="+146"/>
         <location filename="../native/ui.cpp" line="+115"/>
-        <location line="+6064"/>
-        <location filename="../native/visual_search.cpp" line="+232"/>
+        <location line="+6382"/>
+        <location filename="../native/visual_search.cpp" line="+276"/>
         <source>%1 is turned off. Enable it in Settings → Modes.</source>
         <translation>Режим «%1» выключен. Включите его в разделе «Настройки → Режимы».</translation>
     </message>
     <message>
-        <location filename="../native/ui.cpp" line="-5558"/>
+        <location filename="../native/ui.cpp" line="-5876"/>
         <location line="+93"/>
         <source>Could not prepare this region. Select again to retry.</source>
         <translation>Не удалось подготовить эту область. Выделите её ещё раз.</translation>
@@ -3542,31 +4447,32 @@ They stay on this computer.</source>
         <translation>Выделите текст · Чтение экрана…</translation>
     </message>
     <message>
-        <location filename="../native/dictate.cpp" line="-1289"/>
-        <location line="+69"/>
-        <location line="+13"/>
-        <location line="+9"/>
+        <location filename="../native/dictate.cpp" line="-1494"/>
+        <location line="+110"/>
+        <location line="+14"/>
+        <location line="+10"/>
         <location filename="../native/history.cpp" line="-422"/>
         <location filename="../native/ui.cpp" line="-2271"/>
         <location line="+105"/>
         <location line="+2131"/>
-        <location line="+2645"/>
+        <location line="+2833"/>
+        <location filename="../native/words.cpp" line="+1406"/>
         <source>Cancel</source>
         <translation>Отмена</translation>
     </message>
     <message>
-        <location filename="../native/ui.cpp" line="-2645"/>
+        <location filename="../native/ui.cpp" line="-2833"/>
         <source>Leave the snapshot (Esc)</source>
         <translation>Закрыть снимок (Esc)</translation>
     </message>
     <message>
         <location line="-49"/>
-        <location line="+2683"/>
+        <location line="+2871"/>
         <source>Select all</source>
         <translation>Выделить всё</translation>
     </message>
     <message>
-        <location line="-2682"/>
+        <location line="-2870"/>
         <source>Select all recognized text (Ctrl+A)</source>
         <translation>Выделить весь распознанный текст (Ctrl+A)</translation>
     </message>
@@ -3582,13 +4488,13 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="-833"/>
-        <location line="+2538"/>
-        <location line="+1767"/>
+        <location line="+2721"/>
+        <location line="+1772"/>
         <source>Translate selection</source>
         <translation>Перевести выделенное</translation>
     </message>
     <message>
-        <location line="-4303"/>
+        <location line="-4491"/>
         <source>Translate the selected words (Enter)</source>
         <translation>Перевести выделенные слова (Enter)</translation>
     </message>
@@ -3648,7 +4554,7 @@ They stay on this computer.</source>
     <message>
         <location filename="../native/screen_translate.cpp" line="-383"/>
         <location filename="../native/ui.cpp" line="-59"/>
-        <location filename="../native/visual_search.cpp" line="-140"/>
+        <location filename="../native/visual_search.cpp" line="-143"/>
         <source>Open in translator</source>
         <translation>В переводчик</translation>
     </message>
@@ -3671,18 +4577,18 @@ They stay on this computer.</source>
         <translation>Выделение текста на снимке экрана. Чтобы получить несколько переводов, включите «Не закрывать» или удерживайте Shift либо Control при выделении. Control A — выделить всё, Control C — скопировать, Enter — перевести, Escape — отмена.</translation>
     </message>
     <message>
-        <location line="+106"/>
+        <location line="+149"/>
         <source>Quick translation</source>
         <translation>Быстрый перевод</translation>
     </message>
     <message>
         <location line="+16"/>
-        <location line="+121"/>
+        <location line="+177"/>
         <source>Read translation full screen</source>
         <translation>Открыть перевод на весь экран</translation>
     </message>
     <message>
-        <location line="-118"/>
+        <location line="-174"/>
         <source>Open full translator</source>
         <translation>Открыть переводчик</translation>
     </message>
@@ -3697,7 +4603,7 @@ They stay on this computer.</source>
         <translation>Shift или Esc — вернуться к виджету</translation>
     </message>
     <message>
-        <location line="+9"/>
+        <location line="+16"/>
         <source>Quick translated text</source>
         <translation>Текст быстрого перевода</translation>
     </message>
@@ -3707,23 +4613,23 @@ They stay on this computer.</source>
         <translation>Повторить быстрый перевод</translation>
     </message>
     <message>
-        <location line="+28"/>
+        <location line="+38"/>
         <source>Copy quick translation</source>
         <translation>Скопировать быстрый перевод</translation>
     </message>
     <message>
-        <location line="+80"/>
+        <location line="+119"/>
         <source>Return to translation widget</source>
         <translation>Вернуться к виджету перевода</translation>
     </message>
     <message>
-        <location line="+91"/>
-        <location line="+1399"/>
+        <location line="+128"/>
+        <location line="+1450"/>
         <source>TRANSLATING</source>
         <translation>ПЕРЕВОД…</translation>
     </message>
     <message>
-        <location line="-847"/>
+        <location line="-893"/>
         <source>Waiting for the system… Approve its permission dialog if shown.</source>
         <translation>Ожидание системы… Подтвердите запрос разрешения, если он появится.</translation>
     </message>
@@ -3744,14 +4650,14 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+3872"/>
+        <location line="+3950"/>
         <location line="+12"/>
         <source>Start at login</source>
         <translation>Запуск при входе</translation>
     </message>
     <message>
-        <location line="-4496"/>
-        <location line="+806"/>
+        <location line="-4593"/>
+        <location line="+825"/>
         <source>Translate into %1; use %2 when the source already matches. Choose a language to override.</source>
         <translation>Перевод на %1; на %2, если текст уже на этом языке. Выберите язык, чтобы изменить.</translation>
     </message>
@@ -3761,16 +4667,17 @@ They stay on this computer.</source>
         <translation>Перевести снова</translation>
     </message>
     <message>
-        <location line="-2146"/>
+        <location filename="../native/qr_card.cpp" line="-16"/>
+        <location filename="../native/ui.cpp" line="-2287"/>
         <location line="+869"/>
-        <location line="+1277"/>
-        <location line="+3283"/>
-        <location filename="../native/visual_search.cpp" line="-67"/>
+        <location line="+1418"/>
+        <location line="+3358"/>
+        <location filename="../native/visual_search.cpp" line="-108"/>
         <source>Translate</source>
         <translation>Перевести</translation>
     </message>
     <message>
-        <location line="-5425"/>
+        <location filename="../native/ui.cpp" line="-5641"/>
         <source>Translate all recognized text</source>
         <translation>Перевести весь распознанный текст</translation>
     </message>
@@ -3817,7 +4724,7 @@ They stay on this computer.</source>
         <translation type="vanished">Выделяйте текст где угодно — %1</translation>
     </message>
     <message>
-        <location line="+1773"/>
+        <location line="+1958"/>
         <source>Select text, then press %1</source>
         <translation>Выделите текст и нажмите %1</translation>
     </message>
@@ -3828,15 +4735,15 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+10"/>
-        <location line="+2776"/>
-        <location line="+739"/>
+        <location line="+2807"/>
+        <location line="+845"/>
         <source>Your words,
 in another language.</source>
         <translation>Ваши слова —
 на другом языке.</translation>
     </message>
     <message>
-        <location line="-3442"/>
+        <location line="-3576"/>
         <source>Image is invalid or exceeds 120 megapixels.</source>
         <translation>Изображение повреждено или больше 120 мегапикселей.</translation>
     </message>
@@ -4053,6 +4960,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
     </message>
     <message>
         <location line="+34"/>
+        <location filename="../native/words.cpp" line="-24"/>
         <source>Starting download…</source>
         <translation>Начало загрузки…</translation>
     </message>
@@ -4102,15 +5010,15 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Переводчик переводит текст вскоре после того, как вы перестанете печатать. %1 переводит сразу.</translation>
     </message>
     <message>
-        <location line="-1200"/>
-        <location line="+119"/>
+        <location line="-1203"/>
+        <location line="+122"/>
         <location line="+1122"/>
-        <location line="+2193"/>
+        <location line="+2312"/>
         <source>Translation</source>
         <translation>Перевод</translation>
     </message>
     <message>
-        <location line="-6133"/>
+        <location line="-6440"/>
         <source>Select text · Hold Shift for several · Esc to leave</source>
         <translation>Выделите текст · Shift — несколько · Esc — выход</translation>
     </message>
@@ -4133,7 +5041,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="vanished">Переводить каждое новое выделение в других приложениях; нажмите ещё раз, чтобы остановить</translation>
     </message>
     <message>
-        <location line="+650"/>
+        <location line="+788"/>
         <source>Snapshot: freeze the screen and select text to translate</source>
         <translation>Снимок: заморозить экран и выделить текст для перевода</translation>
     </message>
@@ -4150,12 +5058,12 @@ Try again, or choose another method in Settings → Text recognition.</source>
     <message>
         <location line="+13"/>
         <location line="+1"/>
-        <location line="+4795"/>
+        <location line="+4983"/>
         <source>Waiting for a selection…</source>
         <translation>Жду выделения…</translation>
     </message>
     <message>
-        <location line="-4496"/>
+        <location line="-4681"/>
         <source>Restarting Ranslator…</source>
         <translation>Перезапуск Ranslator…</translation>
     </message>
@@ -4165,7 +5073,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Не удалось перезапустить Ranslator. Закройте его и запустите снова, чтобы сменить язык интерфейса.</translation>
     </message>
     <message>
-        <location line="+488"/>
+        <location line="+530"/>
         <source>The clipboard has no text to translate.</source>
         <translation>В буфере обмена нет текста для перевода.</translation>
     </message>
@@ -4259,7 +5167,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Говорите вместо того, чтобы печатать в переводчике.</translation>
     </message>
     <message>
-        <location line="+38"/>
+        <location line="+40"/>
         <source>Set shortcut…</source>
         <translation>Назначить клавиши…</translation>
     </message>
@@ -4284,7 +5192,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Нажмите %1, затем выделите текст в любом приложении</translation>
     </message>
     <message>
-        <location line="+325"/>
+        <location line="+328"/>
         <source>This desktop does not share the current selection. Use Translate next selection or Snapshot instead.</source>
         <translation>Этот рабочий стол не передаёт текущее выделение. Используйте «Перевести следующее выделение» или «Снимок».</translation>
     </message>
@@ -4384,6 +5292,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
     </message>
     <message>
         <location line="+3"/>
+        <location filename="../native/words.cpp" line="-188"/>
         <source>Model</source>
         <translation>Модель</translation>
     </message>
@@ -4610,14 +5519,14 @@ Try again, or choose another method in Settings → Text recognition.</source>
         </translation>
     </message>
     <message>
-        <location line="-1689"/>
-        <location line="+1703"/>
-        <location line="+1772"/>
+        <location line="-1692"/>
+        <location line="+1706"/>
+        <location line="+1891"/>
         <source>Shortcuts</source>
         <translation>Комбинации клавиш</translation>
     </message>
     <message>
-        <location line="-1771"/>
+        <location line="-1890"/>
         <source>Start each tool from any app with a key combination.</source>
         <translation>Запускайте инструменты из любого приложения комбинацией клавиш.</translation>
     </message>
@@ -4626,7 +5535,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="vanished">Выделить один раз</translation>
     </message>
     <message>
-        <location line="+753"/>
+        <location line="+774"/>
         <source>Unsaved changes</source>
         <translation>Несохранённые изменения</translation>
     </message>
@@ -4636,25 +5545,25 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Сохранить изменения перед закрытием настроек?</translation>
     </message>
     <message>
-        <location line="+414"/>
+        <location line="+421"/>
         <source>Retry translation</source>
         <translation>Повторить перевод</translation>
     </message>
     <message>
         <location filename="../native/history.cpp" line="-661"/>
-        <location filename="../native/modes.cpp" line="+37"/>
+        <location filename="../native/modes.cpp" line="+41"/>
         <location line="+0"/>
-        <location filename="../native/ui.cpp" line="-2924"/>
-        <location line="+1767"/>
+        <location filename="../native/ui.cpp" line="-2957"/>
+        <location line="+1772"/>
         <location line="+176"/>
-        <location line="+1096"/>
+        <location line="+1124"/>
         <location line="+3"/>
-        <location line="+170"/>
+        <location line="+171"/>
         <source>Snapshot</source>
         <translation>Снимок</translation>
     </message>
     <message>
-        <location filename="../native/ui.cpp" line="-1426"/>
+        <location filename="../native/ui.cpp" line="-1455"/>
         <source>Record shortcut: %1</source>
         <translation>Записать сочетание: %1</translation>
     </message>
@@ -4742,12 +5651,12 @@ Try again, or choose another method in Settings → Text recognition.</source>
     </message>
     <message>
         <location line="+7"/>
-        <location line="+1604"/>
+        <location line="+1723"/>
         <source>Text recognition</source>
         <translation>Распознавание текста</translation>
     </message>
     <message>
-        <location line="-1603"/>
+        <location line="-1722"/>
         <source>How Snapshot captures the screen and reads its text.</source>
         <translation>Как «Снимок» захватывает экран и распознаёт текст.</translation>
     </message>
@@ -4822,8 +5731,8 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Распознавание</translation>
     </message>
     <message>
-        <location line="-5389"/>
-        <location line="+5392"/>
+        <location line="-5577"/>
+        <location line="+5580"/>
         <source>OCR languages</source>
         <translation>Языки OCR</translation>
     </message>
@@ -4894,7 +5803,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Язык интерфейса</translation>
     </message>
     <message>
-        <location line="-5068"/>
+        <location line="-5256"/>
         <source>Math equations</source>
         <translation>Математические формулы</translation>
     </message>
@@ -4950,6 +5859,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
     </message>
     <message>
         <location line="+206"/>
+        <location filename="../native/words.cpp" line="+215"/>
         <source>Installed</source>
         <translation>Установлен</translation>
     </message>
@@ -4976,6 +5886,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
     </message>
     <message>
         <location line="+2"/>
+        <location filename="../native/vocabulary.cpp" line="+188"/>
         <source>Undo</source>
         <translation>Отменить</translation>
     </message>
@@ -5050,7 +5961,32 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>В выделенной области нет текста. Проведите по словам, которые нужно перевести.</translation>
     </message>
     <message>
-        <location line="+663"/>
+        <location line="+419"/>
+        <source>Type a word…</source>
+        <translation>Введите слово…</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Word to look up</source>
+        <translation>Слово для поиска</translation>
+    </message>
+    <message>
+        <location line="+279"/>
+        <source>LOOK UP A WORD</source>
+        <translation>НАЙТИ СЛОВО</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Press Enter to hear it and translate it.</source>
+        <translation>Нажмите Enter, чтобы услышать и перевести его.</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Press Enter to translate it.</source>
+        <translation>Нажмите Enter, чтобы перевести его.</translation>
+    </message>
+    <message>
+        <location line="+99"/>
         <source>Translate next selection</source>
         <translation>Перевести следующее выделение</translation>
     </message>
@@ -5093,7 +6029,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Переводит всё, что вы выделяете в других приложениях, пока вы не выключите автоперевод.</translation>
     </message>
     <message>
-        <location line="+419"/>
+        <location line="+422"/>
         <location line="+23"/>
         <source>Update %1 available</source>
         <translation>Доступно обновление %1</translation>
@@ -5105,12 +6041,12 @@ Try again, or choose another method in Settings → Text recognition.</source>
     </message>
     <message>
         <location line="+10"/>
-        <location line="+2700"/>
+        <location line="+2747"/>
         <source>Check now</source>
         <translation>Проверить</translation>
     </message>
     <message>
-        <location line="-2693"/>
+        <location line="-2740"/>
         <source>Checking for updates…</source>
         <translation>Проверка обновлений…</translation>
     </message>
@@ -5198,12 +6134,17 @@ Try again, or choose another method in Settings → Text recognition.</source>
         </translation>
     </message>
     <message>
-        <location line="+357"/>
+        <location line="+399"/>
         <source>Automatic mode translates on this computer with Ollama when it is installed. Otherwise the text you translate is sent to Google Translate, Yandex Translate or MyMemory.</source>
         <translation>В автоматическом режиме перевод выполняется на этом компьютере через Ollama, если она установлена. Иначе переводимый текст отправляется в Google Translate, Яндекс Переводчик или MyMemory.</translation>
     </message>
     <message>
-        <location line="+1099"/>
+        <location line="+72"/>
+        <source>Type a word to hear it, see how it is pronounced and translate it.</source>
+        <translation>Введите слово, чтобы услышать его, увидеть произношение и перевод.</translation>
+    </message>
+    <message>
+        <location line="+1032"/>
         <source>Not found and not downloadable: %1. Deselect it or choose its folder.</source>
         <translation>Не найдено и недоступно для скачивания: %1. Снимите отметку или укажите папку с моделью.</translation>
     </message>
@@ -5365,17 +6306,29 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Выберите, какие инструменты предлагает Ranslator и как они работают.</translation>
     </message>
     <message>
-        <location line="+21"/>
+        <location line="+22"/>
+        <location line="+1499"/>
+        <source>Words</source>
+        <translation>Слова</translation>
+    </message>
+    <message>
+        <location line="-1498"/>
+        <source>Hear a word, see how it is pronounced, and keep the ones you want to learn.</source>
+        <translation>Слушайте слова, смотрите, как они произносятся, и сохраняйте те, что хотите выучить.</translation>
+    </message>
+    <message>
+        <location line="+13"/>
         <source>What Ranslator keeps on this computer, and for how long. Nothing in history leaves your device.</source>
         <translation>Что Ranslator хранит на этом компьютере и как долго. История не покидает ваше устройство.</translation>
     </message>
     <message>
-        <location line="+12"/>
+        <location filename="../native/qr_card.cpp" line="-437"/>
+        <location filename="../native/ui.cpp" line="+12"/>
         <source>Network</source>
         <translation>Сеть</translation>
     </message>
     <message>
-        <location line="+1"/>
+        <location filename="../native/ui.cpp" line="+1"/>
         <source>Route online requests through a proxy. Applies to online translation services, dictionary lookups, OCR language downloads, visual search and update checks; local Ollama and your browser are unaffected.</source>
         <translation>Направлять сетевые запросы через прокси. Действует для онлайн-переводчиков, словаря, загрузки языков OCR, поиска по картинке и проверки обновлений; на локальную Ollama и ваш браузер не влияет.</translation>
     </message>
@@ -5416,12 +6369,14 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Имя пользователя</translation>
     </message>
     <message>
-        <location line="+12"/>
+        <location filename="../native/qr_card.cpp" line="+50"/>
+        <location line="+342"/>
+        <location filename="../native/ui.cpp" line="+12"/>
         <source>Password</source>
         <translation>Пароль</translation>
     </message>
     <message>
-        <location line="+4"/>
+        <location filename="../native/ui.cpp" line="+4"/>
         <source>Or password environment variable</source>
         <translation>Или переменная среды для пароля</translation>
     </message>
@@ -5447,16 +6402,17 @@ Try again, or choose another method in Settings → Text recognition.</source>
     </message>
     <message>
         <location line="+49"/>
+        <location filename="../native/vocabulary.cpp" line="+2"/>
         <source>Save</source>
         <translation>Сохранить</translation>
     </message>
     <message>
-        <location filename="../native/dictate.cpp" line="-53"/>
-        <location line="+78"/>
-        <location line="+12"/>
+        <location filename="../native/dictate.cpp" line="-95"/>
+        <location line="+122"/>
+        <location line="+13"/>
         <location filename="../native/screen_translate.cpp" line="+295"/>
-        <location filename="../native/ui.cpp" line="-2775"/>
-        <location line="+2776"/>
+        <location filename="../native/ui.cpp" line="-2837"/>
+        <location line="+2838"/>
         <location filename="../native/visual_search.cpp" line="+5"/>
         <source>Close</source>
         <translation>Закрыть</translation>
@@ -5477,13 +6433,13 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Перед сохранением исправьте массив аргументов CLI в разделе «%1».</translation>
     </message>
     <message>
-        <location line="+435"/>
+        <location line="+444"/>
         <source>A little closer to understanding.</source>
         <translation>Чуть ближе к пониманию.</translation>
     </message>
     <message>
-        <location filename="../native/dictate.cpp" line="-131"/>
-        <location line="+37"/>
+        <location filename="../native/dictate.cpp" line="-177"/>
+        <location line="+38"/>
         <location filename="../native/ui.cpp" line="+4"/>
         <source>Open settings</source>
         <translation>Настройки</translation>
@@ -5536,7 +6492,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Число символов</translation>
     </message>
     <message>
-        <location line="+6"/>
+        <location line="+10"/>
         <source>Translate now · %1</source>
         <translation>Перевести · %1</translation>
     </message>
@@ -5546,13 +6502,16 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Прослушать перевод</translation>
     </message>
     <message>
-        <location line="+3"/>
-        <location filename="../native/visual_search.cpp" line="+52"/>
+        <location filename="../native/qr_card.cpp" line="+34"/>
+        <location line="+19"/>
+        <location line="+6"/>
+        <location filename="../native/ui.cpp" line="+3"/>
+        <location filename="../native/visual_search.cpp" line="+93"/>
         <source>Copy</source>
         <translation>Скопировать</translation>
     </message>
     <message>
-        <location line="+2"/>
+        <location filename="../native/ui.cpp" line="+2"/>
         <source>Copy translation · %1</source>
         <translation>Скопировать перевод · %1</translation>
     </message>
@@ -5576,15 +6535,15 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="vanished">Выделить</translation>
     </message>
     <message>
-        <location line="-1237"/>
-        <location line="+1265"/>
+        <location line="-1265"/>
+        <location line="+1293"/>
         <location line="+2"/>
-        <location line="+195"/>
+        <location line="+198"/>
         <source>Auto translate</source>
         <translation>Автоперевод</translation>
     </message>
     <message>
-        <location line="-7280"/>
+        <location line="-7499"/>
         <source>Open Settings → Translation</source>
         <translation>Открыть раздел «Настройки → Перевод»</translation>
     </message>
@@ -5605,7 +6564,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="vanished">Снимок: заморозьте экран и выделите текст для перевода · %1</translation>
     </message>
     <message>
-        <location line="+7237"/>
+        <location line="+7453"/>
         <source>Ranslator — ready</source>
         <translation>Ranslator — готов</translation>
     </message>
@@ -5615,29 +6574,29 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Открыть переводчик</translation>
     </message>
     <message>
-        <location line="-7240"/>
+        <location line="-7456"/>
         <source>Change provider…</source>
         <translation>Сменить сервис…</translation>
     </message>
     <message>
-        <location line="+7129"/>
-        <location line="+157"/>
+        <location line="+7345"/>
+        <location line="+160"/>
         <source>Open image…</source>
         <translation>Открыть изображение…</translation>
     </message>
     <message>
-        <location line="-3434"/>
+        <location line="-3470"/>
         <source>Translate text in an image</source>
         <translation>Перевести текст на изображении</translation>
     </message>
     <message>
         <location line="+1"/>
-        <location filename="../native/visual_search.cpp" line="+229"/>
+        <location filename="../native/visual_search.cpp" line="+250"/>
         <source>Images</source>
         <translation>Изображения</translation>
     </message>
     <message>
-        <location line="+2816"/>
+        <location line="+2845"/>
         <source>Restore window size</source>
         <translation>Вернуть прежний размер</translation>
     </message>
@@ -5648,19 +6607,19 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Развернуть окно</translation>
     </message>
     <message>
-        <location line="+275"/>
+        <location line="+279"/>
         <source>More ways to translate</source>
         <translation>Другие способы перевода</translation>
     </message>
     <message>
-        <location line="-1296"/>
-        <location line="+1310"/>
-        <location line="+157"/>
+        <location line="-1324"/>
+        <location line="+1338"/>
+        <location line="+160"/>
         <source>Translate clipboard</source>
         <translation>Перевести буфер обмена</translation>
     </message>
     <message>
-        <location line="-3760"/>
+        <location line="-3838"/>
         <source>UPDATE WINDOW PREVIEW</source>
         <translation>ПРЕДПРОСМОТР ОКНА ОБНОВЛЕНИЯ</translation>
     </message>
@@ -5680,7 +6639,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Ranslator %1</translation>
     </message>
     <message>
-        <location line="+2947"/>
+        <location line="+3012"/>
         <source>No system keyring available</source>
         <translation>Системное хранилище ключей недоступно</translation>
     </message>
@@ -5690,12 +6649,12 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Сохранить без шифрования</translation>
     </message>
     <message>
-        <location line="+784"/>
+        <location line="+795"/>
         <source>Back to search results</source>
         <translation>Вернуться к результатам поиска</translation>
     </message>
     <message>
-        <location line="+40"/>
+        <location line="+42"/>
         <source>Settings</source>
         <translation>Настройки</translation>
     </message>
@@ -5705,7 +6664,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Выход</translation>
     </message>
     <message>
-        <location line="+398"/>
+        <location line="+499"/>
         <source>Select some text first, then try again.</source>
         <translation>Сначала выделите текст, затем повторите.</translation>
     </message>
@@ -5715,12 +6674,12 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Сначала выделите текст, затем нажмите %1.</translation>
     </message>
     <message>
-        <location line="+47"/>
+        <location line="+52"/>
         <source>Ready · Change the target language to translate again.</source>
         <translation>Готово · Смените язык перевода, чтобы перевести заново.</translation>
     </message>
     <message>
-        <location line="+47"/>
+        <location line="+48"/>
         <source>Stopped. Your text stays here.</source>
         <translation>Остановлено. Ваш текст сохранён.</translation>
     </message>
@@ -5739,14 +6698,14 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Автоперевод включён</translation>
     </message>
     <message>
-        <location line="-4210"/>
-        <location line="+543"/>
-        <location line="+3668"/>
+        <location line="-4395"/>
+        <location line="+587"/>
+        <location line="+3809"/>
         <source>Ready</source>
         <translation>Готово</translation>
     </message>
     <message>
-        <location line="-4213"/>
+        <location line="-4398"/>
         <source>Select text in another app to translate it · Esc stops waiting</source>
         <translation>Выделите текст в другом приложении, чтобы перевести его · Esc — не ждать</translation>
     </message>
@@ -5756,7 +6715,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Автоперевод включён · Esc — выключить</translation>
     </message>
     <message>
-        <location line="+4209"/>
+        <location line="+4394"/>
         <source>Ranslator — %1</source>
         <translation>Ranslator — %1</translation>
     </message>
@@ -5789,37 +6748,38 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="vanished">Изображения (*.png *.jpg *.webp)</translation>
     </message>
     <message>
-        <location line="-321"/>
+        <location line="-383"/>
         <source>Search actions</source>
         <translation>Действия поиска</translation>
     </message>
     <message>
-        <location line="-471"/>
+        <location line="-690"/>
         <source>Circle or drag over what you want to search · Esc to cancel</source>
         <translation>Обведите или выделите то, что хотите найти · Esc — отмена</translation>
     </message>
     <message>
         <location filename="../native/search_panel.cpp" line="-395"/>
-        <location filename="../native/visual_search.cpp" line="+103"/>
-        <location line="+100"/>
+        <location filename="../native/visual_search.cpp" line="+106"/>
+        <location line="+224"/>
+        <location line="+87"/>
         <source>Could not prepare the selected area. Select it again.</source>
         <translation>Не удалось подготовить выделенную область. Выделите её ещё раз.</translation>
     </message>
     <message>
         <location line="-670"/>
         <location line="+78"/>
-        <location filename="../native/visual_search.cpp" line="-80"/>
+        <location filename="../native/visual_search.cpp" line="-291"/>
         <source>Could not open the browser. The results link was copied to the clipboard.</source>
         <translation>Не удалось открыть браузер. Ссылка на результаты скопирована в буфер обмена.</translation>
     </message>
     <message>
-        <location filename="../native/visual_search.cpp" line="+334"/>
+        <location filename="../native/visual_search.cpp" line="+550"/>
         <source>Search screen area. Drag or circle what you want to search. Enter searches the image; Escape cancels.</source>
         <translation>Поиск по области экрана. Выделите или обведите то, что хотите найти. Enter — найти изображение, Escape — отмена.</translation>
     </message>
     <message>
-        <location line="-409"/>
-        <location line="+437"/>
+        <location line="-625"/>
+        <location line="+653"/>
         <source>Search image</source>
         <translation>Найти картинку</translation>
     </message>
@@ -5867,7 +6827,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="vanished">Скопировать выделенную область и открыть TinEye, чтобы вставить её</translation>
     </message>
     <message>
-        <location line="+227"/>
+        <location line="+289"/>
         <source>Upload the selected area to %1 and open the results in your browser</source>
         <translation>Загрузить выделенную область в %1 и открыть результаты в браузере</translation>
     </message>
@@ -5906,7 +6866,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
     <message>
         <location filename="../native/search_panel.cpp" line="-449"/>
         <location filename="../native/visual_search.cpp" line="+10"/>
-        <location line="+397"/>
+        <location line="+487"/>
         <source>Image copied. Paste it on %1 with Ctrl+V.</source>
         <translation>Изображение скопировано. Вставьте его на %1 с помощью Ctrl+V.</translation>
     </message>
@@ -5915,17 +6875,17 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="vanished">Вставить на %1</translation>
     </message>
     <message>
-        <location filename="../native/visual_search.cpp" line="-301"/>
+        <location filename="../native/visual_search.cpp" line="-383"/>
         <source>Copy the selected area and open %1, where you paste it with Ctrl+V</source>
         <translation>Скопировать выделенную область и открыть %1, чтобы вставить её через Ctrl+V</translation>
     </message>
     <message>
-        <location line="+267"/>
+        <location line="+347"/>
         <source>Could not capture the screen for searching.</source>
         <translation>Не удалось сделать снимок экрана для поиска.</translation>
     </message>
     <message>
-        <location line="+72"/>
+        <location line="+74"/>
         <source>Image search</source>
         <translation>Поиск по картинкам</translation>
     </message>
@@ -5938,17 +6898,17 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="vanished">Найти выделенную область через %1 и показать результаты в Ranslator</translation>
     </message>
     <message>
-        <location line="-513"/>
+        <location line="-603"/>
         <source>Copy the selected area and open %1 to paste it with Ctrl+V</source>
         <translation>Скопировать выделенную область и открыть %1, чтобы вставить её через Ctrl+V</translation>
     </message>
     <message>
-        <location line="+156"/>
+        <location line="+164"/>
         <source>Image copied. When %1 has opened, paste it with Ctrl+V.</source>
         <translation>Изображение скопировано. Когда %1 откроется, вставьте его с помощью Ctrl+V.</translation>
     </message>
     <message>
-        <location line="+360"/>
+        <location line="+442"/>
         <source>Show results in Ranslator</source>
         <translation>Показывать результаты в Ranslator</translation>
     </message>
@@ -5981,19 +6941,59 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="vanished">Удалить cookie, кэш и историю окна результатов. Браузер это не затрагивает.</translation>
     </message>
     <message>
-        <location line="-756"/>
+        <location line="-867"/>
         <source>Translation of this area</source>
         <translation>Перевод этой области</translation>
     </message>
     <message>
-        <location filename="../native/dictate.cpp" line="+1293"/>
+        <location filename="../native/dictate.cpp" line="+1497"/>
         <location filename="../native/visual_search.cpp" line="+11"/>
         <location line="+2"/>
         <source>Copy the translation</source>
         <translation>Скопировать перевод</translation>
     </message>
     <message>
-        <location filename="../native/visual_search.cpp" line="+2"/>
+        <location filename="../native/visual_search.cpp" line="-514"/>
+        <source>Looking for QR codes…</source>
+        <translation>Поиск QR-кодов…</translation>
+    </message>
+    <message>
+        <location line="+45"/>
+        <source>No QR codes found on this screen.</source>
+        <translation>На этом экране нет QR-кодов.</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>No QR code found in this area. Select the whole code, with a little space around it.</source>
+        <translation>В этой области нет QR-кода. Выделите код целиком, с небольшим запасом вокруг.</translation>
+    </message>
+    <message>
+        <location line="+37"/>
+        <source>Could not open the browser. The link was copied to the clipboard.</source>
+        <translation>Не удалось открыть браузер. Ссылка скопирована в буфер обмена.</translation>
+    </message>
+    <message>
+        <location line="+332"/>
+        <source>Save the image, scan it for QR codes, or open the search page to paste it</source>
+        <translation>Сохранить изображение, найти на нём QR-коды или открыть страницу поиска, чтобы вставить его</translation>
+    </message>
+    <message>
+        <location line="+14"/>
+        <source>Scan this area for QR codes</source>
+        <translation>Найти QR-коды в этой области</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Scan the whole screen for QR codes</source>
+        <translation>Найти QR-коды на всём экране</translation>
+    </message>
+    <message>
+        <location line="+40"/>
+        <source>Find the QR codes on the whole screen. They are read on this computer.</source>
+        <translation>Найти QR-коды на всём экране. Они читаются на этом компьютере.</translation>
+    </message>
+    <message>
+        <location line="+43"/>
         <source>Open the recognized text and its translation in the translator</source>
         <translation>Открыть распознанный текст и его перевод в переводчике</translation>
     </message>
@@ -6008,12 +7008,12 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Скрыть перевод (Esc)</translation>
     </message>
     <message>
-        <location line="+166"/>
+        <location line="+187"/>
         <source>Search the selected area with %1 and show the results beside it</source>
         <translation>Найти выделенную область через %1 и показать результаты рядом с ней</translation>
     </message>
     <message>
-        <location line="+124"/>
+        <location line="+130"/>
         <source>Your search results are kept. Choose Back to search results in the tray menu to return to them.</source>
         <translation>Результаты поиска сохранены. Чтобы вернуться к ним, выберите «Вернуться к результатам поиска» в меню в системном лотке.</translation>
     </message>
@@ -6028,7 +7028,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Прежние результаты. Закройте «Поиск области», чтобы сделать новый снимок экрана.</translation>
     </message>
     <message>
-        <location line="+337"/>
+        <location line="+421"/>
         <source>The saved picture of this search is gone.</source>
         <translation>Сохранённая картинка этого поиска пропала.</translation>
     </message>
@@ -6143,7 +7143,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Копировать весь переведённый текст (Ctrl+C)</translation>
     </message>
     <message>
-        <location filename="../native/visual_search.cpp" line="-844"/>
+        <location filename="../native/visual_search.cpp" line="-996"/>
         <source>Copy image (Ctrl+C)</source>
         <translation>Копировать изображение (Ctrl+C)</translation>
     </message>
@@ -6168,7 +7168,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Не переведено</translation>
     </message>
     <message>
-        <location filename="../native/visual_search.cpp" line="+409"/>
+        <location filename="../native/visual_search.cpp" line="+479"/>
         <source>Open %1 and paste</source>
         <translation>Открыть %1 и вставить</translation>
     </message>
@@ -6184,7 +7184,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Оригинал скопирован</translation>
     </message>
     <message>
-        <location filename="../native/visual_search.cpp" line="-417"/>
+        <location filename="../native/visual_search.cpp" line="-487"/>
         <source>Read the text in the area and search for it</source>
         <translation>Распознать текст в области и найти его</translation>
     </message>
@@ -6203,14 +7203,13 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Повторить перевод неудачных блоков</translation>
     </message>
     <message>
-        <location filename="../native/visual_search.cpp" line="+421"/>
+        <location filename="../native/visual_search.cpp" line="+491"/>
         <source>Retry, or choose More options → Open %1 and paste.</source>
         <translation>Повторите или выберите «Другие параметры» → «Открыть %1 и вставить».</translation>
     </message>
     <message>
-        <location line="-410"/>
         <source>Save the image, or open the search page to paste it</source>
-        <translation>Сохранить изображение или открыть страницу поиска, чтобы вставить его</translation>
+        <translation type="vanished">Сохранить изображение или открыть страницу поиска, чтобы вставить его</translation>
     </message>
     <message>
         <location filename="../native/screen_translate.cpp" line="-638"/>
@@ -6249,9 +7248,9 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Перевод: %1 из %2…</translation>
     </message>
     <message>
-        <location filename="../native/dictate.cpp" line="-1332"/>
-        <location line="+35"/>
-        <location filename="../native/visual_search.cpp" line="-456"/>
+        <location filename="../native/dictate.cpp" line="-1537"/>
+        <location line="+36"/>
+        <location filename="../native/visual_search.cpp" line="-1152"/>
         <source>Try again</source>
         <translation>Повторить</translation>
     </message>
@@ -6262,23 +7261,23 @@ Try again, or choose another method in Settings → Text recognition.</source>
     </message>
     <message>
         <location line="+533"/>
-        <location filename="../native/ui.cpp" line="-5589"/>
-        <location filename="../native/visual_search.cpp" line="+429"/>
+        <location filename="../native/ui.cpp" line="-5915"/>
+        <location filename="../native/visual_search.cpp" line="+645"/>
         <source>Capture mode</source>
         <translation>Режим захвата</translation>
     </message>
     <message>
-        <location filename="../native/dictate.cpp" line="-31"/>
+        <location filename="../native/dictate.cpp" line="-32"/>
         <source>Open dictation settings</source>
         <translation>Открыть настройки диктовки</translation>
     </message>
     <message>
-        <location line="-456"/>
+        <location line="-468"/>
         <source>Exit code %1</source>
         <translation>Код выхода %1</translation>
     </message>
     <message>
-        <location line="-71"/>
+        <location line="-95"/>
         <source>your custom command</source>
         <translation>собственная команда</translation>
     </message>
@@ -6288,7 +7287,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>«%1»</translation>
     </message>
     <message>
-        <location line="+193"/>
+        <location line="+217"/>
         <source>Voxtype was not found. Install it, or choose another engine in settings.</source>
         <translation>Voxtype не найден. Установите его или выберите другой движок в настройках.</translation>
     </message>
@@ -6368,7 +7367,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Установите Voxtype или whisper.cpp (в Arch: whisper-cpp) и модель ggml, затем нажмите «Проверить снова».</translation>
     </message>
     <message>
-        <location line="+58"/>
+        <location line="+60"/>
         <source>Listening. Press to stop and transcribe now.</source>
         <translation>Идёт запись. Нажмите, чтобы остановить и распознать сейчас.</translation>
     </message>
@@ -6393,23 +7392,24 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Сочетание клавиш: %1</translation>
     </message>
     <message>
-        <location line="+189"/>
+        <location line="+191"/>
         <source>Recording time</source>
         <translation>Время записи</translation>
     </message>
     <message>
-        <location line="+17"/>
+        <location line="+25"/>
         <source>Stop listening and transcribe what you said</source>
         <translation>Остановить запись и распознать сказанное</translation>
     </message>
     <message>
-        <location line="+36"/>
-        <location line="+1189"/>
+        <location line="+37"/>
+        <location line="+1393"/>
+        <location filename="../native/words.cpp" line="-387"/>
         <source>Check again</source>
         <translation>Проверить снова</translation>
     </message>
     <message>
-        <location line="-1186"/>
+        <location line="-1390"/>
         <source>Set up dictation</source>
         <translation>Настроить диктовку</translation>
     </message>
@@ -6419,7 +7419,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Остановить, не используя сказанное</translation>
     </message>
     <message>
-        <location line="+12"/>
+        <location line="+52"/>
         <source>Listening… speak now</source>
         <translation>Слушаю… говорите</translation>
     </message>
@@ -6444,7 +7444,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Закончив, нажмите «Стоп»</translation>
     </message>
     <message>
-        <location line="+12"/>
+        <location line="+13"/>
         <source>Transcribing with %1…</source>
         <translation>Распознаёт %1…</translation>
     </message>
@@ -6459,33 +7459,34 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Речь не покидает этот компьютер</translation>
     </message>
     <message>
-        <location line="+44"/>
+        <location line="-355"/>
+        <location line="+403"/>
         <source>Dictation needs setup</source>
         <translation>Диктовку нужно настроить</translation>
     </message>
     <message>
-        <location line="+245"/>
-        <location filename="../native/ui.cpp" line="+1139"/>
+        <location line="+252"/>
+        <location filename="../native/ui.cpp" line="+1280"/>
         <source>Checking…</source>
         <translation>Проверка…</translation>
     </message>
     <message>
-        <location line="+142"/>
+        <location line="+143"/>
         <source>Speech to text is ready. Press the microphone to dictate.</source>
         <translation>Распознавание речи готово. Нажмите на микрофон, чтобы диктовать.</translation>
     </message>
     <message>
-        <location line="+26"/>
+        <location line="+29"/>
         <source>Dictation needs setup: %1</source>
         <translation>Диктовку нужно настроить: %1</translation>
     </message>
     <message>
-        <location line="+109"/>
+        <location line="+97"/>
         <source>The recording is too short. Speak after “Listening… speak now” appears.</source>
         <translation>Запись слишком короткая. Говорите после того, как появится «Слушаю… говорите».</translation>
     </message>
     <message>
-        <location line="+111"/>
+        <location line="+113"/>
         <source>Transcript copied. Paste it with %1.</source>
         <translation>Распознанный текст скопирован. Вставьте его сочетанием %1.</translation>
     </message>
@@ -6512,22 +7513,23 @@ Try again, or choose another method in Settings → Text recognition.</source>
     </message>
     <message>
         <location line="+29"/>
-        <location line="+119"/>
+        <location line="+122"/>
         <source>Test microphone</source>
         <translation>Проверить микрофон</translation>
     </message>
     <message>
-        <location line="-117"/>
+        <location line="-120"/>
         <source>Listens for %1 seconds and shows the level. Nothing is recorded or transcribed.</source>
         <translation>Слушает %1 секунды и показывает уровень. Ничего не сохраняется и не распознаётся.</translation>
     </message>
     <message>
-        <location line="+45"/>
+        <location line="+48"/>
+        <location line="+99"/>
         <source>Finish the dictation first.</source>
         <translation>Сначала завершите диктовку.</translation>
     </message>
     <message>
-        <location line="+28"/>
+        <location line="-71"/>
         <source>Stop test</source>
         <translation>Остановить проверку</translation>
     </message>
@@ -6538,21 +7540,28 @@ Try again, or choose another method in Settings → Text recognition.</source>
     </message>
     <message>
         <location line="+16"/>
+        <location line="+113"/>
         <source>The microphone sent no sound. Check the input device in your sound settings.</source>
         <translation>Микрофон не передал звук. Проверьте устройство ввода в настройках звука.</translation>
     </message>
     <message>
-        <location line="+3"/>
+        <location line="-110"/>
+        <location line="+115"/>
         <source>Only silence was heard. Speak louder, or check the input device and its volume in your sound settings.</source>
         <translation>Слышна только тишина. Говорите громче или проверьте устройство ввода и его громкость в настройках звука.</translation>
     </message>
     <message>
-        <location line="+3"/>
+        <location line="-112"/>
         <source>The microphone works.</source>
         <translation>Микрофон работает.</translation>
     </message>
     <message>
-        <location line="+54"/>
+        <location line="+165"/>
+        <source>Dictation is turned off in Settings → Modes.</source>
+        <translation>Диктовка выключена в разделе «Настройки → Режимы».</translation>
+    </message>
+    <message>
+        <location line="+41"/>
         <source>The microphone stopped unexpectedly. Check your sound settings, then try again.</source>
         <translation>Микрофон неожиданно перестал записывать. Проверьте настройки звука и попробуйте ещё раз.</translation>
     </message>
@@ -6582,7 +7591,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Не удалось завершить диктовку. Попробуйте ещё раз или проверьте настройки распознавания речи.</translation>
     </message>
     <message>
-        <location line="+225"/>
+        <location line="+228"/>
         <source>ggml models</source>
         <translation>Модели ggml</translation>
     </message>
@@ -6664,7 +7673,19 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation>Переводить текст, надиктованный в переводчик</translation>
     </message>
     <message>
-        <location filename="../native/modes.cpp" line="-19"/>
+        <location filename="../native/modes.cpp" line="-37"/>
+        <source>Look up a word</source>
+        <translation>Найти слово</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <location filename="../native/visual_search.cpp" line="+79"/>
+        <location line="+5"/>
+        <source>Scan QR codes</source>
+        <translation>Сканировать QR-коды</translation>
+    </message>
+    <message>
+        <location line="+16"/>
         <source>Translate this area in a Snapshot card</source>
         <translation>Перевести эту область в карточке «Снимка»</translation>
     </message>
@@ -6695,19 +7716,23 @@ Try again, or choose another method in Settings → Text recognition.</source>
     </message>
     <message>
         <location line="+15"/>
-        <location filename="../native/ui.cpp" line="+3642"/>
+        <location filename="../native/ui.cpp" line="+3717"/>
         <source>Search area</source>
         <translation>Поиск области</translation>
     </message>
     <message>
-        <location line="+78"/>
+        <location line="+83"/>
         <source>Translates all the text on your screen at once and shows each translation over the original. The language of each block is detected on its own.</source>
         <translation>Переводит весь текст на экране сразу и показывает каждый перевод поверх оригинала. Язык каждого блока определяется отдельно.</translation>
     </message>
     <message>
         <location line="+3"/>
+        <source>Select part of the screen to look it up: search the picture, or the text in it, in your web browser. QR codes are read too, on this computer.</source>
+        <translation>Выделите часть экрана, чтобы найти её в браузере: по изображению или по тексту на нём. QR-коды тоже читаются, прямо на этом компьютере.</translation>
+    </message>
+    <message>
         <source>Select part of the screen to look it up: search the picture, or the text in it, in your web browser.</source>
-        <translation>Выделите часть экрана, чтобы найти её в браузере: по изображению или по тексту на нём.</translation>
+        <translation type="vanished">Выделите часть экрана, чтобы найти её в браузере: по изображению или по тексту на нём.</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -6765,6 +7790,10 @@ Try again, or choose another method in Settings → Text recognition.</source>
     <message>
         <location line="+10"/>
         <location line="+59"/>
+        <location filename="../native/qr_card.cpp" line="-208"/>
+        <location line="+191"/>
+        <location line="+12"/>
+        <location line="+9"/>
         <source>Copied</source>
         <translation>Скопировано</translation>
     </message>
@@ -6911,6 +7940,886 @@ Try again, or choose another method in Settings → Text recognition.</source>
             <numerusform>%n байта</numerusform>
             <numerusform>%n байт</numerusform>
         </translation>
+    </message>
+    <message>
+        <location filename="../native/vocabulary.cpp" line="-136"/>
+        <source>Connect</source>
+        <translation>Подключить</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Sync now</source>
+        <translation>Синхронизировать</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <location line="+55"/>
+        <source>Disconnect</source>
+        <translation>Отключить</translation>
+    </message>
+    <message>
+        <location line="-44"/>
+        <source>Study connection</source>
+        <translation>Подключение к Study</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Paste both lines from Study</source>
+        <translation>Вставьте обе строки из Study</translation>
+    </message>
+    <message>
+        <location line="+29"/>
+        <source>Press again to disconnect</source>
+        <translation>Нажмите ещё раз, чтобы отключить</translation>
+    </message>
+    <message>
+        <location line="+22"/>
+        <source>Checking the key…</source>
+        <translation>Проверяем ключ…</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Connected to %1</source>
+        <translation>Подключено к %1</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Connected to %1 (%2)</source>
+        <translation>Подключено к %1 (%2)</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Syncing…</source>
+        <translation>Синхронизация…</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Sync is paused while saving is turned off.</source>
+        <translation>Пока сохранение слов выключено, синхронизации нет.</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Last sync %1</source>
+        <translation>Последняя синхронизация: %1</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Key expires %1</source>
+        <translation>Ключ действует до %1</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Your words stay on this computer.</source>
+        <translation>Ваши слова остаются на этом компьютере.</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Words saved: %1. Changes waiting: %2.</source>
+        <translation>Сохранено слов: %1. Ждут отправки: %2.</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Words the server refused: %1. They are still here.</source>
+        <translation>Сервер не принял слов: %1. Здесь они сохранены.</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Trying again in %1 s.</source>
+        <translation>Следующая попытка через %1 с.</translation>
+    </message>
+    <message>
+        <location line="+40"/>
+        <source>Saved</source>
+        <translation>Сохранено</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Undo removal</source>
+        <translation>Отменить удаление</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Saved word</source>
+        <translation>Сохранённое слово</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Save this word</source>
+        <translation>Сохранить это слово</translation>
+    </message>
+    <message>
+        <location line="+27"/>
+        <source>Undo save</source>
+        <translation>Отменить сохранение</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Review again soon</source>
+        <translation>Повторить скоро</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Learn it again</source>
+        <translation>Снова учить</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>I know this word</source>
+        <translation>Я знаю это слово</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <location filename="../native/words.cpp" line="+186"/>
+        <source>Remove</source>
+        <translation>Удалить</translation>
+    </message>
+    <message>
+        <location line="+145"/>
+        <source>Your Study key expires %1. Renew it in Study.</source>
+        <translation>Ключ Study действует до %1. Обновите его в Study.</translation>
+    </message>
+    <message>
+        <location line="+24"/>
+        <source>Vocabulary</source>
+        <translation>Мои слова</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Offer to save words</source>
+        <translation>Предлагать сохранять слова</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Keep the sentence with the word</source>
+        <translation>Сохранять предложение вместе со словом</translation>
+    </message>
+    <message>
+        <location filename="../native/words.cpp" line="-1895"/>
+        <source>%1×</source>
+        <translation>%1×</translation>
+    </message>
+    <message>
+        <location line="+154"/>
+        <source>Words of the sentence</source>
+        <translation>Слова предложения</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>More words</source>
+        <translation>Ещё слова</translation>
+    </message>
+    <message>
+        <location line="+256"/>
+        <source>Back to the whole text</source>
+        <translation>Назад ко всему тексту</translation>
+    </message>
+    <message>
+        <location line="+14"/>
+        <source>Words…</source>
+        <translation>Слова…</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Choose a word of the sentence to hear, check or keep</source>
+        <translation>Выберите слово предложения, чтобы услышать, проверить или сохранить его</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <location line="+274"/>
+        <source>Say it</source>
+        <translation>Сказать</translation>
+    </message>
+    <message>
+        <location line="-82"/>
+        <source>Transcription: %1</source>
+        <translation>Транскрипция: %1</translation>
+    </message>
+    <message>
+        <location line="+43"/>
+        <source>This voice may stress the wrong syllable in this language, or get a sound wrong.</source>
+        <translation>В этом языке голос может ошибиться в ударении или в звуке.</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Listen slowly</source>
+        <translation>Послушать медленно</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Listen</source>
+        <translation>Послушать</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>Getting the sound…</source>
+        <translation>Готовим звук…</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Stop · %1</source>
+        <translation>Остановить · %1</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Getting the sound… Press to stop.</source>
+        <translation>Готовим звук… Нажмите, чтобы остановить.</translation>
+    </message>
+    <message>
+        <location line="+14"/>
+        <location line="+1"/>
+        <source>Listening. Press when you have said it.</source>
+        <translation>Слушаю. Нажмите, когда скажете.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <location line="+293"/>
+        <source>Checking what was understood…</source>
+        <translation>Проверяем, что расслышано…</translation>
+    </message>
+    <message>
+        <location line="-292"/>
+        <source>Checking what was understood… Press to stop.</source>
+        <translation>Проверяем, что расслышано… Нажмите, чтобы остановить.</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Say it yourself and see what is understood · %1</source>
+        <translation>Скажите сами и посмотрите, что расслышано · %1</translation>
+    </message>
+    <message>
+        <location line="+272"/>
+        <source>Listening… Say “%1” now.</source>
+        <translation>Слушаю… Скажите «%1».</translation>
+    </message>
+    <message>
+        <source>Nothing was understood. Speak a little louder, closer to the microphone.</source>
+        <translation type="vanished">Ничего не расслышано. Говорите немного громче и ближе к микрофону.</translation>
+    </message>
+    <message>
+        <location line="+67"/>
+        <source>Nothing was understood. Speak a little louder, closer to the microphone. A very short word may stay unheard even when you say it well.</source>
+        <translation>Ничего не расслышано. Говорите немного громче и ближе к микрофону. Очень короткое слово может остаться нерасслышанным, даже если вы произнесли его хорошо.</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Understood as “%1”.</source>
+        <translation>Расслышано: «%1».</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Understood as “%1”, which sounds the same.</source>
+        <translation>Расслышано: «%1» — звучит так же.</translation>
+    </message>
+    <message>
+        <location line="+30"/>
+        <location line="+4"/>
+        <source>Different: %1</source>
+        <translation>Отличается: %1</translation>
+    </message>
+    <message>
+        <location line="+217"/>
+        <source>Voice installed and ready.</source>
+        <translation>Голос установлен и готов к работе.</translation>
+    </message>
+    <message>
+        <location line="+133"/>
+        <source>English (UK)</source>
+        <translation>Английский (UK)</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>English (US)</source>
+        <translation>Английский (US)</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>High</source>
+        <translation>Высокое</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Medium</source>
+        <translation>Среднее</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Low</source>
+        <translation>Низкое</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Very low</source>
+        <translation>Очень низкое</translation>
+    </message>
+    <message>
+        <location line="+16"/>
+        <source>Enter a valid server address (for example http://127.0.0.1:8880/v1 or https://api.openai.com/v1).</source>
+        <translation>Введите корректный адрес сервера (например http://127.0.0.1:8880/v1 или https://api.openai.com/v1).</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Put credentials in the Key field, not the server address.</source>
+        <translation>Укажите ключ в поле «Ключ», а не в адресе сервера.</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Use HTTPS for remote servers, or HTTP for localhost only.</source>
+        <translation>Используйте HTTPS для удалённых серверов или HTTP только для localhost.</translation>
+    </message>
+    <message>
+        <location line="+60"/>
+        <source>Checking voices…</source>
+        <translation>Поиск голосов…</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Unavailable · No audio player</source>
+        <translation>Недоступно · Нет плеера</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Speech server · Setup needed</source>
+        <translation>Сервер речи · Нужен адрес</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Speech server · Invalid URL</source>
+        <translation>Сервер речи · Неверный URL</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Local server · Ready</source>
+        <translation>Локальный сервер · Готов</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Cloud server · Ready</source>
+        <translation>Облачный сервер · Готов</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Neural local · Ready</source>
+        <translation>Нейроголос локально · Готов</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Neural local · No voices</source>
+        <translation>Нейроголос · Нет голосов</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Neural local · piper-tts missing</source>
+        <translation>Нейроголос · Нет piper-tts</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Neural local · Not set up</source>
+        <translation>Нейроголос · Не настроен</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Robotic fallback · espeak-ng</source>
+        <translation>Робоголос · espeak-ng</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Robotic fallback · Not found</source>
+        <translation>Робоголос · Не найден</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>OS fallback · System speech</source>
+        <translation>Системный · Готов</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>OS fallback · Not found</source>
+        <translation>Системный · Не найден</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Neural local · Piper active</source>
+        <translation>Нейроголос · Piper активен</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Robotic fallback · espeak-ng active</source>
+        <translation>Робоголос · espeak-ng активен</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>OS fallback · System speech active</source>
+        <translation>Системный · Активен</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Unavailable · No engine found</source>
+        <translation>Недоступно · Нет движка</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Installed Piper languages: %1</source>
+        <translation>Установленные языки Piper: %1</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>%1 (%2 · %3)</source>
+        <translation>%1 (%2 · %3)</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Installed Piper voices: %1</source>
+        <translation>Установленные голоса Piper: %1</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Looking for voices…</source>
+        <translation>Поиск голосов…</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>No program that plays sound was found. Install pw-play (pipewire) or paplay (pulseaudio-utils).</source>
+        <translation>Не найдена программа для воспроизведения звука. Установите pw-play (pipewire) или paplay (pulseaudio-utils).</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Choose a preset below or enter the address of your speech server.</source>
+        <translation>Выберите пресет ниже или введите адрес сервера речи.</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>espeak-ng speaks: fast and clear, but robotic. Choose Piper or a speech server for natural voices.</source>
+        <translation>Озвучивает espeak-ng: быстро и чётко, но роботизированно. Выберите Piper или сервер речи для естественного звучания.</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Piper speaks %1 locally with natural neural voices. Other languages need a voice file of their own.</source>
+        <translation>Piper озвучивает %1 локально естественными нейроголосами. Для других языков нужны отдельные файлы голосов.</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Piper speaks %1 with natural neural voices, and espeak-ng falls back for every other language.</source>
+        <translation>Piper озвучивает %1 естественными нейроголосами, а для остальных языков используется espeak-ng.</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Voice files were found, but not the piper-tts program. Install piper-tts (note: /usr/bin/piper is the gaming mouse tool).</source>
+        <translation>Файлы голосов найдены, но программа piper-tts отсутствует. Установите piper-tts (примечание: /usr/bin/piper — утилита для игровых мышей).</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>piper-tts is ready, but no voice files are installed yet. Download a curated voice below or choose an existing folder.</source>
+        <translation>piper-tts готов, но файлы голосов ещё не установлены. Скачайте голос ниже или укажите папку с моделями.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Piper needs the piper-tts program and a voice file for each language. Download curated voices below.</source>
+        <translation>Для Piper нужна программа piper-tts и файлы голосов для нужных языков. Скачайте готовые голоса ниже.</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>espeak-ng speaks: clear, but robotic. For natural offline speech, install piper-tts and download a neural voice below.</source>
+        <translation>Озвучивает espeak-ng: чётко, но роботизированно. Для естественной офлайн-речи установите piper-tts и скачайте нейроголос ниже.</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Nothing here can speak yet. Install espeak-ng (for transcriptions) and piper-tts (for natural local voices).</source>
+        <translation>Пока ничего не может озвучивать текст. Установите espeak-ng (для транскрипции) и piper-tts (для естественных локальных голосов).</translation>
+    </message>
+    <message>
+        <location line="+31"/>
+        <source>Piper · Neural local</source>
+        <translation>Piper · Нейроголос локально</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Speech server · Cloud / local API</source>
+        <translation>Сервер речи · Облако / локальный API</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>espeak-ng · Robotic fallback</source>
+        <translation>espeak-ng · Робоголос</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>System speech · OS fallback</source>
+        <translation>Системный синтез · ОС</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Automatic prefers a natural local Piper voice for the language, then falls back to espeak-ng, then System speech. It never sends text to a speech server automatically.</source>
+        <translation>Автоматически выбирает естественный локальный голос Piper для языка, затем espeak-ng, затем системный синтез. Никогда не отправляет текст на сервер речи автоматически.</translation>
+    </message>
+    <message>
+        <location line="+16"/>
+        <location line="+307"/>
+        <source>Test voice</source>
+        <translation>Проверить</translation>
+    </message>
+    <message>
+        <location line="-305"/>
+        <source>Plays a sample sentence at normal speed with the choices on this page, before you save them.</source>
+        <translation>Произносит пробную фразу с обычной скоростью по настройкам на этой странице, ещё до сохранения.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <location line="+306"/>
+        <source>Test %1</source>
+        <translation>Тест %1</translation>
+    </message>
+    <message>
+        <location line="-303"/>
+        <source>Plays the sample sentence slowly at the selected slow speed.</source>
+        <translation>Произносит пробную фразу медленно с выбранной скоростью.</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Looks again for installed speech programs and Piper voices.</source>
+        <translation>Повторно ищет установленные синтезаторы речи и голоса Piper.</translation>
+    </message>
+    <message>
+        <location line="+19"/>
+        <source>British (UK)</source>
+        <translation>Брит. (UK)</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>British English (en-GB) for English without a region.</source>
+        <translation>Британский английский (en-GB) для английского без указания региона.</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>British English</source>
+        <translation>Британский английский</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>American (US)</source>
+        <translation>Амер. (US)</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>American English (en-US) for English without a region.</source>
+        <translation>Американский английский (en-US) для английского без указания региона.</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>American English</source>
+        <translation>Американский английский</translation>
+    </message>
+    <message>
+        <location line="+305"/>
+        <source>%1 · %2 · %3 · %4</source>
+        <translation>%1 · %2 · %3 · %4</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <location line="+49"/>
+        <source>Download</source>
+        <translation>Скачать</translation>
+    </message>
+    <message>
+        <location line="-15"/>
+        <source>Fewer languages</source>
+        <translation>Скрыть остальные</translation>
+    </message>
+    <message>
+        <location line="+23"/>
+        <source>%1 %2% (%3 / %4)</source>
+        <translation>%1 %2% (%3 / %4)</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <location line="+4"/>
+        <source>Downloading…</source>
+        <translation>Загрузка…</translation>
+    </message>
+    <message>
+        <source>Enter the address of the speech server.</source>
+        <translation type="vanished">Введите адрес речевого сервера.</translation>
+    </message>
+    <message>
+        <location line="-501"/>
+        <source>Your speech server speaks. A word is asked for once, then its sound is kept on this computer.</source>
+        <translation>Говорит ваш речевой сервер. Слово запрашивается один раз, потом его звук хранится на этом компьютере.</translation>
+    </message>
+    <message>
+        <source>espeak-ng speaks: clear, but robotic.</source>
+        <translation type="vanished">Говорит espeak-ng: разборчиво, но как робот.</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>espeak-ng was not found. Install the package espeak-ng.</source>
+        <translation>espeak-ng не найден. Установите пакет espeak-ng.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The speech service of your system speaks, with the voice that is set there.</source>
+        <translation>Говорит речевая служба системы тем голосом, который в ней выбран.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>spd-say was not found. Install speech-dispatcher.</source>
+        <translation>spd-say не найден. Установите speech-dispatcher.</translation>
+    </message>
+    <message>
+        <source>Piper speaks %1. Other languages need a voice file of their own.</source>
+        <translation type="vanished">Piper говорит на языках: %1. Другим языкам нужен свой файл голоса.</translation>
+    </message>
+    <message>
+        <source>Piper speaks %1, and espeak-ng every other language.</source>
+        <translation type="vanished">Piper говорит на языках: %1, на остальных — espeak-ng.</translation>
+    </message>
+    <message>
+        <source>Piper needs its program (piper-tts) and a voice file for each language in the folder below.</source>
+        <translation type="vanished">Для Piper нужны программа (piper-tts) и файл голоса для каждого языка в папке ниже.</translation>
+    </message>
+    <message>
+        <source>Voice files were found, but not the program. Install piper-tts.</source>
+        <translation type="vanished">Файлы голосов найдены, а программа — нет. Установите piper-tts.</translation>
+    </message>
+    <message>
+        <source>Piper was found, but no voice files are in the folder below. Put a voice file (*.onnx and *.onnx.json) there.</source>
+        <translation type="vanished">Piper найден, но в папке ниже нет файлов голосов. Положите туда файлы голоса (*.onnx и *.onnx.json).</translation>
+    </message>
+    <message>
+        <source>espeak-ng speaks: clear, but robotic. For natural voices install Piper (piper-tts) and put a voice file for each language into the folder below.</source>
+        <translation type="vanished">Говорит espeak-ng: разборчиво, но как робот. Для естественных голосов установите Piper (piper-tts) и положите файл голоса для каждого языка в папку ниже.</translation>
+    </message>
+    <message>
+        <location line="+23"/>
+        <source>The speech service of your system speaks. Install espeak-ng for clearer slow speech.</source>
+        <translation>Говорит речевая служба системы. Установите espeak-ng, чтобы медленная речь была разборчивее.</translation>
+    </message>
+    <message>
+        <source>Nothing here can speak yet. Install the package espeak-ng: it speaks and writes the transcriptions.</source>
+        <translation type="vanished">Говорить пока нечему. Установите пакет espeak-ng: он говорит и пишет транскрипции.</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Transcriptions follow the rules of espeak-ng, also when another voice speaks. They can be wrong for names and rare words, and languages with unreliable rules have none.</source>
+        <translation>Транскрипции составлены по правилам espeak-ng, даже когда говорит другой голос. В именах и редких словах они могут ошибаться, а у языков с ненадёжными правилами их нет.</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Transcriptions need espeak-ng, which was not found.</source>
+        <translation>Для транскрипций нужен espeak-ng, а он не найден.</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Pronunciation</source>
+        <translation>Произношение</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Show how a word is pronounced</source>
+        <translation>Показывать, как произносится слово</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Beside a word in the quick popup and the translator: its transcription, buttons to hear it at normal speed and slowly, and “Say it”, which shows what is understood when you say it yourself.</source>
+        <translation>Рядом со словом во всплывающем окне и в переводчике: транскрипция, кнопки, чтобы услышать его с обычной скоростью и медленно, и «Сказать» — покажет, что расслышано, когда слово говорите вы.</translation>
+    </message>
+    <message>
+        <source>System speech</source>
+        <translation type="vanished">Речь системы</translation>
+    </message>
+    <message>
+        <source>Speech server</source>
+        <translation type="vanished">Речевой сервер</translation>
+    </message>
+    <message>
+        <source>Automatic takes a Piper voice for the language, then espeak-ng, then the speech service of your system. It never takes the speech server.</source>
+        <translation type="vanished">«Автоматически» берёт голос Piper для языка, затем espeak-ng, затем речевую службу системы. Речевой сервер так никогда не выбирается.</translation>
+    </message>
+    <message>
+        <location line="+20"/>
+        <source>Voice</source>
+        <translation>Голос</translation>
+    </message>
+    <message>
+        <source>Try the voice</source>
+        <translation type="vanished">Проверить голос</translation>
+    </message>
+    <message>
+        <source>Says a sentence with the choices on this page, before you save them.</source>
+        <translation type="vanished">Произносит фразу с выбранными здесь настройками ещё до сохранения.</translation>
+    </message>
+    <message>
+        <source>Looks again for the programs and voices.</source>
+        <translation type="vanished">Снова ищет программы и голоса.</translation>
+    </message>
+    <message>
+        <location line="+92"/>
+        <source>The folder with the voice files of Piper: *.onnx with *.onnx.json beside it.</source>
+        <translation>Папка с файлами голосов Piper: *.onnx и рядом *.onnx.json.</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <location line="+4"/>
+        <source>Piper voices</source>
+        <translation>Голоса Piper</translation>
+    </message>
+    <message>
+        <location line="-1"/>
+        <source>Choose a Piper voice; the others are taken from its folder</source>
+        <translation>Выберите голос Piper; остальные берутся из его папки</translation>
+    </message>
+    <message>
+        <location line="+16"/>
+        <source>Install piper-tts without root (for example via uv or pipx into ~/.local/bin/piper-tts). Note: /usr/bin/piper is the gaming mouse tool, not speech synthesis.</source>
+        <translation>Установите piper-tts без root (например через uv или pipx в ~/.local/bin/piper-tts). Примечание: /usr/bin/piper — утилита для игровых мышей, а не синтезатор речи.</translation>
+    </message>
+    <message>
+        <location line="+11"/>
+        <source>Curated neural voices (verified HTTPS downloads from rhasspy/piper-voices):</source>
+        <translation>Подборка нейросетевых голосов (проверенная загрузка по HTTPS из rhasspy/piper-voices):</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <location line="+262"/>
+        <source>More languages…</source>
+        <translation>Другие языки…</translation>
+    </message>
+    <message>
+        <location line="-239"/>
+        <source>The words and sentences you listen to are sent to this server. It can be on this computer or online: any with an OpenAI-compatible /audio/speech.</source>
+        <translation>Слова и предложения, которые вы слушаете, отправляются на этот сервер. Он может быть на этом компьютере или в интернете: подойдёт любой с совместимым с OpenAI /audio/speech.</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Kokoro-82M</source>
+        <translation>Kokoro-82M</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Fill settings for a local Kokoro-82M OpenAI-compatible server (http://127.0.0.1:8880/v1).</source>
+        <translation>Заполнить настройки для локального сервера Kokoro-82M (http://127.0.0.1:8880/v1).</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>OpenAI TTS</source>
+        <translation>OpenAI TTS</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Fill settings for OpenAI&apos;s cloud speech API (https://api.openai.com/v1).</source>
+        <translation>Заполнить настройки для облачного API речи OpenAI (https://api.openai.com/v1).</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Custom</source>
+        <translation>Свой</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Configure any custom OpenAI-compatible /v1/audio/speech endpoint.</source>
+        <translation>Настроить любой совместимый с OpenAI сервер /v1/audio/speech.</translation>
+    </message>
+    <message>
+        <location line="+13"/>
+        <source>Server address</source>
+        <translation>Адрес сервера</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Voice name</source>
+        <translation>Имя голоса</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Only if the server asks for one</source>
+        <translation>Только если сервер его требует</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Store</source>
+        <translation>Сохранить</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>A key is stored in a private file on this computer.</source>
+        <translation>Ключ хранится в закрытом файле на этом компьютере.</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Key</source>
+        <translation>Ключ</translation>
+    </message>
+    <message>
+        <source>British</source>
+        <translation type="vanished">Британский</translation>
+    </message>
+    <message>
+        <source>American</source>
+        <translation type="vanished">Американский</translation>
+    </message>
+    <message>
+        <source>For English whose region is not known.</source>
+        <translation type="vanished">Для английского, вариант которого неизвестен.</translation>
+    </message>
+    <message>
+        <location line="-148"/>
+        <source>English accent</source>
+        <translation>Английский акцент</translation>
+    </message>
+    <message>
+        <location line="+17"/>
+        <source>Slow speed</source>
+        <translation>Медленная скорость</translation>
+    </message>
+    <message>
+        <location line="+149"/>
+        <source>Say a looked-up word when I press Enter</source>
+        <translation>Произносить найденное слово по нажатию Enter</translation>
+    </message>
+    <message>
+        <location line="+49"/>
+        <source>Kokoro-82M (local): run docker run -p 127.0.0.1:8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu:latest. Voices: bf_emma (UK) or af_heart (US). No API key needed.</source>
+        <translation>Kokoro-82M (локально): запустите docker run -p 127.0.0.1:8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu:latest. Голоса: bf_emma (UK) или af_heart (US). Ключ API не нужен.</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>OpenAI TTS (cloud): requires an OpenAI API key stored below. Models: tts-1, tts-1-hd, gpt-4o-mini-tts; voices: alloy, nova, shimmer.</source>
+        <translation>OpenAI TTS (облако): требуется ключ OpenAI API ниже. Модели: tts-1, tts-1-hd, gpt-4o-mini-tts; голоса: alloy, nova, shimmer.</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Custom OpenAI-compatible /v1/audio/speech endpoint. Remote servers must use HTTPS; HTTP is allowed for localhost only.</source>
+        <translation>Свой сервер, совместимый с OpenAI /v1/audio/speech. Удалённые серверы требуют HTTPS; HTTP разрешён только для localhost.</translation>
+    </message>
+    <message>
+        <location line="+13"/>
+        <source>%1 (no voices)</source>
+        <translation>%1 (нет голосов)</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <location line="+4"/>
+        <source>%1 (not found)</source>
+        <translation>%1 (не найдено)</translation>
+    </message>
+    <message>
+        <location line="+11"/>
+        <location line="+3"/>
+        <source>Loading…</source>
+        <translation>Загрузка…</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>“Say it” uses %1, the speech recognizer of Dictation.</source>
+        <translation>«Сказать» использует %1 — распознавание речи из диктовки.</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>“Say it” is not offered: %1</source>
+        <translation>Кнопки «Сказать» нет: %1</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>“Say it” uses the speech recognizer of Dictation.</source>
+        <translation>«Сказать» использует распознавание речи из диктовки.</translation>
     </message>
 </context>
 </TS>

@@ -12,6 +12,7 @@ mkdir -p build/tools "$dist"
 # inside Ranslator. Set RANSLATOR_WEBENGINE=0 for a smaller bundle without Chromium (the panel
 # still opens with an Open in browser card).
 export RANSLATOR_WEBENGINE="${RANSLATOR_WEBENGINE:-1}"
+export RANSLATOR_ULTIMATE="${RANSLATOR_ULTIMATE:-1}"
 cargo build --release --locked
 file="$repo/build/tools/linuxdeploy-$arch.AppImage"
 python3 - "$file" <<'FETCH_TOOL'

@@ -18,6 +18,10 @@ disabling, and Shell restarts without restarting the app. Disable with
 `gnome-extensions disable ranslator@ranslator.local`, or remove with
 `gnome-extensions uninstall ranslator@ranslator.local`.
 
+Run the installer again after an update of Ranslator that brings a new shortcut, such
+as **Look up a word** (version 3): an older companion ignores actions it does not know.
+`gnome-extensions info ranslator@ranslator.local` shows the installed version.
+
 ## Capabilities and limits
 
 - GNOME 46 has been exercised in a real nested Wayland compositor with a native GTK4

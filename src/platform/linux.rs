@@ -63,6 +63,14 @@ pub fn watch_selection(
                     if initial.insert(clipboard) {
                         continue;
                     }
+                    // Passwords copied from a QR code or a password manager are not text to
+                    // translate: they must not reach a translation provider.
+                    if mime_types
+                        .iter()
+                        .any(|mime| mime == "x-kde-passwordManagerHint")
+                    {
+                        continue;
+                    }
                     let Some(mime) = select_mime_type(mime_types, MimeType::Text) else {
                         continue;
                     };

@@ -23,6 +23,8 @@ pkgbase = ranslator-bin
 	optdepends = xdg-desktop-portal: desktop capture and shortcuts with a compatible portal backend
 	optdepends = at-spi2-core: selected text from accessible applications
 	optdepends = ollama: local AI translation models
+	optdepends = espeak-ng: Listen, and transcriptions of words
+	optdepends = piper-tts: natural offline voices for Listen
 	provides = ranslator=0.2.0
 	conflicts = ranslator
 	options = !strip

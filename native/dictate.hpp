@@ -1,11 +1,50 @@
 #pragma once
-// Dictation internals exposed for regression tests. The mode's public entry points are declared
-// in modes.hpp.
+// What else uses the microphone (the word row's "Say it", words.hpp), and Dictation internals
+// exposed for regression tests. The mode's public entry points are declared in modes.hpp.
+#include <QObject>
 #include <QStringList>
+#include <functional>
+#include <memory>
 
 class QWidget;
 
 namespace Dictation {
+// Records one spoken word: Dictation's recorder and its way to tell speech from the room, without
+// its pill and without a transcription. It stops by itself after a pause or at its longest time.
+// Of a cancelled recording nothing is kept.
+class Clip : public QObject {
+  public:
+    explicit Clip(QObject *parent = nullptr);
+    ~Clip() override;
+    // Each start() ends with one of these two, unless it is cancelled. `finished` gives a private
+    // WAV file, which the receiver deletes. `failed` gives a sentence for the person and the
+    // recorder's own words for a tooltip; the sentence is empty when there is nothing to explain
+    // (Dictation took the microphone, or it was stopped before anything was said).
+    std::function<void(const QString &path)> finished;
+    std::function<void(const QString &message, const QString &detail)> failed;
+    // The level for a meter (0..1), twenty times a second once the microphone is open.
+    std::function<void(qreal level)> level;
+
+    void start(int longestMs, int silenceMs);
+    // Ends it now, with what was said so far.
+    void finish();
+    void cancel();
+    bool isRecording() const;
+
+    class Impl;
+
+  private:
+    std::unique_ptr<Impl> impl;
+};
+// What understands speech here, as Dictation last found it: its name, or why there is none. Both
+// are empty while that is not known. Asks the core again when the answer is missing or old.
+struct Recognizer {
+    QString name, problem;
+};
+Recognizer recognizer();
+// `changed` runs after each answer of the core, for as long as `owner` exists.
+void whenRecognizerChanges(QObject *owner, std::function<void()> changed);
+
 // Replaces the microphone recorder with a command that writes raw 16 kHz mono s16le PCM to
 // stdout. An empty list restores automatic selection.
 void setRecorderCommand(const QStringList &argv);

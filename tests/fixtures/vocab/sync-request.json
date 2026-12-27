@@ -1,0 +1,21 @@
+{
+  "client_id": "ranslator-7c1f0e52",
+  "cursor": 0,
+  "words": [
+    {
+      "id": "5f0c1b7e-3a52-4d0e-9c1f-7a2b6d8e4f10",
+      "term": "ubiquitous",
+      "translation": "повсюдний",
+      "source_lang": "en",
+      "target_lang": "uk",
+      "context_sentence": "Smartphones have become ubiquitous in everyday life.",
+      "source_app": "ranslator",
+      "created_at": "2026-12-25T22:10:00Z",
+      "updated_at": "2026-12-25T22:10:00Z"
+    },
+    { "id": "c2d1a9b4-6f30-4b8e-8a75-1e9d0c3b7f21", "translation": "стійкий", "updated_at": "2026-12-25T22:11:30Z" }
+  ],
+  "reviews": [
+    { "id": "0a8f6c1e-93d2-4f5b-8f0a-2f6f0f7f1c55", "word_id": "5f0c1b7e-3a52-4d0e-9c1f-7a2b6d8e4f10", "rating": "good", "reviewed_at": "2026-12-26T07:31:12Z" }
+  ]
+}

@@ -18,10 +18,12 @@
 #include "modes.hpp"
 #include "placement.hpp"
 
+#include <QAccessible>
 #include <QtWidgets>
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <utility>
 
 #ifdef HAVE_QT_MULTIMEDIA
 #include <QAudioFormat>
@@ -116,6 +118,30 @@ qreal rms(const char *data, qsizetype bytes) {
 }
 // A level on the meter's 0..1 scale: -58 dBFS and below is empty, -8 dBFS is full.
 qreal meterLevel(qreal level) { return (20 * std::log10(std::max<qreal>(level, 1e-5)) + 58) / 50; }
+
+// Tells speech from the room and finds the pause after it, from the levels of short windows.
+struct SpeechLevel {
+    // The quietest level is the room; the loudest is the speaker.
+    qreal floor = 1, smoothed = 0, peak = 0;
+    bool heard = false;
+    qint64 quietSince = -1;
+
+    // `now`: how much has been recorded, in milliseconds.
+    void measure(qreal level, qint64 now) {
+        // Speech is anything well above the room, and a pause is a return to near the room.
+        floor = std::min(floor * 1.01 + 1e-5, std::max<qreal>(level, 1e-4));
+        smoothed = smoothed * .6 + level * .4;
+        peak = std::max(peak, smoothed);
+        heard = heard || peak > std::max<qreal>(floor * 4, .012);
+        if (smoothed > std::max({peak * .15, floor * 2.5, .006}))
+            quietSince = -1;
+        else if (quietSince < 0)
+            quietSince = now;
+    }
+    bool paused(qint64 now, int silenceMs) const {
+        return heard && quietSince >= 0 && now - quietSince >= silenceMs;
+    }
+};
 
 QString noRecorderMessage() {
     return UiText::tr("No microphone recorder was found. Install PipeWire's pw-record "
@@ -395,8 +421,10 @@ class MicButton : public GlassButton {
     // `state`: idle, recording, transcribing or setup (with `problem`).
     void describe(const QString &state, const QString &problem) {
         setProperty("dictation", state);
-        setAccessibleName(state == "recording" ? UiText::tr("Stop dictation")
-                                               : UiText::tr("Dictate"));
+        setAccessibleName(state == "recording"      ? UiText::tr("Stop dictation")
+                          : state == "transcribing" ? UiText::tr("Transcribing…")
+                          : state == "setup"        ? UiText::tr("Dictation needs setup")
+                                                    : UiText::tr("Dictate"));
         QString tip;
         if (state == "recording")
             tip = UiText::tr("Listening. Press to stop and transcribe now.");
@@ -563,6 +591,8 @@ class Pill : public GlassWindow {
     QLabel *title, *hint, *elapsed;
     LevelMeter *meter;
     QWidget *actions;
+    QVBoxLayout *actionRows = nullptr;
+    QHBoxLayout *actionRow1 = nullptr, *actionRow2 = nullptr;
     QPushButton *stopButton, *cancelButton, *retryButton, *settingsButton;
     std::function<void()> stop, cancel, retry, settings, left;
     // A layer-shell surface (floating on Plasma Wayland).
@@ -608,9 +638,17 @@ class Pill : public GlassWindow {
         column->addWidget(hint);
         actions = new QWidget;
         actions->setObjectName("dictationActions");
-        auto *actionRow = new QHBoxLayout(actions);
-        actionRow->setContentsMargins(0, 8, 0, 0);
-        actionRow->setSpacing(6);
+        actionRows = new QVBoxLayout(actions);
+        actionRows->setContentsMargins(0, 8, 0, 0);
+        actionRows->setSpacing(0);
+        actionRow1 = new QHBoxLayout;
+        actionRow1->setContentsMargins(0, 0, 0, 0);
+        actionRow1->setSpacing(6);
+        actionRow2 = new QHBoxLayout;
+        actionRow2->setContentsMargins(0, 0, 0, 0);
+        actionRow2->setSpacing(6);
+        actionRows->addLayout(actionRow1);
+        actionRows->addLayout(actionRow2);
         stopButton = new GlassButton(UiText::tr("Stop"));
         stopButton->setObjectName("primary");
         stopButton->setAccessibleName(UiText::tr("Stop and transcribe"));
@@ -624,9 +662,9 @@ class Pill : public GlassWindow {
         cancelButton->setObjectName("dictationCancel");
         for (auto *button : {stopButton, retryButton, settingsButton, cancelButton}) {
             button->setFixedHeight(30);
-            actionRow->addWidget(button);
+            actionRow1->addWidget(button);
         }
-        actionRow->addStretch();
+        actionRow1->addStretch();
         column->addWidget(actions);
         layout->addLayout(column, 1);
         // A click must not move focus out of the text being dictated into; Tab still reaches
@@ -650,6 +688,7 @@ class Pill : public GlassWindow {
     void showActions(bool stopping, bool retrying, bool setup, const QString &dismiss) {
         stopButton->setVisible(stopping);
         retryButton->setVisible(retrying);
+        retryButton->setEnabled(true);
         retryButton->setText(setup ? UiText::tr("Check again") : UiText::tr("Try again"));
         retryButton->setAccessibleName(retryButton->text());
         settingsButton->setVisible(retrying && bool(Modes::host().openSettings));
@@ -664,6 +703,46 @@ class Pill : public GlassWindow {
                                      ? QString()
                                      : UiText::tr("Stop without using what you said"));
         actions->setVisible(stopping || retrying || !dismiss.isEmpty());
+    }
+    void arrangeActions(int column) {
+        if (!actions->isVisibleTo(this))
+            return;
+        QList<QPushButton *> row1, row2;
+        int used = 0;
+        const int gap = actionRow1->spacing();
+        for (auto *button : {stopButton, retryButton, settingsButton, cancelButton}) {
+            if (!button->isVisibleTo(actions))
+                continue;
+            button->ensurePolished();
+            const int wide = button->sizeHint().width();
+            if (!row1.isEmpty() && used + gap + wide > column)
+                row2 << button;
+            else {
+                used += (row1.isEmpty() ? 0 : gap) + wide;
+                row1 << button;
+            }
+        }
+        const auto clear = [](QHBoxLayout *row) {
+            while (auto *item = row->takeAt(0))
+                delete item;
+        };
+        clear(actionRow1);
+        clear(actionRow2);
+        for (auto *button : row1)
+            actionRow1->addWidget(button);
+        actionRow1->addStretch();
+        for (auto *button : row2)
+            actionRow2->addWidget(button);
+        if (!row2.isEmpty())
+            actionRow2->addStretch();
+        actionRows->setSpacing(row2.isEmpty() ? 0 : 6);
+    }
+    void announce(const QString &headline, const QString &detail = {}) {
+        const auto spoken = detail.isEmpty() ? headline : headline + " " + detail;
+        title->setAccessibleName(spoken);
+        setAccessibleDescription(spoken);
+        QAccessibleEvent event(title, QAccessible::Alert);
+        QAccessible::updateAccessibility(&event);
     }
     void setHint(const QString &text, const QString &detail = {}) {
         hint->setText(text);
@@ -692,6 +771,7 @@ class Pill : public GlassWindow {
         showActions(true, false, false, UiText::tr("Cancel"));
         stopButton->setEnabled(true);
         place();
+        announce(title->text());
     }
     void transcribing(const QString &engine, bool escape) {
         look = Look::Transcribing;
@@ -704,6 +784,7 @@ class Pill : public GlassWindow {
         meter->active = false;
         showActions(false, false, false, UiText::tr("Cancel"));
         place();
+        announce(title->text());
     }
     void translating(const QString &transcript) {
         look = Look::Translating;
@@ -713,6 +794,7 @@ class Pill : public GlassWindow {
         meter->active = false;
         showActions(false, false, false, UiText::tr("Cancel"));
         place();
+        announce(title->text());
     }
     // Where the text went; `text` is shown under it when it is not visible elsewhere.
     void done(const QString &message, const QString &text) {
@@ -725,6 +807,7 @@ class Pill : public GlassWindow {
         dot->update();
         showActions(false, false, false, {});
         place();
+        announce(message, text);
     }
     // `message` is a sentence for people; `detail` is the engine's or recorder's own words,
     // which help with support but are never the headline.
@@ -738,6 +821,7 @@ class Pill : public GlassWindow {
         dot->update();
         showActions(false, true, false, UiText::tr("Close"));
         place();
+        announce(title->text(), message);
     }
     // Speech to text cannot work yet: no engine or no recorder. Nothing was recorded.
     void setup(const QString &problem) {
@@ -750,6 +834,7 @@ class Pill : public GlassWindow {
         dot->update();
         showActions(false, true, true, UiText::tr("Close"));
         place();
+        announce(title->text(), problem);
     }
     // Shows the parts of the current look in at most `maximum` pixels: the text wraps, and a
     // narrow pill gets a shorter level meter.
@@ -770,6 +855,7 @@ class Pill : public GlassWindow {
             titleWidth -= elapsed->width() + 8;
         title->setFixedWidth(std::max(80, titleWidth));
         hint->setFixedWidth(column);
+        arrangeActions(column);
         // Measures and resizes once, without a relayout of the window the pill is docked in
         // for every nested layout: activation resizes this SetFixedSize pill, which relayouts
         // that window, and that relayout would place the pill again.
@@ -902,6 +988,9 @@ class WrappedBox : public QWidget {
 
 // ----- Session ---------------------------------------------------------------------------
 
+// Ends the recording of a single word (Clip), if there is one.
+std::function<void()> endClip;
+
 enum class State { Idle, Recording, Transcribing, Translating, Failed, Setup };
 
 struct Session : QObject {
@@ -911,10 +1000,9 @@ struct Session : QObject {
     QByteArray pcm;
     QElapsedTimer clock;
     QTimer tick;
-    qint64 quietSince = -1;
-    bool heardSpeech = false, stopOnSilence = true, stopQueued = false, escape = false;
+    SpeechLevel speech;
+    bool stopOnSilence = true, stopQueued = false, escape = false;
     int silenceMs = 1500, maxSeconds = 120;
-    qreal floor = 1, smoothed = 0, peak = 0;
     int request = 0, doneShown = 0;
     // A floating failure whose time ran out under the pointer; it goes once the pointer leaves.
     int lingering = -1;
@@ -922,6 +1010,8 @@ struct Session : QObject {
     // Where the text goes: translator, popup, copy_transcript or copy_translation.
     QString destination = "translator";
     Readiness readiness;
+    // Told after each `dictate_engines` reply (whenRecognizerChanges).
+    QList<QPair<QPointer<QObject>, std::function<void()>>> watchers;
     QPointer<QLabel> engineStatus;
     // The window whose microphone button started the dictation, and the one the pill is in.
     QPointer<QWidget> origin, dockedIn;
@@ -987,7 +1077,9 @@ struct Session : QObject {
             pill->cancel = [this] { cancel(); };
             pill->retry = [this] {
                 if (state == State::Setup) {
+                    pill->retryButton->setEnabled(false);
                     pill->title->setText(UiText::tr("Checking…"));
+                    pill->announce(pill->title->text());
                     checkEngines(true);
                     return;
                 }
@@ -1134,6 +1226,9 @@ struct Session : QObject {
                 pill->setup(problem);
         }
         setButtons();
+        watchers.removeIf([](const auto &watcher) { return !watcher.first; });
+        for (const auto &[owner, changed] : std::as_const(watchers))
+            changed();
     }
     // Where the text of this dictation goes: into the window whose microphone was pressed,
     // the active translator, or as "After dictation" says for the shortcut and the tray.
@@ -1175,12 +1270,10 @@ struct Session : QObject {
         maxSeconds = maximumSeconds(config);
         pcm.clear();
         transcript.clear();
-        heardSpeech = false;
+        speech = {};
         stopQueued = false;
-        quietSince = -1;
-        floor = 1;
-        smoothed = 0;
-        peak = 0;
+        if (endClip)
+            std::exchange(endClip, nullptr)();
         recorder = std::make_unique<Recorder>();
         recorder->data = [this](const char *data, qsizetype size) { consume(data, size); };
         recorder->failed = [this](QString message, QString detail) {
@@ -1211,21 +1304,11 @@ struct Session : QObject {
         }
     }
     void measure(qreal level) {
-        // The quietest level is the room; the loudest is the speaker. Speech is anything well
-        // above the room, and a pause is a return to near the room for `silenceMs`.
-        floor = std::min(floor * 1.01 + 1e-5, std::max<qreal>(level, 1e-4));
-        smoothed = smoothed * .6 + level * .4;
-        peak = std::max(peak, smoothed);
-        if (pill)
-            pill->meter->push(meterLevel(smoothed));
         const qint64 now = pcm.size() * 1000 / bytesPerSecond;
-        heardSpeech = heardSpeech || peak > std::max<qreal>(floor * 4, .012);
-        if (smoothed > std::max({peak * .15, floor * 2.5, .006}))
-            quietSince = -1;
-        else if (quietSince < 0)
-            quietSince = now;
-        if (stopOnSilence && heardSpeech && quietSince >= 0 && now - quietSince >= silenceMs &&
-            !stopQueued) {
+        speech.measure(level, now);
+        if (pill)
+            pill->meter->push(meterLevel(speech.smoothed));
+        if (stopOnSilence && speech.paused(now, silenceMs) && !stopQueued) {
             stopQueued = true;
             QTimer::singleShot(0, this, [this] { finish(); });
         }
@@ -1274,12 +1357,14 @@ struct Session : QObject {
             directory = QDir::tempPath();
         path = QDir(directory).filePath(QString("dictation-%1.wav").arg(++request));
         QFile file(path);
-        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate) || file.write(wav(pcm)) < 0) {
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate) ||
+            !file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner) ||
+            file.write(wav(pcm)) < 0) {
+            file.remove();
             fail(UiText::tr("The recording could not be saved in %1.").arg(directory));
             return;
         }
         file.close();
-        file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
         pcm.clear();
         // The engine the last check found; the controller names the one that runs.
         pill->transcribing(readiness.ready ? engineName(readiness.active) : QString(), escape);
@@ -1513,7 +1598,10 @@ class MicrophoneTest : public QWidget {
     bool running() const { return bool(recorder); }
     void say(const QString &text) {
         result->setText(text);
+        result->setAccessibleName(text);
         updateGeometry();
+        QAccessibleEvent event(result, QAccessible::Alert);
+        QAccessible::updateAccessibility(&event);
     }
     void start() {
         if (isBusy()) {
@@ -1594,6 +1682,158 @@ class MicrophoneTest : public QWidget {
 };
 
 } // namespace
+
+// ----- One word --------------------------------------------------------------------------
+
+class Clip::Impl {
+  public:
+    Clip *clip;
+    std::unique_ptr<Recorder> recorder;
+    QByteArray pcm;
+    SpeechLevel speech;
+    QElapsedTimer clock;
+    QTimer longest;
+    int silenceMs = 0, saved = 0;
+    bool stopQueued = false;
+
+    explicit Impl(Clip *clip) : clip(clip) {
+        longest.setSingleShot(true);
+        QObject::connect(&longest, &QTimer::timeout, clip, [this] { finish(); });
+    }
+    ~Impl() { drop(); }
+    void start(int longestMs, int silence) {
+        drop();
+        if (isBusy()) {
+            fail(UiText::tr("Finish the dictation first."));
+            return;
+        }
+        if (const auto problem = Recorder::problem(); !problem.isEmpty()) {
+            fail(problem);
+            return;
+        }
+        if (endClip)
+            std::exchange(endClip, nullptr)();
+        endClip = [this] {
+            drop();
+            fail({});
+        };
+        pcm.clear();
+        speech = {};
+        silenceMs = silence;
+        stopQueued = false;
+        recorder = std::make_unique<Recorder>();
+        recorder->data = [this](const char *data, qsizetype size) { consume(data, size); };
+        recorder->failed = [this](QString message, QString detail) {
+            drop();
+            fail(message, detail);
+        };
+        clock.start();
+        longest.start(longestMs);
+        if (const auto error = recorder->start(); !error.isEmpty()) {
+            drop();
+            fail(error);
+        }
+    }
+    void consume(const char *data, qsizetype size) {
+        // 50 ms windows of audio time, as in Session.
+        constexpr qsizetype window = bytesPerSecond / 20;
+        for (qsizetype offset = 0; offset < size && !stopQueued; offset += window) {
+            const auto length = std::min(window, size - offset);
+            pcm.append(data + offset, length);
+            const qint64 now = pcm.size() * 1000 / bytesPerSecond;
+            speech.measure(rms(data + offset, length), now);
+            if (clip->level)
+                clip->level(std::clamp(meterLevel(speech.smoothed), 0.0, 1.0));
+            if (speech.paused(now, silenceMs)) {
+                stopQueued = true;
+                QTimer::singleShot(0, clip, [this] { finish(); });
+            }
+        }
+    }
+    void finish() {
+        if (!recorder)
+            return;
+        const auto lasted = clock.elapsed();
+        recorder->stop();
+        drop();
+        const auto sound = std::exchange(pcm, {});
+        // Pressed twice: the person thought better of it.
+        if (lasted < 500 && !speech.heard) {
+            fail({});
+            return;
+        }
+        if (sound.size() < bytesPerSecond / 4) {
+            fail(UiText::tr("The microphone sent no sound. Check the input device in "
+                            "your sound settings."));
+            return;
+        }
+        if (speech.peak < .012) {
+            fail(UiText::tr("Only silence was heard. Speak louder, or check the "
+                            "input device and its volume in your sound settings."));
+            return;
+        }
+        const auto &host = Modes::host();
+        QString directory = host.temporaryDirectory ? host.temporaryDirectory() : QString();
+        if (directory.isEmpty())
+            directory = QDir::tempPath();
+        static int number = 0;
+        QFile file(QDir(directory).filePath(
+            QString("word-%1-%2.wav").arg(QCoreApplication::applicationPid()).arg(++number)));
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate) ||
+            !file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner) ||
+            file.write(wav(sound)) < 0) {
+            file.remove();
+            fail(UiText::tr("The recording could not be saved in %1.").arg(directory));
+            return;
+        }
+        file.close();
+        if (clip->finished)
+            clip->finished(file.fileName());
+        else
+            file.remove();
+    }
+    void fail(const QString &message, const QString &detail = {}) {
+        if (clip->failed)
+            clip->failed(message, detail);
+    }
+    // The recorder may be reporting from one of its own signals; it is deleted afterwards.
+    void drop() {
+        longest.stop();
+        if (!recorder)
+            return;
+        endClip = nullptr;
+        recorder->data = nullptr;
+        recorder->failed = nullptr;
+        recorder->stop();
+        recorder.release()->deleteLater();
+    }
+};
+
+Clip::Clip(QObject *parent) : QObject(parent), impl(std::make_unique<Impl>(this)) {}
+Clip::~Clip() = default;
+void Clip::start(int longestMs, int silenceMs) { impl->start(longestMs, silenceMs); }
+void Clip::finish() { impl->finish(); }
+void Clip::cancel() { impl->drop(); }
+bool Clip::isRecording() const { return bool(impl->recorder); }
+
+Recognizer recognizer() {
+    const auto &host = Modes::host();
+    if (!host.config)
+        return {};
+    if (!Modes::enabled(host.config(), "dictate"))
+        return {{}, UiText::tr("Dictation is turned off in Settings → Modes.")};
+    if (const auto problem = Recorder::problem(); !problem.isEmpty())
+        return {{}, problem};
+    auto &current = session();
+    current.checkEngines(false);
+    const auto &readiness = current.readiness;
+    if (!readiness.known || readiness.checked != options())
+        return {};
+    return {engineName(readiness.active), readiness.problem};
+}
+void whenRecognizerChanges(QObject *owner, std::function<void()> changed) {
+    session().watchers.append({owner, std::move(changed)});
+}
 
 // ----- Public API ------------------------------------------------------------------------
 
@@ -1766,7 +2006,10 @@ bool receive(const QJsonObject &message) {
             current.untranslated(detail);
         else if (current.state == State::Transcribing) {
             QFile::remove(current.path);
-            current.fail(engineFailure(detail, message["reason"].toString()), detail);
+            const auto reason = message["reason"].toString();
+            current.fail(engineFailure(detail, reason), detail);
+            if (reason == "no_engine" || reason == "no_model")
+                current.checkEngines(true);
         }
         return true;
     }

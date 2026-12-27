@@ -1,6 +1,6 @@
 //! Circle to Search-style: select an area of the screen and search it on the web.
 //!
-//! The native overlay saves the selected area as a PNG and asks for one of two things:
+//! The native overlay saves the selected area as a PNG and asks for one of three things:
 //!
 //! * `visual_search_upload` {id, path, engine?}: upload the image to an image search engine and
 //!   reply `visual_search_url` {id, url, engine, paste} with the results page. `paste` is true
@@ -13,6 +13,10 @@
 //! * `visual_search_ocr` {id, path, purpose}: read the text in the image and reply
 //!   `visual_search_text` {id, text, url, purpose}, where `url` searches the text with the
 //!   configured text engine. Failures reply `visual_search_error` {id, text}.
+//! * `visual_search_qr` {id, path}: find the QR codes in the area, here a grayscale PGM file
+//!   (nothing to compress or decode), and reply `visual_search_qr_codes` {id, codes}, empty when
+//!   there are none. It never leaves this computer; see [`super::qr`]. An unreadable file replies
+//!   `visual_search_error` {id, text}.
 //!
 //! Requests are independent: the Search area results panel may upload for several results at
 //! once. `visual_search_cancel` {id} drops the request with that id (without an id, every request
@@ -22,7 +26,7 @@
 //! cancelled; the native side keeps its own copy of the selection. Nothing leaves the computer
 //! before the user has selected an area and chosen to search it; see
 //! `docs/design/visual-search.md`.
-use super::Context;
+use super::{Context, qr};
 use crate::{config::Config, ocr, process::Cancellation};
 use anyhow::{Context as _, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
@@ -513,6 +517,13 @@ pub fn upload(engine: &str, image: &[u8]) -> Result<String, UploadError> {
     upload_at(engine, origin(engine), image, UPLOAD_TIMEOUT)
 }
 
+/// The area as `visual_search_qr` sends it.
+fn read_gray(path: &Path) -> Result<qr::Gray> {
+    let bytes =
+        std::fs::read(path).context("The selected area could not be read. Select it again.")?;
+    qr::Gray::from_pgm(&bytes).context("The selected area could not be read. Select it again.")
+}
+
 fn read_image(path: &Path) -> Result<Vec<u8>> {
     let file = std::fs::File::open(path)
         .context("The selected area could not be read. Select it again.")?;
@@ -526,9 +537,9 @@ fn read_image(path: &Path) -> Result<Vec<u8>> {
     Ok(image)
 }
 
-/// The selection PNG the native overlay wrote for one request. Dropping it deletes the file, so
+/// The selection file the native overlay wrote for one request. Dropping it deletes the file, so
 /// screen fragments never outlive the request, even on errors and cancellation. Only files the
-/// overlay names `visual-search-*.png` are deleted.
+/// overlay names `visual-search-*.png` (or `.pgm`, for QR codes) are deleted.
 struct Crop(PathBuf);
 impl Crop {
     fn new(path: &str) -> Self {
@@ -544,7 +555,10 @@ impl Drop for Crop {
             .0
             .file_name()
             .and_then(|name| name.to_str())
-            .is_some_and(|name| name.starts_with("visual-search-") && name.ends_with(".png"));
+            .is_some_and(|name| {
+                name.starts_with("visual-search-")
+                    && (name.ends_with(".png") || name.ends_with(".pgm"))
+            });
         if ours {
             let _ = std::fs::remove_file(&self.0);
         }
@@ -644,6 +658,24 @@ pub fn handle(context: &Context, message: &Value) {
                     Err(error) => json!({"type":"visual_search_error", "id":id, "engine":engine,
                         "text":error.to_string(), "kind":error.kind(),
                         "fallback_url":paste_url(&engine)}),
+                });
+            });
+        }
+        "visual_search_qr" => {
+            let crop = Crop::new(message["path"].as_str().unwrap_or(""));
+            let (ticket, cancel) = begin(&id);
+            std::thread::spawn(move || {
+                let image = read_gray(crop.path());
+                drop(crop);
+                let codes = image.map(|image| qr::find(&image, &cancel));
+                if !finish(ticket, &cancel) {
+                    return;
+                }
+                emit(match codes {
+                    Ok(codes) => json!({"type":"visual_search_qr_codes", "id":id,
+                        "codes":codes.iter().map(qr::Code::message).collect::<Vec<_>>()}),
+                    Err(error) => json!({"type":"visual_search_error", "id":id,
+                        "text":error.to_string()}),
                 });
             });
         }

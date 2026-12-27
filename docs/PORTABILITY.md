@@ -9,6 +9,8 @@ Linux build cannot certify all of those combinations.
 | Check | What it establishes |
 | --- | --- |
 | `scripts/check-build.sh` | Rust formatting/lints/tests and native interaction suites. Linux additionally exercises private D-Bus portals, accessibility fixtures and X11/Xvfb. |
+| `tests/vocab_sync.rs` | Saving words and bringing them to other devices, from the outside: the real core in processes of its own against a server on 127.0.0.1 that keeps the rules of the contract and refuses what they forbid. Covers lost answers, a refused key, killed processes, two computers and a server restored from a backup. It does not contact a real vocabulary server. |
+| `tests/pronounce_cli.rs`, native `words` / `vocabulary` tests | Finding and starting a voice, the transcription, the cache and the word row, with synthetic espeak-ng, Piper and player programs. No sound is played, and how a voice sounds is not judged. |
 | Native `desktop_appearance` / UI tests | A private Settings portal exercises live accent/theme/accessibility updates, invalid values, delayed replies and service restarts. Rendering tests cover opaque fallback, segmented controls, reduced motion and palette changes. They do not certify every compositor's blur or icon theme. |
 | Native `autostart_registration` / UI tests | XDG state and launcher paths, write failures, tray/settings synchronization, Background portal approval/denial/timeout and late responses in isolated profiles. They do not log out of a real desktop. |
 | `scripts/check-desktop-ui.py` | Starts a private headless KWin with two outputs. Verifies per-output snapshot crops, shared-session result routing and cancellation, and live blur over a changing synthetic background in both themes. Never captures the user’s desktop. |

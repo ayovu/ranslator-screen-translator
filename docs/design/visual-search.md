@@ -326,9 +326,11 @@ sends only the recognized text to the chosen text search engine.
   - Enter runs the default action: search, or translate in place when "After
     selecting" is set to translate.
   - Ctrl+C copies the area; Ctrl+S saves it.
-  - Esc closes an open menu, then the results panel, then the translation, then the
-    overlay. A right click cancels. Closing the overlay also cancels its requests in
+  - Esc closes an open menu, then the results panel, then the card of a QR code, then the
+    translation, then the overlay. A right click cancels. Closing the overlay also cancels its requests in
     flight.
+- QR codes in the area are found on this computer and shown in a card beside it; **Scan QR
+  codes** and the … menu scan the whole screen. See [QR codes](qr-scan.md).
 - After an upload error, the bar shows the error and a **Paste on <engine>**
   button.
 
@@ -384,6 +386,7 @@ three overlapping, inconsistent ways to do one thing.
 | --- | --- | --- |
 | native → Rust | `visual_search_upload` | `id`, `path`, `engine` (the results panel's ids are strings, `results-<n>`; the overlay's are numbers) |
 | native → Rust | `visual_search_ocr` | `id`, `path`, `purpose` (`search`; `translate` is still answered, but the overlay now translates in place with `screen_translate_request`, see [Translate in place](#translate-in-place)) |
+| native → Rust | `visual_search_qr` | `id`, `path`; answered with `visual_search_qr_codes` (see [QR codes](qr-scan.md#protocol)) |
 | native → Rust | `visual_search_cancel` | `id` (without one: every request) |
 | native → Rust | `ui_state` | `modes`: `{"visual_search": {"engine": …}}`, the engine chosen on the bar (saved as the Image search setting) |
 | Rust → native | `visual_search_url` | `id`, `engine`, `url`, `paste` (true for Google Lens and TinEye: copy the image, open `url`, the user pastes) |

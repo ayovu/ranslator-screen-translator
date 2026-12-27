@@ -7,6 +7,7 @@
 #include "capture.hpp"
 #include "design.hpp"
 #include "desktop.hpp"
+#include "dictate.hpp"
 #include "dictionary.hpp"
 #include "file_chooser.hpp"
 #include "gnome.hpp"
@@ -20,6 +21,8 @@
 #include "search_panel.hpp"
 #include "shortcut_recorder.hpp"
 #include "timing.hpp"
+#include "vocabulary.hpp"
+#include "words.hpp"
 #include "x11.hpp"
 #ifdef Q_OS_MACOS
 #include "macos.hpp"
@@ -2896,10 +2899,23 @@ class SnapshotView : public QWidget {
     }
 };
 
+// What the quick popup opens for: a text whose translation is on its way, or (`lookup`) a word to
+// type, which may already be given.
+struct QuickOriginal {
+    QString text, source = "auto";
+    bool lookup = false;
+};
+
 class QuickPopup : public GlassWindow {
     QObject *readerKeys = nullptr;
     QPlainTextEdit *result;
     QLabel *caption, *readerHint;
+    // Look up a word: the field to type it in, and the word that was last looked up.
+    QLineEdit *lookup;
+    QString lookedUpWord;
+    bool looking = false, speakLookups = false;
+    // How the original sounds, and Save.
+    Words::Row *words = nullptr;
     QPushButton *copy, *reader;
     TranslationError *failure;
     TranslationResizeHandle *resizeHandle;
@@ -2908,6 +2924,7 @@ class QuickPopup : public GlassWindow {
     QString requestedSource = "auto", requestedTarget = "auto";
     bool opening = false, reading = false, userSized = false, programmaticSize = false,
          layerShellPrepared = false;
+    QuickOriginal original;
     QRect compactGeometry;
     // Where showPrepared() put the popup: layer-shell surfaces do not report their position.
     QPointer<QScreen> placedOn;
@@ -2915,12 +2932,39 @@ class QuickPopup : public GlassWindow {
     bool pointerAnchored = false;
     std::function<void()> dismissed;
     void fitRoute() { shareRoute(route, source, target); }
+    // The height of everything around the translation: header, languages, and the rows shown now.
+    int surroundings() const {
+        int height = 175;
+        for (const QWidget *row : {static_cast<QWidget *>(lookup), static_cast<QWidget *>(words)})
+            if (!row->isHidden() || row->sizePolicy().retainSizeWhenHidden())
+                height +=
+                    qMax(row->sizeHint().height(), row->minimumHeight()) + layout()->spacing();
+        return height;
+    }
+    // The height the word row asked for, and what it was given. Look up a word keeps the row's
+    // place free from the start, so nothing moves when the first letter is typed.
+    int wordsAsked = 0, wordsGiven = 0;
+    int wordsHeight() const {
+        return looking ? qMax(wordsAsked, words->minimumHeight() + layout()->spacing())
+                       : wordsAsked;
+    }
+    void keepWordsPlace() {
+        auto policy = words->sizePolicy();
+        policy.setRetainSizeWhenHidden(looking);
+        words->setSizePolicy(policy);
+        wordsGiven = wordsHeight();
+    }
 
     // Resizes the popup for its content and keeps it beside the pointer: the edge nearest the
     // pointer stays put, so a popup opened above the selection grows upward, and the popup
     // stays on its screen.
     void fitHeight(int height) {
         const QRect before(Placement::isLayerShell(this) ? placedAt : pos(), size());
+        if (placedOn) {
+            const int maxHeight = placedOn->availableGeometry().height();
+            if (maxHeight > 0)
+                height = qMin(height, qMax(minimumHeight(), maxHeight));
+        }
         programmaticSize = true;
         resize(width(), height);
         programmaticSize = false;
@@ -2941,6 +2985,8 @@ class QuickPopup : public GlassWindow {
             userSized = true;
     }
     bool event(QEvent *e) override {
+        if (e->type() == QEvent::Hide && words)
+            words->stop();
         if (e->type() == QEvent::WindowDeactivate && isVisible() && !opening) {
             QTimer::singleShot(0, this, [this] {
                 if (!isVisible() || isActiveWindow() || QApplication::activePopupWidget() ||
@@ -3003,6 +3049,13 @@ class QuickPopup : public GlassWindow {
         readerHint = label(UiText::tr("Shift or Esc to return to the widget"), "muted");
         readerHint->hide();
         layout->addWidget(readerHint);
+        lookup = new QLineEdit;
+        lookup->setObjectName("quickLookup");
+        lookup->setPlaceholderText(UiText::tr("Type a word…"));
+        lookup->setAccessibleName(UiText::tr("Word to look up"));
+        lookup->setMaxLength(Words::maxTerm);
+        lookup->hide();
+        layout->addWidget(lookup);
         failure = new TranslationError(UiText::tr("Retry quick translation"));
         layout->addWidget(failure);
         result = new QPlainTextEdit;
@@ -3014,11 +3067,21 @@ class QuickPopup : public GlassWindow {
         result->viewport()->setAutoFillBackground(false);
         result->setPlaceholderText(UiText::tr("Translating…"));
         layout->addWidget(result, 1);
-        Dictionary::attachCompact(layout, result, [this](int extra) {
+        const auto grow = [this](int extra) {
             if (reading || userSized)
                 return;
             fitHeight(qMax(minimumHeight(), height() + extra));
+        };
+        Dictionary::attachCompact(layout, result, grow);
+        words = new Words::Row(Words::Place::Popup, [this, grow](int extra) {
+            wordsAsked += extra;
+            const int change = wordsHeight() - wordsGiven;
+            wordsGiven += change;
+            if (change)
+                grow(change);
         });
+        words->setMinimumHeight(28);
+        layout->addWidget(words);
         route = new QHBoxLayout;
         route->setSpacing(6);
         source = languages(true);
@@ -3055,6 +3118,9 @@ class QuickPopup : public GlassWindow {
             const auto nextSource = languageValue(source), nextTarget = languageValue(target);
             if (nextSource == requestedSource && nextTarget == requestedTarget)
                 return;
+            // A corrected language changes how the word sounds before its translation arrives.
+            if (nextSource != requestedSource)
+                words->begin(looking ? lookup->text() : original.text, nextSource);
             requestedSource = nextSource;
             requestedTarget = nextTarget;
             changeLanguages(nextSource, nextTarget);
@@ -3063,6 +3129,17 @@ class QuickPopup : public GlassWindow {
             connect(language, &QComboBox::activated, this, changed);
             connect(language->lineEdit(), &QLineEdit::editingFinished, this, changed);
         }
+        connect(lookup, &QLineEdit::textEdited, this, [this](const QString &text) {
+            words->begin(text, languageValue(source), true);
+            // What is shown belongs to the word before.
+            if (lookedUpWord.isEmpty() || text.simplified() == lookedUpWord)
+                return;
+            lookedUpWord.clear();
+            if (lookupChanged)
+                lookupChanged();
+            awaitWord();
+        });
+        connect(lookup, &QLineEdit::returnPressed, this, [this] { lookUp(); });
         connect(failure->retry, &QPushButton::clicked, this, [this, changeLanguages] {
             if (retryRequested)
                 retryRequested();
@@ -3098,6 +3175,31 @@ class QuickPopup : public GlassWindow {
     }
     // Retry sends the failed request again; Change provider… opens Settings → Translation.
     std::function<void()> retryRequested, changeProvider;
+    // Look up a word: Enter was pressed on a word, and a looked-up word is being changed.
+    std::function<void(QString word)> lookupRequested;
+    std::function<void()> lookupChanged;
+    // The popup has a field to type a word in, and nothing was looked up yet.
+    bool awaitsWord() const { return looking && lookedUpWord.isEmpty(); }
+    bool isLookup() const { return looking; }
+    void selectWord() {
+        lookup->setFocus(Qt::ShortcutFocusReason);
+        lookup->selectAll();
+    }
+    // Translates and says the word in the field. Pressed again, it says the word once more.
+    void lookUp() {
+        const auto word = lookup->text().simplified();
+        if (word.isEmpty())
+            return;
+        if (word != lookedUpWord) {
+            lookedUpWord = word;
+            words->begin(word, languageValue(source));
+            busy();
+            if (lookupRequested)
+                lookupRequested(word);
+        }
+        if (speakLookups && Words::canSpeak())
+            words->speak(false);
+    }
     bool isReading() const { return reading; }
     void setReading(bool expanded) {
         if (reading == expanded)
@@ -3133,18 +3235,41 @@ class QuickPopup : public GlassWindow {
         result->setFocus();
         QTimer::singleShot(120, this, [this] { opening = false; });
     }
-    void begin(const QJsonObject &config, QScreen *targetScreen = nullptr, bool reveal = true) {
+    void begin(const QJsonObject &config, const QuickOriginal &text = {},
+               QScreen *targetScreen = nullptr, bool reveal = true) {
         opening = true;
         if (reading) {
             hide();
             setReading(false);
         }
+        original = text;
+        looking = text.lookup;
+        keepWordsPlace();
+        lookedUpWord.clear();
+        speakLookups = config["pronunciation"].toObject()["speak_lookups"].toBool(true);
         result->clear();
-        result->setPlaceholderText(UiText::tr("Translating…"));
         result->show();
         copy->setEnabled(false);
         failure->hide();
-        caption->setText(UiText::tr("TRANSLATION"));
+        if (!looking && lookup->hasFocus())
+            result->setFocus(Qt::OtherFocusReason);
+        lookup->setVisible(looking);
+        lookup->setText(looking ? text.text : QString());
+        // The row about the original follows the word: under the field it is typed in, or under
+        // the translation of a text the user already sees elsewhere.
+        auto *rows = static_cast<QVBoxLayout *>(layout());
+        rows->removeWidget(words);
+        rows->insertWidget(looking ? rows->indexOf(lookup) + 1 : rows->indexOf(route), words);
+        if (looking) {
+            awaitWord();
+            lookup->setFocus(Qt::OtherFocusReason);
+        } else {
+            result->setPlaceholderText(UiText::tr("Translating…"));
+            caption->setText(UiText::tr("TRANSLATION"));
+        }
+        words->begin(text.text, text.source);
+        if (!userSized)
+            fitHeight(35 + surroundings());
         requestedSource = "auto";
         // A target chosen by hand earlier stays chosen; see Window::rememberTarget().
         requestedTarget = config["last_target"].toString("auto");
@@ -3159,6 +3284,8 @@ class QuickPopup : public GlassWindow {
                                .arg(languageName(config["preferred_language"].toString()),
                                     languageName(config["fallback_language"].toString())));
         setLanguage(target, requestedTarget);
+        // Of a text that was selected, the translation is on its way already.
+        words->expect(looking ? QString() : requestedTarget);
         fitRoute();
         // Wayland reports the pointer only over this app's own windows, such as Snapshot.
         const bool pointerKnown =
@@ -3198,7 +3325,19 @@ class QuickPopup : public GlassWindow {
         setLanguage(target, "auto");
         fitRoute();
     }
+    // Look up a word: nothing is on its way; the popup says what Enter does.
+    void awaitWord() {
+        result->clear();
+        result->show();
+        failure->hide();
+        copy->setEnabled(false);
+        caption->setText(UiText::tr("LOOK UP A WORD"));
+        result->setPlaceholderText(speakLookups && Words::canSpeak()
+                                       ? UiText::tr("Press Enter to hear it and translate it.")
+                                       : UiText::tr("Press Enter to translate it."));
+    }
     void busy() {
+        words->expect(requestedTarget);
         result->clear();
         result->setPlaceholderText(UiText::tr("Translating…"));
         copy->setEnabled(false);
@@ -3222,15 +3361,17 @@ class QuickPopup : public GlassWindow {
         copy->setEnabled(true);
         failure->hide();
         result->show();
+        words->translated(value);
         const auto bounds = result->fontMetrics().boundingRect(
             QRect(0, 0, qMax(180, result->viewport()->width() - 8), 2000), Qt::TextWordWrap,
             value["text"].toString());
         if (!reading && !userSized)
-            fitHeight(qBound(210, bounds.height() + 175, 440));
+            fitHeight(surroundings() + qBound(35, bounds.height(), 265));
     }
     // A failed translation offers Retry and Change provider…; other problems (a capture that
     // failed, no selection) are explained in the result area.
     void error(const QString &message, bool translationFailed = true) {
+        words->expect({});
         caption->setText(UiText::tr("COULD NOT TRANSLATE"));
         result->clear();
         result->setPlaceholderText(QString());
@@ -3246,10 +3387,8 @@ class QuickPopup : public GlassWindow {
         failure->showMessage(message);
         copy->setEnabled(false);
         if (!reading && !userSized) {
-            programmaticSize = true;
             layout()->activate();
-            resize(width(), qMax(height(), layout()->totalHeightForWidth(width())));
-            programmaticSize = false;
+            fitHeight(qMax(height(), layout()->totalHeightForWidth(width())));
         }
     }
 };
@@ -3283,6 +3422,8 @@ class Window : public GlassWindow {
     QSystemTrayIcon *tray;
     QLabel *status, *providerLabel, *route;
     QPlainTextEdit *sourceText, *translated;
+    // How the original (or a word selected in it) sounds, and Save.
+    Words::Row *wordRow = nullptr;
     QComboBox *sourceLanguage, *targetLanguage;
     QPushButton *translateButton, *continuousButton, *copyButton;
     QPushButton *onceButton, *stopButton;
@@ -3625,6 +3766,9 @@ class Window : public GlassWindow {
     TranslationError *translationError = nullptr;
     // The last request sent for translation, so Retry can send it again.
     QJsonObject lastRequest;
+    // The newest translation, and the text it is one of.
+    QJsonObject answer;
+    QString answeredText;
     QAction *autoTranslateAction = nullptr;
     QPointer<QDialog> settings;
     QPointer<QLabel> settingsError;
@@ -4021,15 +4165,17 @@ class Window : public GlassWindow {
         translated->style()->polish(translated);
         translated->update();
     }
-    QString requestKey() const {
+    QString requestKey(const QString &text) const {
         return languageValue(sourceLanguage) + QChar(0x1f) + languageValue(targetLanguage) +
-               QChar(0x1f) + sourceText->toPlainText().trimmed();
+               QChar(0x1f) + text.trimmed();
     }
+    QString requestKey() const { return requestKey(sourceText->toPlainText()); }
     // Text placed by the app (selection, swap, dictation) is translated by its own request.
     void setSourceText(const QString &text) {
         const QSignalBlocker blocker(sourceText->document());
         sourceText->setPlainText(text);
         updateSourceChrome();
+        wordRow->begin(text, languageValue(sourceLanguage));
         // A new text as a whole: the window may fit it, shorter or taller.
         textReplaced = true;
         fitTimer->start();
@@ -4046,11 +4192,18 @@ class Window : public GlassWindow {
     }
     // The awaited translation, its failure or a stop arrived: the height may follow the result.
     void resultSettled() {
+        wordRow->expect({});
         if (!resultPending)
             return;
         resultPending = false;
         textReplaced = true;
         fitTimer->start();
+    }
+    // The row hears of a translation only while it is about the text that was translated: not
+    // after the text was changed, and again when it is the same as before.
+    void tellWordRow() {
+        if (!answer.isEmpty() && sourceText->toPlainText().trimmed() == answeredText)
+            wordRow->translated(answer);
     }
     void updateSourceChrome() {
         const auto text = sourceText->toPlainText();
@@ -4064,23 +4217,8 @@ class Window : public GlassWindow {
             translateButton->setObjectName(role);
             translateButton->update();
         }
-        listenSource->setVisible(speechAvailable() && !text.trimmed().isEmpty());
-        listenResult->setVisible(speechAvailable() && !translated->toPlainText().isEmpty());
-    }
-    static bool speechAvailable() {
-        static const bool available = !QStandardPaths::findExecutable("spd-say").isEmpty();
-        return available;
-    }
-    // Reads text aloud through speech-dispatcher when it is installed.
-    static void speak(const QString &text, const QString &language) {
-        if (text.trimmed().isEmpty() || !speechAvailable())
-            return;
-        Desktop::startHostProgram("spd-say", {"--cancel"});
-        QStringList arguments;
-        if (!language.isEmpty() && language != "auto")
-            arguments << "--language" << language.section('-', 0, 0);
-        arguments << "--" << text.left(4000);
-        Desktop::startHostProgram("spd-say", arguments);
+        listenSource->setVisible(Words::canSpeak() && !text.trimmed().isEmpty());
+        listenResult->setVisible(Words::canSpeak() && !translated->toPlainText().isEmpty());
     }
     void setupTypingConveniences() {
         typingTimer = new QTimer(this);
@@ -4090,6 +4228,8 @@ class Window : public GlassWindow {
         connect(sourceText->document(), &QTextDocument::contentsChange, this,
                 [this](int, int removed, int added) {
                     updateSourceChrome();
+                    wordRow->begin(sourceText->toPlainText(), languageValue(sourceLanguage), true);
+                    tellWordRow();
                     noteSourceEdit(removed, added);
                     // Only people typing or pasting here start a request; text the app places
                     // has its own.
@@ -4115,11 +4255,24 @@ class Window : public GlassWindow {
         connect(translated->document(), &QTextDocument::contentsChanged, this,
                 [this] { updateSourceChrome(); });
         connect(listenSource, &QPushButton::clicked, this, [this] {
-            speak(sourceText->toPlainText(),
-                  translatedSource.isEmpty() ? languageValue(sourceLanguage) : translatedSource);
+            Words::listen(sourceText->toPlainText(), translatedSource.isEmpty()
+                                                         ? languageValue(sourceLanguage)
+                                                         : translatedSource);
         });
         connect(listenResult, &QPushButton::clicked, this,
-                [this] { speak(translated->toPlainText(), translatedTarget); });
+                [this] { Words::listen(translated->toPlainText(), translatedTarget); });
+        Words::whenSpeechChanges(this, [this] { updateSourceChrome(); });
+        // A word selected inside the text: the word row follows it, with its sentence.
+        connect(sourceText, &QPlainTextEdit::selectionChanged, this, [this] {
+            const auto text = sourceText->toPlainText();
+            const auto cursor = sourceText->textCursor();
+            const int from = cursor.selectionStart(), to = cursor.selectionEnd();
+            const auto selected = text.mid(from, to - from);
+            if (Words::isWord(selected) && Words::term(selected) != Words::term(text))
+                wordRow->pick(selected, Words::sentenceAround(text, from, to));
+            else
+                wordRow->unpick();
+        });
         auto *swapKeys = new QShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S), this);
         connect(swapKeys, &QShortcut::activated, swapButton, &QPushButton::click);
         auto *copyKeys = new QShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C), this);
@@ -4152,6 +4305,39 @@ class Window : public GlassWindow {
         } else if (reason == QSystemTrayIcon::MiddleClick) {
             action("snapshot");
         }
+    }
+    // Look up a word: type it, hear it, see how it is pronounced and what it means. An open
+    // translator has a field for it already; otherwise the compact popup opens with one.
+    void lookUp(const QString &given = {}) {
+        const auto word = given.simplified().left(Words::maxTerm);
+        if ((isVisible() && !isMinimized()) || translatorReturns() ||
+            !config["popup_mode"].toBool(true)) {
+            showCard();
+            if (word.isEmpty()) {
+                sourceText->selectAll();
+                return;
+            }
+            setLanguage(sourceLanguage, "auto");
+            setSourceText(word);
+            translate(false, "lookup");
+            return;
+        }
+        // Pressed again, the shortcut is ready for the next word.
+        if (quickSession && quick->isVisible() && quick->isLookup() && word.isEmpty()) {
+            quick->selectWord();
+            return;
+        }
+        // Whatever was being translated no longer belongs in the popup. Not "cancel": its reply
+        // would close what opens here.
+        send({{"type", "dismiss_popup"}});
+        closeSnapshots();
+        translationRequest.clear();
+        resultPending = false;
+        setLanguage(sourceLanguage, "auto");
+        setLanguage(targetLanguage, rememberedTarget());
+        openQuick({word, "auto", true});
+        if (!word.isEmpty())
+            quick->lookUp();
     }
     // The tray click and the Show translator shortcut: bring the translator forward with its
     // text field focused, or hide it when it is already in front.
@@ -4410,7 +4596,9 @@ class Window : public GlassWindow {
             {"visual_search", "search-area", Modes::title("visual_search"),
              UiText::tr("Circle part of the screen to search the web for it.")},
             {"dictate", "mic", Modes::title("dictate"),
-             UiText::tr("Speak instead of typing into the translator.")}};
+             UiText::tr("Speak instead of typing into the translator.")},
+            {"look_up_word", "speak", Modes::title("look_up_word"),
+             UiText::tr("Type a word to hear it, see how it is pronounced and translate it.")}};
         bool first = true;
         for (const auto &entry : entries) {
             if (Modes::title(entry.id) != entry.id && !Modes::enabled(config, entry.id))
@@ -4575,6 +4763,7 @@ class Window : public GlassWindow {
                        {"source", languageValue(sourceLanguage)},
                        {"target", languageValue(targetLanguage)}};
         resultPending = true;
+        wordRow->expect(languageValue(targetLanguage));
         send(lastRequest);
     }
     // Sends the failed request again: the same text and languages, under a new identity so a
@@ -4595,7 +4784,8 @@ class Window : public GlassWindow {
             typingTimer->stop();
         const auto origin = lastRequest["request_id"].toString().section('-', 0, 0);
         translationRequest =
-            (origin == "selection" || origin == "dictate" ? origin + "-retry-" : QString()) +
+            (origin == "selection" || origin == "dictate" || origin == "lookup" ? origin + "-retry-"
+                                                                                : QString()) +
             QUuid::createUuid().toString(QUuid::Id128);
         lastRequest["request_id"] = translationRequest;
         lastRequestKey = requestKey();
@@ -4605,6 +4795,7 @@ class Window : public GlassWindow {
         if (quickSession && quick && quick->isVisible())
             quick->busy();
         resultPending = true;
+        wordRow->expect(languageValue(targetLanguage));
         send(lastRequest);
     }
     void openProviderSettings() {
@@ -5652,10 +5843,10 @@ class Window : public GlassWindow {
             nav->setProperty("navigation", true);
             nav->setProperty("quiet", true);
             // Text recognition reads text (scan); Snapshot, a tool, has its own glyph.
-            nav->setProperty("glyph", QStringList{"language", "translate", "keyboard", "scan",
-                                                  "appearance", "power", "modes", "history",
-                                                  "network"}
-                                          .value(index));
+            nav->setProperty("glyph",
+                             QStringList{"language", "translate", "keyboard", "scan", "appearance",
+                                         "power", "modes", "speak", "history", "network"}
+                                 .value(index));
             nav->setMinimumHeight(42);
             nav->setCheckable(true);
             group->addButton(nav, index);
@@ -6534,6 +6725,7 @@ class Window : public GlassWindow {
             page(UiText::tr("Modes"),
                  UiText::tr("Choose which tools Ranslator offers, and how they work."));
         auto modeCollectors = std::make_shared<QList<std::function<void(QJsonObject &)>>>();
+        auto modeDrafts = std::make_shared<QList<Modes::SettingsPage::Draft>>();
         Modes::SettingsPage modeRows;
         modeRows.addWidget = [modesPage](QWidget *widget) { modesPage->addRow(widget); };
         modeRows.addField = [modesPage](const QString &title, QWidget *field) {
@@ -6551,7 +6743,21 @@ class Window : public GlassWindow {
             return help;
         };
         modeRows.collectors = modeCollectors.get();
+        modeRows.drafts = modeDrafts.get();
         Modes::addSettings(modeRows, config);
+        auto *wordsPage = page(UiText::tr("Words"),
+                               UiText::tr("Hear a word, see how it is pronounced, and keep the "
+                                          "ones you want to learn."));
+        auto wordRows = modeRows;
+        wordRows.addWidget = [wordsPage](QWidget *widget) { wordsPage->addRow(widget); };
+        wordRows.addField = [wordsPage](const QString &title, QWidget *field) {
+            wordsPage->addRow(title, field);
+        };
+        wordRows.setRowVisible = [wordsPage](QWidget *field, bool visible) {
+            wordsPage->setRowVisible(field, visible);
+        };
+        Words::addSettings(wordRows, config);
+        Vocabulary::addSettings(wordRows, config);
         auto *historyPage = page(UiText::tr("History"),
                                  UiText::tr("What Ranslator keeps on this computer, and for how "
                                             "long. Nothing in history leaves your device."));
@@ -6822,6 +7028,9 @@ class Window : public GlassWindow {
                   {"config", candidate},
                   {"secret_updates", secretUpdates},
                   {"allow_plaintext", allowPlaintext}});
+            for (const auto &draft : *modeDrafts)
+                if (draft.typed())
+                    draft.enter();
             return true;
         };
         auto saveSettings = [saveSettingsWithConsent] { return saveSettingsWithConsent(false); };
@@ -6907,7 +7116,10 @@ class Window : public GlassWindow {
         dialog->confirmClose = [=, this]() -> bool {
             QJsonObject current;
             const auto problem = collectSettings(current);
-            if (*discarding || (problem.isEmpty() && settled(current) == settled(*baseline)))
+            const bool typed = std::any_of(modeDrafts->cbegin(), modeDrafts->cend(),
+                                           [](const auto &draft) { return draft.typed(); });
+            if (*discarding ||
+                (!typed && problem.isEmpty() && settled(current) == settled(*baseline)))
                 return true;
             if (dialog->findChild<QMessageBox *>("unsavedSettings"))
                 return false;
@@ -6946,6 +7158,9 @@ class Window : public GlassWindow {
             QTimer::singleShot(0, translated, [this] { fitResultFont(); });
         if (watched == actionBar && event->type() == QEvent::Resize)
             fitActionBar();
+        if (watched == wordRow &&
+            (event->type() == QEvent::ShowToParent || event->type() == QEvent::HideToParent))
+            characterCount->setVisible(wordRow->isHidden());
         if (event->type() == QEvent::WindowDeactivate && watched == this)
             lastDeactivated.start();
         if (event->type() == QEvent::WindowActivate)
@@ -7289,6 +7504,10 @@ class Window : public GlassWindow {
         characterCount->setToolTip(UiText::tr("Characters"));
         characterCount->setAccessibleName(UiText::tr("Character count"));
         sourceFooter->addWidget(characterCount, 1);
+        // The word row stands in for the character count, which says nothing about a word: so it
+        // needs no height of its own, and a word never makes the window taller.
+        wordRow = new Words::Row(Words::Place::Translator);
+        sourceFooter->addWidget(wordRow, 1);
         translateButton = button(UiText::tr("Translate"), "primary");
         translateButton->setProperty("glyph", "arrow");
         translateButton->setMinimumWidth(116);
@@ -7610,7 +7829,8 @@ class Window : public GlassWindow {
                 const auto keys = bindingDescription(id.toUtf8().constData());
                 entry->setText(title + (keys.isEmpty() ? QString() : "\t" + keys));
                 entry->setIcon(Design::icon(glyph));
-                if (id == "screen_translate" || id == "visual_search" || id == "dictate")
+                if (id == "screen_translate" || id == "visual_search" || id == "scan_qr" ||
+                    id == "dictate")
                     entry->setVisible(Modes::enabled(config, id));
             });
             return entry;
@@ -7627,7 +7847,9 @@ class Window : public GlassWindow {
             resumeSearch->setVisible(VisualSearch::resumable());
         });
         resumeSearch->setVisible(false);
+        trayEntry("scan_qr", Modes::title("scan_qr"), "qr");
         trayEntry("dictate", Modes::title("dictate"), "mic");
+        trayEntry("look_up_word", Modes::title("look_up_word"), "speak");
         menu->addSeparator();
         onceAction = trayEntry("once", onceTitle(), "select");
         onceAction->setCheckable(true);
@@ -7684,6 +7906,8 @@ class Window : public GlassWindow {
                 setLanguage(sourceLanguage, source);
                 setLanguage(targetLanguage, target);
                 syncTargetChips();
+                if (quick->awaitsWord())
+                    return;
                 quick->busy();
                 translate();
             },
@@ -7696,6 +7920,16 @@ class Window : public GlassWindow {
                 send({{"type", "dismiss_popup"}});
             });
         quick->retryRequested = [this] { retryTranslation(); };
+        quick->lookupRequested = [this](QString word) {
+            setSourceText(word);
+            translate(false, "lookup");
+        };
+        quick->lookupChanged = [this] {
+            // The answer for the word before would replace the one being typed.
+            translationRequest.clear();
+            resultPending = false;
+            send({{"type", "dismiss_popup"}});
+        };
         quick->changeProvider = [this] {
             quickSession = false;
             resultPending = false;
@@ -7796,8 +8030,11 @@ class Window : public GlassWindow {
             send({{"type", "quit"}});
             quitApplication();
         } else if (!command["_action"].toString().isEmpty()) {
+            const auto word = command["_word"].toString();
             if (auto *recorder = ShortcutRecorder::active())
                 recorder->interceptedShortcut();
+            else if (!word.isEmpty() && command["_action"].toString() == "look_up_word")
+                lookUp(word);
             else
                 action(command["_action"].toString());
         } else if (command["_window"].toBool() || !config["popup_mode"].toBool(true))
@@ -7809,6 +8046,78 @@ class Window : public GlassWindow {
                 b->click();
                 return;
             }
+    }
+    // Stands in for the core while the word row is drawn for a preview: the pictures are the same
+    // whatever can speak and listen on this computer.
+    static void answerPreview(const char *bytes) {
+        auto message = QJsonDocument::fromJson(bytes).object();
+        const auto type = message["type"].toString();
+        if (type == "pronounce_describe") {
+            message["type"] = "pronounce_described";
+            message["ipa"] =
+                message["text"].toString() == "ubiquitous" ? QString("juːˈbɪkwɪtəs") : QString();
+            message["speech"] = true;
+        } else if (type == "vocab_find") {
+            message["type"] = "vocab_word";
+            message["saved"] = false;
+        } else if (type == "vocab_translate") {
+            message["type"] = "vocab_translation";
+            message["translation"] = "allgegenwärtig";
+        } else if (type == "dictate_engines") {
+            message["active"] = "voxtype";
+        } else
+            return;
+        Modes::receive(message);
+    }
+    void previewWords(const std::function<void(QWidget *, const QString &)> &save) {
+        const auto core = std::exchange(callback, answerPreview);
+        Dictation::setRecorderCommand({"pw-record"});
+        Modes::receive({{"type", "pronounce_engines"},
+                        {"available", true},
+                        {"active", "piper"},
+                        {"player", "pw-play"},
+                        {"transcription", true}});
+        const auto appear = [this](const char *appearance) {
+            config["appearance"] = appearance;
+            Design::configure(config);
+        };
+        const auto press = [this](const char *name, const QString &text = {}) {
+            for (auto *button : quick->findChildren<QAbstractButton *>(name))
+                if (text.isEmpty() || button->text() == text) {
+                    button->click();
+                    return;
+                }
+        };
+        const QJsonObject word{{"text", "allgegenwärtig"}, {"source", "en"}, {"target", "de"}};
+        quick->begin(config, {"ubiquitous", "en"});
+        quick->display(word);
+        save(quick, "quick-word-light");
+        appear("dark");
+        save(quick, "quick-word-dark");
+        appear("light");
+        // One word of a sentence, chosen from the words below it.
+        quick->begin(config, {"Phones with a good camera are ubiquitous now.", "en"});
+        quick->display({{"text", "Handys mit guter Kamera sind heute allgegenwärtig."},
+                        {"source", "en"},
+                        {"target", "de"}});
+        press("wordChoose");
+        press("wordChip", "ubiquitous");
+        save(quick, "quick-sentence-word-light");
+        // Look up a word, before Enter.
+        quick->begin(config, {"ubiquitous", "en", true});
+        save(quick, "quick-look-up-light");
+        appear("dark");
+        save(quick, "quick-look-up-dark");
+        appear("light");
+        quick->hide();
+        setLanguage(sourceLanguage, "en");
+        setSourceText("ubiquitous");
+        translated->setPlainText(word["text"].toString());
+        wordRow->translated(word);
+        route->setText(routeText("en", "de").toUpper());
+        save(this, "translator-word-light");
+        Dictation::setRecorderCommand({});
+        callback = core;
     }
     void renderDesignPreview(const QString &directory) {
         auto save = [&directory](QWidget *widget, const QString &name) {
@@ -7905,6 +8214,7 @@ class Window : public GlassWindow {
         quick->error(failure);
         save(quick, "quick-error-light");
         quick->hide();
+        previewWords(save);
         // The first-run welcome card. Deleted, not closed: a preview must not mark it as seen.
         showWelcome();
         if (welcome) {
@@ -7934,6 +8244,8 @@ class Window : public GlassWindow {
             Design::preview(settings).save(directory + "/settings-shortcuts.png");
             namedPreviewPage(settings, UiText::tr("Text recognition"));
             Design::preview(settings).save(directory + "/settings-text-recognition.png");
+            namedPreviewPage(settings, UiText::tr("Words"));
+            Design::preview(settings).save(directory + "/settings-words.png");
             // Navigate as a person would, so the sidebar selection matches the page.
             namedPreviewPage(settings, UiText::tr("Languages"));
             config["appearance"] = "dark";
@@ -7943,6 +8255,46 @@ class Window : public GlassWindow {
             quitApplication();
         });
     }
+    // Opens the compact popup beside the pointer, as soon as the desktop has said where it is.
+    void openQuick(const QuickOriginal &original) {
+        const auto placement = ++quickPlacementGeneration;
+        quickSession = true;
+        quickPending = false;
+        hide();
+        if (gnomeDesktop.available() && !(overlay && overlay->isVisible())) {
+            quickPending = true;
+            quick->begin(config, original, nullptr, false);
+            gnomeDesktop.context([this, placement](QJsonObject context, const QString &) {
+                if (!quickSession || !quickPending || placement != quickPlacementGeneration)
+                    return;
+                quickPending = false;
+                const QPoint cursor = context.isEmpty() ? QCursor::pos()
+                                                        : QPoint(context["cursor_x"].toInt(),
+                                                                 context["cursor_y"].toInt());
+                quick->showPrepared(GnomeDesktop::screenForContext(context), cursor);
+            });
+        } else if ((quick->prepareLayerShell(), Placement::isLayerShell(quick)) &&
+                   Placement::pointerQueryAvailable() && !(overlay && overlay->isVisible())) {
+            // Plasma Wayland: KWin reports the pointer, so the popup opens beside the
+            // selection instead of wherever the compositor would place a new window.
+            // Only a layer surface can be placed; an ordinary window is not queried.
+            quickPending = true;
+            quick->begin(config, original, nullptr, false);
+            Placement::queryPointer(
+                this, [this, placement](bool found, QPoint pointer, QString output) {
+                    if (!quickSession || !quickPending || placement != quickPlacementGeneration)
+                        return;
+                    quickPending = false;
+                    QScreen *screen = found ? QGuiApplication::screenAt(pointer) : nullptr;
+                    if (!screen)
+                        screen = Capture::screenNamed(output);
+                    quick->showPrepared(screen, pointer, found && screen);
+                });
+        } else
+            quick->begin(config, original,
+                         overlay && overlay->isVisible() ? overlay->screen() : nullptr);
+        quick->setAccessibleDescription(original.text);
+    }
     // Shows a selected (or dictated) text and the translation that is on its way: in the open
     // translator, or in the compact popup beside the pointer when the translator is closed and
     // `popup` asks for it. Returns whether the popup shows it.
@@ -7950,7 +8302,7 @@ class Window : public GlassWindow {
                           const QString &target, bool popup) {
         translationRequest = requestId;
         resultPending = true;
-        const auto placement = ++quickPlacementGeneration;
+        ++quickPlacementGeneration;
         quickPending = false;
         setSourceText(text);
         translated->clear();
@@ -7958,6 +8310,7 @@ class Window : public GlassWindow {
         copyButton->setEnabled(false);
         setLanguage(sourceLanguage, source);
         setLanguage(targetLanguage, target);
+        wordRow->expect(target);
         lastRequest = {{"type", "translate"},
                        {"request_id", translationRequest},
                        {"text", text},
@@ -7973,39 +8326,7 @@ class Window : public GlassWindow {
         const bool windowOpen = shown || translatorReturns();
         quickSession = popup && !windowOpen;
         if (quickSession) {
-            hide();
-            if (gnomeDesktop.available() && !(overlay && overlay->isVisible())) {
-                quickPending = true;
-                quick->begin(config, nullptr, false);
-                gnomeDesktop.context([this, placement](QJsonObject context, const QString &) {
-                    if (!quickSession || !quickPending || placement != quickPlacementGeneration)
-                        return;
-                    quickPending = false;
-                    const QPoint cursor = context.isEmpty() ? QCursor::pos()
-                                                            : QPoint(context["cursor_x"].toInt(),
-                                                                     context["cursor_y"].toInt());
-                    quick->showPrepared(GnomeDesktop::screenForContext(context), cursor);
-                });
-            } else if ((quick->prepareLayerShell(), Placement::isLayerShell(quick)) &&
-                       Placement::pointerQueryAvailable() && !(overlay && overlay->isVisible())) {
-                // Plasma Wayland: KWin reports the pointer, so the popup opens beside the
-                // selection instead of wherever the compositor would place a new window.
-                // Only a layer surface can be placed; an ordinary window is not queried.
-                quickPending = true;
-                quick->begin(config, nullptr, false);
-                Placement::queryPointer(
-                    this, [this, placement](bool found, QPoint pointer, QString output) {
-                        if (!quickSession || !quickPending || placement != quickPlacementGeneration)
-                            return;
-                        quickPending = false;
-                        QScreen *screen = found ? QGuiApplication::screenAt(pointer) : nullptr;
-                        if (!screen)
-                            screen = Capture::screenNamed(output);
-                        quick->showPrepared(screen, pointer, found && screen);
-                    });
-            } else
-                quick->begin(config, overlay && overlay->isVisible() ? overlay->screen() : nullptr);
-            quick->setAccessibleDescription(text);
+            openQuick({text, source});
         } else if (!(shown && listenMode == "continuous")) {
             // Auto translate updates an open translator where it is, without taking the focus
             // from the app being read.
@@ -8049,6 +8370,8 @@ class Window : public GlassWindow {
             toggleWindow();
         else if (type == "translate_clipboard")
             translateClipboard();
+        else if (type == "look_up_word")
+            lookUp();
         else if (type == "capture")
             captureModeAction("snapshot");
         else if (type == "read_selection")
@@ -8072,6 +8395,8 @@ class Window : public GlassWindow {
                 return;
             working(false);
             resultSettled();
+            answer = value;
+            answeredText = lastRequestKey.section(QChar(0x1f), 2);
             translatedSource = value["source"].toString();
             translatedTarget = value["target"].toString();
             translated->setFont(Design::textFont(translated->font(), translatedTarget));
@@ -8081,16 +8406,19 @@ class Window : public GlassWindow {
             // A selection already in the remembered target language was translated into the
             // automatic target instead. Show that choice, so an edit or a new source language
             // does not ask for the remembered language again.
-            if (translationRequest.startsWith("selection-") &&
+            if ((translationRequest.startsWith("selection-") ||
+                 translationRequest.startsWith("lookup-")) &&
                 otherLanguage(lastRequest["target"].toString(), translatedTarget)) {
                 setLanguage(targetLanguage, "auto");
                 lastRequest["target"] = "auto";
-                lastRequestKey = requestKey();
+                // Of the text that was sent: one that was changed since is still to be translated.
+                lastRequestKey = requestKey(answeredText);
                 if (quick)
                     quick->useAutomaticTarget();
             }
             if (quickSession && (quick->isVisible() || quickPending))
                 quick->display(value);
+            tellWordRow();
             copyButton->setEnabled(true);
             route->setText(
                 routeText(value["source"].toString(), value["target"].toString()).toUpper());
@@ -8138,7 +8466,8 @@ class Window : public GlassWindow {
                 // Shown in the error row or the status line of the open translator.
             } else if (config["popup_mode"].toBool(true) && !fromWindow) {
                 quickSession = true;
-                quick->begin(config);
+                quick->begin(config, translationFailed ? QuickOriginal{sourceText->toPlainText()}
+                                                       : QuickOriginal{});
                 quick->error(value["text"].toString(), translationFailed);
             } else
                 showCard();
@@ -8387,11 +8716,10 @@ extern "C" int ranslator_ui_run(const char *settings, Callback cb, bool backgrou
                 QThread::msleep(50);
         }
         if (!lock.tryLock(0)) {
-            QJsonObject request{{"_image", startup["_image"]},
-                                {"_action", startup["_action"]},
-                                {"_quit", startup["_quit"]},
-                                {"_settings", startup["_settings"]},
-                                {"_window", startup["_window"]}};
+            QJsonObject request{
+                {"_image", startup["_image"]},       {"_action", startup["_action"]},
+                {"_word", startup["_word"]},         {"_quit", startup["_quit"]},
+                {"_settings", startup["_settings"]}, {"_window", startup["_window"]}};
             // Forward this launch's activation token so the running instance may take focus.
             for (auto it = launchContext.begin(); it != launchContext.end(); ++it)
                 request.insert(it.key(), it.value());

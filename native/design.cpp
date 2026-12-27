@@ -1093,6 +1093,27 @@ void drawGlyph(QPainter &p, const QString &name, QRectF rect, QColor color, bool
         p.drawEllipse(QPointF(12, 12), 3.6, 8.2);
         p.drawLine(QPointF(4.1, 9.2), QPointF(19.9, 9.2));
         p.drawLine(QPointF(4.1, 14.8), QPointF(19.9, 14.8));
+    } else if (name == "qr") {
+        // A QR code: its three corner squares and a few modules.
+        for (const QPointF corner : {QPointF(4, 4), QPointF(14, 4), QPointF(4, 14)})
+            p.drawRoundedRect(QRectF(corner, QSizeF(6, 6)), 1.2, 1.2);
+        p.save();
+        p.setPen(Qt::NoPen);
+        p.setBrush(color);
+        for (const QPointF module : {QPointF(13.6, 13.6), QPointF(17.9, 13.6), QPointF(15.8, 15.8),
+                                     QPointF(13.6, 18), QPointF(17.9, 18)})
+            p.drawRect(QRectF(module, QSizeF(2.4, 2.4)));
+        p.restore();
+    } else if (name == "eye" || name == "eye-off") {
+        // Show or hide a masked value.
+        QPainterPath lids;
+        lids.moveTo(3, 12);
+        lids.quadTo(12, 1.5, 21, 12);
+        lids.quadTo(12, 22.5, 3, 12);
+        p.drawPath(lids);
+        p.drawEllipse(QPointF(12, 12), 2.8, 2.8);
+        if (name == "eye-off")
+            p.drawLine(QPointF(5, 19.5), QPointF(19, 4.5));
     } else if (name == "notice") {
         // Something to look at: an exclamation mark in a ring.
         p.drawEllipse(QPointF(12, 12), 8.5, 8.5);
@@ -1110,7 +1131,8 @@ QImage glyphSheet() {
         "restore",    "collapse", "settings", "spark",    "translate",   "language", "keyboard",
         "appearance", "power",    "pin",      "speak",    "stop",        "check",    "select-all",
         "window",     "search",   "zoom-in",  "zoom-out", "more",        "grip",     "history",
-        "star",       "starred",  "trash",    "back",     "browser",     "network",  "notice"};
+        "star",       "starred",  "trash",    "back",     "browser",     "network",  "notice",
+        "qr",         "eye",      "eye-off"};
     const QList<int> sizes{16, 20, 24, 48};
     const int cell = 60, label = 96, scale = 2;
     const int columns = sizes.size() * 2;
@@ -1252,8 +1274,13 @@ GlassButton::GlassButton(const QString &text, QWidget *parent) : QPushButton(tex
     });
     connect(this, &QPushButton::toggled, this, qOverload<>(&QWidget::update));
 }
+// Where there is no room for its text, a button with a glyph can be reduced to that (the
+// "compact" property): it keeps its text for whoever sets it, and its accessible name.
+static QString shownText(const QPushButton *button) {
+    return button->property("compact").toBool() ? QString() : button->text();
+}
 QSize GlassButton::sizeHint() const {
-    return QSize(fontMetrics().horizontalAdvance(text()) +
+    return QSize(fontMetrics().horizontalAdvance(shownText(this)) +
                      (property("glyph").toString().isEmpty() ? 32 : 60) +
                      (property("dropdown").toBool() ? 13 : 0),
                  40);
@@ -1314,6 +1341,7 @@ void GlassButton::hideEvent(QHideEvent *event) {
 // toolbar icons whose glyph brightens on hover, and segments that leave the thumb to the bar.
 static void paintGlassButton(GlassButton *button, QPainter &p, qreal hover) {
     const auto &t = Design::theme();
+    const auto text = shownText(button);
     const bool primary = button->objectName() == "primary",
                quiet = button->property("quiet").toBool(),
                nav = button->property("navigation").toBool(),
@@ -1372,7 +1400,7 @@ static void paintGlassButton(GlassButton *button, QPainter &p, qreal hover) {
     QColor ink = onAccent ? t.onAccent() : t.ink();
     if (toggled && !t.highContrast)
         ink = t.dark ? t.accent.lighter(150) : t.accent.darker(115);
-    if (quiet && button->text().isEmpty() && !selected) {
+    if (quiet && text.isEmpty() && !selected) {
         // Toolbar icons stay quiet until they are hovered.
         QColor muted = t.secondary();
         ink = QColor::fromRgbF(muted.redF() + (ink.redF() - muted.redF()) * hover,
@@ -1385,9 +1413,9 @@ static void paintGlassButton(GlassButton *button, QPainter &p, qreal hover) {
         font.setWeight(QFont::Medium);
     p.setFont(font);
     const QFontMetricsF metrics(font);
-    const qreal textWidth = metrics.horizontalAdvance(button->text());
-    const qreal icon = button->text().isEmpty() ? std::min<qreal>(17, r.height() * .62) : 17;
-    const qreal gap = button->text().isEmpty() || glyph.isEmpty() ? 0 : 7;
+    const qreal textWidth = metrics.horizontalAdvance(text);
+    const qreal icon = text.isEmpty() ? std::min<qreal>(17, r.height() * .62) : 17;
+    const qreal gap = text.isEmpty() || glyph.isEmpty() ? 0 : 7;
     // A chevron after the label marks a control that opens a list, such as a language chip.
     const bool dropdown = button->property("dropdown").toBool();
     // A running action (Auto translate) adds a small accent dot after its label, inside the
@@ -1403,7 +1431,7 @@ static void paintGlassButton(GlassButton *button, QPainter &p, qreal hover) {
     }
     p.setPen(ink);
     p.drawText(QRectF(x, 0, button->width() - x - 8, button->height()),
-               Qt::AlignVCenter | Qt::AlignLeft, button->text());
+               Qt::AlignVCenter | Qt::AlignLeft, text);
     if (dropdown) {
         const QPointF at(x + textWidth + 6, button->height() / 2.0 + .5);
         QPainterPath chevron(at + QPointF(0, -1.8));

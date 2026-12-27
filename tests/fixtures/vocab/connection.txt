@@ -1,0 +1,2 @@
+STUDY_VOCAB_URL=https://study.example/api/vocab/sync
+STUDY_VOCAB_TOKEN=study_fixture-key

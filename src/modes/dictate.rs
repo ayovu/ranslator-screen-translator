@@ -416,6 +416,9 @@ pub fn parse_wav(bytes: &[u8]) -> Result<(WavFormat, std::ops::Range<usize>)> {
 
 /// Encodes 16 kHz mono 16-bit PCM samples as WAV.
 pub fn encode_wav(samples: &[i16]) -> Vec<u8> {
+    encode_wav_at(16_000, samples)
+}
+pub(crate) fn encode_wav_at(rate: u32, samples: &[i16]) -> Vec<u8> {
     let data = (samples.len() * 2) as u32;
     let mut bytes = Vec::with_capacity(44 + data as usize);
     bytes.extend_from_slice(b"RIFF");
@@ -424,8 +427,8 @@ pub fn encode_wav(samples: &[i16]) -> Vec<u8> {
     bytes.extend_from_slice(&16u32.to_le_bytes());
     bytes.extend_from_slice(&1u16.to_le_bytes());
     bytes.extend_from_slice(&1u16.to_le_bytes());
-    bytes.extend_from_slice(&16_000u32.to_le_bytes());
-    bytes.extend_from_slice(&32_000u32.to_le_bytes());
+    bytes.extend_from_slice(&rate.to_le_bytes());
+    bytes.extend_from_slice(&(rate * 2).to_le_bytes());
     bytes.extend_from_slice(&2u16.to_le_bytes());
     bytes.extend_from_slice(&16u16.to_le_bytes());
     bytes.extend_from_slice(b"data");
@@ -443,6 +446,15 @@ pub fn normalize_wav(bytes: &[u8]) -> Result<Option<Vec<u8>>> {
     if format.format == 1 && format.channels == 1 && format.rate == 16_000 && format.bits == 16 {
         return Ok(None);
     }
+    Ok(Some(encode_wav(&mono_samples(
+        format,
+        &bytes[range],
+        16_000,
+    )?)))
+}
+
+/// The audio `data` of a WAV file as mono 16-bit samples at `rate`.
+pub(crate) fn mono_samples(format: WavFormat, data: &[u8], rate: u32) -> Result<Vec<i16>> {
     let width = usize::from(format.bits / 8);
     let channels = usize::from(format.channels);
     if channels == 0
@@ -454,7 +466,6 @@ pub fn normalize_wav(bytes: &[u8]) -> Result<Option<Vec<u8>>> {
     {
         bail!("unsupported WAV encoding");
     }
-    let data = &bytes[range];
     let frames = data.len() / (width * channels);
     let sample = |frame: usize, channel: usize| -> f64 {
         let at = (frame * channels + channel) * width;
@@ -478,8 +489,8 @@ pub fn normalize_wav(bytes: &[u8]) -> Result<Option<Vec<u8>>> {
             .sum::<f64>()
             / channels as f64
     };
-    let output_frames = (frames as u64 * 16_000 / u64::from(format.rate)) as usize;
-    let step = f64::from(format.rate) / 16_000.0;
+    let output_frames = (frames as u64 * u64::from(rate) / u64::from(format.rate)) as usize;
+    let step = f64::from(format.rate) / f64::from(rate);
     let mut samples = Vec::with_capacity(output_frames);
     for index in 0..output_frames {
         let position = index as f64 * step;
@@ -489,7 +500,7 @@ pub fn normalize_wav(bytes: &[u8]) -> Result<Option<Vec<u8>>> {
         let value = mono(left) * (1.0 - fraction) + mono(right) * fraction;
         samples.push((value.clamp(-1.0, 1.0) * 32767.0).round() as i16);
     }
-    Ok(Some(encode_wav(&samples)))
+    Ok(samples)
 }
 
 /// Parses NUL-separated paths printed by the model search.
@@ -589,7 +600,8 @@ fn prepare_audio(source: &Path, workspace: &Path, cancel: &Cancellation) -> Resu
 }
 
 /// Transcribes the recording at `path`. `started` is told which engine runs, before it runs.
-fn transcribe(
+/// The pronunciation check uses it too.
+pub(crate) fn transcribe(
     options: &Options,
     path: &Path,
     cancel: &Cancellation,

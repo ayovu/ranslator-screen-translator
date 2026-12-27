@@ -13,6 +13,7 @@ A native Linux app with a Rust core, OCR and a floating translation popup.
 - **Keep several translations open.** Select multiple regions, move and resize their cards, or expand one for comfortable reading.
 - **Choose your engine.** Ollama, Google Translate or Yandex Translate (no account), DeepL, OpenAI-compatible APIs, CLI runtimes, LibreTranslate, Lingva or MyMemory. [Which one?](docs/USER_GUIDE.md#which-engine-should-i-choose)
 - **Translate the whole screen, search an area, dictate.** *Translate screen* replaces all text in place, *Search screen area* sends a selection to Google Lens, Bing, Yandex or TinEye, and *Dictation* types what you say into the translator.
+- **Hear, say and keep words.** See how a word is pronounced, listen to it, also slowly, check how you say it, and save it with one press. It works offline; with a server of your own the words appear on your other devices. [Set it up](docs/ULTIMATE_VOCAB_TTS.md). Not in a release yet.
 - **Keep a history.** A searchable local history of translations and image searches, with limits you set.
 - **Make it yours.** Preferred and fallback languages, editable source language, shortcuts, light/dark themes, OCR packs and a start-at-login toggle.
 
@@ -31,7 +32,7 @@ Screenshots come from the running app on KDE Plasma Wayland with synthetic conte
 
 [Releases](https://github.com/ayovu/ranslator-screen-translator/releases) · [Build from source](docs/USER_GUIDE.md#build-and-verify) · [User guide](docs/USER_GUIDE.md)
 
-**Current: 0.3.0-beta.4 (beta).** See the [release notes](docs/RELEASE_NOTES_0.3.0-beta.4.md) and the [changelog](CHANGELOG.md). Linux packages are produced as **AppImage** and **Flatpak**, with Qt, Tesseract and English OCR included. Additional OCR packs include Ukrainian, Japanese, Chinese and Arabic. No LLM weights are downloaded automatically.
+**Current: 0.3.0-beta.5 (beta).** See the [release notes](docs/RELEASE_NOTES_0.3.0-beta.5.md) and the [changelog](CHANGELOG.md). Linux packages are produced as **AppImage** and **Flatpak**, with Qt, Tesseract and English OCR included. Additional OCR packs include Ukrainian, Japanese, Chinese and Arabic. No LLM weights are downloaded automatically.
 
 Automatic translation uses an available local Ollama model, kept loaded so the first translation does not wait, and keeps the text on your device, even when that model fails. Only without a local model does it use Google Translate online, then Yandex Translate when Google blocks your network (common behind VPNs), then MyMemory.
 

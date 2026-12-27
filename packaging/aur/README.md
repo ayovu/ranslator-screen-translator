@@ -18,6 +18,9 @@ SHA-256, and installs it under `/usr/lib/ranslator`. The launcher, desktop entry
 icon and license notices are registered under `/usr`. Qt, Tesseract and English
 OCR data are bundled; other OCR packs and local models remain optional downloads.
 No login startup, GNOME extension or user preferences are enabled by installation.
+Voices are optional dependencies: `espeak-ng` is in the official repositories,
+`piper-tts` in AUR. The package `piper` is a settings program for gaming mice and
+has nothing to do with them.
 
 ## Build and check locally
 

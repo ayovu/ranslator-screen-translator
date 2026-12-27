@@ -30,6 +30,20 @@ fn main() {
         Err(_) => true,
     };
     native.define("RANSLATOR_WEBENGINE", if webengine { "ON" } else { "OFF" });
+    // Standard builds keep Saved Words strictly local; Ultimate builds add cloud vocabulary sync.
+    println!("cargo:rustc-check-cfg=cfg(ranslator_ultimate)");
+    println!("cargo:rerun-if-env-changed=RANSLATOR_ULTIMATE");
+    let ultimate = match std::env::var("RANSLATOR_ULTIMATE") {
+        Ok(value) => !matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "0" | "off" | "no" | "false"
+        ),
+        Err(_) => true,
+    };
+    if ultimate {
+        println!("cargo:rustc-cfg=ranslator_ultimate");
+    }
+    native.define("RANSLATOR_ULTIMATE", if ultimate { "ON" } else { "OFF" });
     let dst = native.build();
     println!("cargo:rustc-link-search=native={}/lib", dst.display());
     println!("cargo:rustc-link-lib=static=ranslator_ui");

@@ -23,6 +23,7 @@ fi
     -e RANSLATOR_DIST_DIR=/src/dist/portable \
     -e RANSLATOR_REQUIRE_LINUX_INTEGRATIONS=1 \
     -e RANSLATOR_WEBENGINE="${RANSLATOR_WEBENGINE:-1}" \
+    -e RANSLATOR_ULTIMATE="${RANSLATOR_ULTIMATE:-1}" \
     -e RANSLATOR_GLIBC_MAX=2.35 \
     -e QMAKE=/opt/ranslator/bin/qmake \
     "$image" bash -ec '
@@ -35,13 +36,19 @@ fi
             0 | [Oo][Ff][Ff] | [Nn][Oo] | [Ff][Aa][Ll][Ss][Ee]) webengine_flag=OFF ;;
             *) webengine_flag=ON ;;
         esac
+        ultimate_flag=OFF
+        case "${RANSLATOR_ULTIMATE:-1}" in
+            0 | [Oo][Ff][Ff] | [Nn][Oo] | [Ff][Aa][Ll][Ss][Ee]) ultimate_flag=OFF ;;
+            *) ultimate_flag=ON ;;
+        esac
         cmake -S native -B build/portable/native-tests \
             -DRANSLATOR_FONT_TESTS=ON -DRANSLATOR_UI_TESTS=ON -DRANSLATOR_AUTOSTART_TESTS=ON \
-            "-DRANSLATOR_WEBENGINE=$webengine_flag"
-        test_targets=(font_probe ui_tests autostart_tests appearance_tests desktop_tests dictate_tests)
+            "-DRANSLATOR_WEBENGINE=$webengine_flag" "-DRANSLATOR_ULTIMATE=$ultimate_flag"
+        test_targets=(font_probe ui_tests autostart_tests appearance_tests desktop_tests dictate_tests words_tests)
         # Without Qt WebEngine this target does not exist, so a bundle meant to show Search
         # results stops here instead of shipping without them.
         if [[ $webengine_flag == ON ]]; then test_targets+=(search_view_loader_tests); fi
+        if [[ $ultimate_flag == ON ]]; then test_targets+=(vocabulary_tests); fi
         cmake --build build/portable/native-tests --target "${test_targets[@]}" --parallel 2
         ctest --test-dir build/portable/native-tests --output-on-failure
         scripts/package-appimage.sh

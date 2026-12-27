@@ -111,10 +111,10 @@ export default class RanslatorIntegration extends Extension {
             this._releaseBindings();
             const errors = [];
             const optional = ['translate_selection', 'screen_translate', 'visual_search', 'dictate',
-                'show_window', 'translate_clipboard'];
+                'show_window', 'translate_clipboard', 'look_up_word', 'scan_qr'];
             for (const id of ['translate_selection', 'once', 'continuous', 'snapshot',
                 'screen_translate', 'visual_search', 'dictate', 'show_window',
-                'translate_clipboard']) {
+                'translate_clipboard', 'look_up_word', 'scan_qr']) {
                 try {
                     const sequence = config[id]?.sequence;
                     // An empty sequence turns an action off; older apps do not send newer actions.

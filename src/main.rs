@@ -1,9 +1,11 @@
 mod controller;
 use anyhow::{Context, Result};
-use ranslator::{config::Config, network, ocr, provider, secrets};
+use ranslator::{config::Config, network, ocr, pronounce, provider, secrets, vocab};
 use serde_json::{Value, json};
+#[cfg(not(core_only))]
+use std::ffi::{CStr, c_char};
 use std::{
-    ffi::{CStr, CString, c_char},
+    ffi::CString,
     io::Read,
     sync::{Arc, OnceLock, atomic::AtomicBool},
 };
@@ -112,7 +114,7 @@ fn run() -> Result<()> {
     }
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!(
-            "Ranslator — native selection translation\n\n  ranslator                     Start in tray (popup mode)\n  ranslator --settings          Open settings\n  ranslator --window            Open full translator\n  ranslator --background        Start in tray\n  ranslator --translate-selection Translate the current selection (desktop keybinding command)\n  ranslator --select            Arm one selection (desktop keybinding command)\n  ranslator --listen            Toggle continuous selection\n  ranslator --snapshot          Capture screen (desktop keybinding command)\n  ranslator --screen-translate  Translate the whole screen in place\n  ranslator --visual-search     Select an area and search it on the web\n  ranslator --dictate           Dictate text into the translator\n  ranslator --toggle-window     Show or hide the full translator\n  ranslator --translate-clipboard Translate the clipboard in the full translator\n  ranslator --update-preview     Show the update window for the latest release\n  ranslator --translate [LANG]   Translate UTF-8 stdin\n  ranslator --image IMAGE        Open image in the OCR selection view\n  ranslator --quit               Quit the running app\n  ranslator --ocr IMAGE          Print OCR words as JSON\n  ranslator --doctor             Report dependencies and local models\n  ranslator --smoke-test PATH    Render widget to PNG, then exit\n  ranslator --design-preview DIR Render light/dark UI previews\n\nSettings: {}",
+            "Ranslator — native selection translation\n\n  ranslator                     Start in tray (popup mode)\n  ranslator --settings          Open settings\n  ranslator --window            Open full translator\n  ranslator --background        Start in tray\n  ranslator --translate-selection Translate the current selection (desktop keybinding command)\n  ranslator --select            Arm one selection (desktop keybinding command)\n  ranslator --listen            Toggle continuous selection\n  ranslator --snapshot          Capture screen (desktop keybinding command)\n  ranslator --screen-translate  Translate the whole screen in place\n  ranslator --visual-search     Select an area and search it on the web\n  ranslator --scan-qr           Scan the whole screen for QR codes, offline\n  ranslator --dictate           Dictate text into the translator\n  ranslator --look-up [WORD]    Look up a word: hear it, see how it is pronounced, translate it\n  ranslator --pronounce [--slow] WORD [LANG] Print a word's transcription and speak it\n  ranslator --toggle-window     Show or hide the full translator\n  ranslator --translate-clipboard Translate the clipboard in the full translator\n  ranslator --update-preview     Show the update window for the latest release\n  ranslator --translate [LANG]   Translate UTF-8 stdin\n  ranslator --image IMAGE        Open image in the OCR selection view\n  ranslator --quit               Quit the running app\n  ranslator --ocr IMAGE          Print OCR words as JSON\n  ranslator --doctor             Report dependencies and local models\n  ranslator --smoke-test PATH    Render widget to PNG, then exit\n  ranslator --design-preview DIR Render light/dark UI previews\n\nSettings: {}",
             Config::path().display()
         );
         return Ok(());
@@ -135,7 +137,7 @@ fn run() -> Result<()> {
                 network::resolve_proxy(&config.network, secrets::store(), false).ok();
             println!(
                 "{}",
-                json!({"platform": ranslator::platform::capabilities(), "config":Config::path(), "ocr_data":ocr::data_dir(&config), "english_ocr":ocr::data_dir(&config).join("eng.traineddata").exists(), "ocr_engine":ocr::engine(&config), "installed_ocr_models":ocr::installed_models(&config).keys().collect::<Vec<_>>(), "tesseract":std::process::Command::new(ocr::executable()).arg("--version").output().is_ok_and(|output| output.status.success()), "ollama_model":provider::local_model(), "wayland":std::env::var_os("WAYLAND_DISPLAY").is_some(), "secret_storage":{"keyring_available":secrets::store().available(), "backend":secrets::store().backend_name(), "api_key_storage":config.effective_api_key_storage().as_str(), "proxy_password_storage":config.network.effective_password_storage().as_str()}, "network":{"proxy_mode":config.network.proxy_mode, "source":resolved_proxy.as_ref().map(|p| p.source), "proxy":resolved_proxy.as_ref().and_then(|p| p.display_endpoint()), "warning":resolved_proxy.as_ref().and_then(|p| p.warning.clone())}})
+                json!({"platform": ranslator::platform::capabilities(), "config":Config::path(), "ocr_data":ocr::data_dir(&config), "english_ocr":ocr::data_dir(&config).join("eng.traineddata").exists(), "ocr_engine":ocr::engine(&config), "installed_ocr_models":ocr::installed_models(&config).keys().collect::<Vec<_>>(), "tesseract":std::process::Command::new(ocr::executable()).arg("--version").output().is_ok_and(|output| output.status.success()), "ollama_model":provider::local_model(), "wayland":std::env::var_os("WAYLAND_DISPLAY").is_some(), "secret_storage":{"keyring_available":secrets::store().available(), "backend":secrets::store().backend_name(), "api_key_storage":config.effective_api_key_storage().as_str(), "proxy_password_storage":config.network.effective_password_storage().as_str()}, "network":{"proxy_mode":config.network.proxy_mode, "source":resolved_proxy.as_ref().map(|p| p.source), "proxy":resolved_proxy.as_ref().and_then(|p| p.display_endpoint()), "warning":resolved_proxy.as_ref().and_then(|p| p.warning.clone())}, "pronunciation":pronounce::doctor(&config.pronunciation), "vocabulary":vocab::doctor()})
             );
             return Ok(());
         }
@@ -156,6 +158,9 @@ fn run() -> Result<()> {
             )?;
             println!("{}", result.text);
             return Ok(());
+        }
+        Some("--pronounce") => {
+            return pronounce::command_line(&config.pronunciation, &args[1..]);
         }
         Some("--ocr") => {
             let path = args.get(1).context("Usage: ranslator --ocr IMAGE")?;
@@ -183,7 +188,9 @@ fn run() -> Result<()> {
             | "--snapshot"
             | "--screen-translate"
             | "--visual-search"
+            | "--scan-qr"
             | "--dictate"
+            | "--look-up"
             | "--toggle-window"
             | "--translate-clipboard"
             | "--update-preview",
@@ -227,7 +234,13 @@ fn run() -> Result<()> {
         Some("--snapshot") => startup["_action"] = json!("snapshot"),
         Some("--screen-translate") => startup["_action"] = json!("screen_translate"),
         Some("--visual-search") => startup["_action"] = json!("visual_search"),
+        Some("--scan-qr") => startup["_action"] = json!("scan_qr"),
         Some("--dictate") => startup["_action"] = json!("dictate"),
+        Some("--look-up") => {
+            startup["_action"] = json!("look_up_word");
+            // Several words are one phrase: `ranslator --look-up take off`.
+            startup["_word"] = json!(args[1..].join(" "));
+        }
         Some("--toggle-window") => startup["_action"] = json!("show_window"),
         Some("--translate-clipboard") => startup["_action"] = json!("translate_clipboard"),
         Some("--update-preview") => startup["_action"] = json!("update_preview"),

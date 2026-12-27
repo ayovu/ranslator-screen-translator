@@ -41,7 +41,7 @@ STRING = re.compile(r'r(#*)"(.*?)"\1|"((?:[^"\\]|\\.)*)"', re.S)
 LEAD = re.compile(
     r'(?:(?P<macro>(?:\banyhow::)?\b(?:bail|anyhow)!\s*\()|\.context\(|\.with_context\(\s*(?:move\s*)?\|\|'
     r'|"(?:text|error)"\s*:|\bErr\()\s*(?P<format>format!\(\s*)?\Z')
-TESTS = re.compile(r"^#\[cfg\(test\)\]\s*mod tests\b.*", re.S | re.M)
+TESTS = re.compile(r"^#\[cfg\((?:test|all\(test,\s*[^)]*\))\)\]\s*mod (?:tests|standard_tests)\b.*", re.S | re.M)
 PLACEHOLDER = re.compile(r"\{\{|\}\}|\{[^{}]*\}")
 
 
@@ -60,7 +60,9 @@ def strip_comments(text):
     for match in token.finditer(text):
         result.append(text[i:match.start()])
         chunk = match.group(0)
-        result.append(re.sub(r"[^\n]", " ", chunk) if chunk.startswith("/") else chunk)
+        # A Rust character literal containing a double quote would otherwise unbalance
+        # STRING and hide all subsequent messages, including pasted-key errors.
+        result.append(re.sub(r"[^\n]", " ", chunk) if chunk.startswith(("/", "'")) else chunk)
         i = match.end()
     result.append(text[i:])
     return "".join(result)

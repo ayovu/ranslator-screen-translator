@@ -2,6 +2,7 @@
 #include "../native/background.hpp"
 #include "../native/dictate.hpp"
 #include "../native/file_chooser.hpp"
+#include "../native/qr_card.hpp"
 #include "../native/search_panel.hpp"
 #include "../native/visual_search.hpp"
 #include <QAccessible>
@@ -399,6 +400,8 @@ class UiTests : public QObject {
         QCoreApplication::sendEvent(&field, &release);
         QVERIFY(!field.isRecording());
         QCOMPARE(field.sequence(), QString("Shift+Tab"));
+        // Qt takes Shift for held until another key event, and a recorder waits for its release.
+        QTest::keyRelease(&field, Qt::Key_Shift);
     }
     void shortcut_recorder_keeps_registered_chord_active_until_physical_modifiers_release() {
         if (QGuiApplication::platformName() != "xcb" ||
@@ -469,6 +472,12 @@ class UiTests : public QObject {
         auto *field =
             dynamic_cast<ShortcutRecorder *>(dialog->findChild<QPushButton *>("shortcut_once"));
         QVERIFY(field);
+        for (auto *parent = field->parentWidget(); parent; parent = parent->parentWidget())
+            if (auto *scroll = qobject_cast<QScrollArea *>(parent)) {
+                scroll->ensureWidgetVisible(field);
+                QCoreApplication::processEvents();
+                break;
+            }
         click(field);
         QVERIFY(field->isRecording());
         QCOMPARE(QProcess::execute("xdotool", {"key", "ctrl+alt+k"}), 0);
@@ -544,7 +553,7 @@ class UiTests : public QObject {
     }
     void quick_result_survives_delayed_monitor_placement() {
         QuickPopup popup(nullptr, [] {}, [](QString, QString) {}, [] {});
-        popup.begin(defaults(), nullptr, false);
+        popup.begin(defaults(), {}, nullptr, false);
         QVERIFY(!popup.isVisible());
         popup.display({{"text", "翻訳"}, {"source", "en"}, {"target", "ja"}});
         popup.showPrepared(QGuiApplication::primaryScreen(), QPoint(80, 80));
@@ -1057,8 +1066,8 @@ class UiTests : public QObject {
         QCOMPARE(updates["api_key/deepl"].toObject()["value"].toString(),
                  QString("replacement-key:fx"));
         // Explicit consent prompt retries save_config with allow_plaintext = true.
-        window.receive({{"type", "config_plaintext_prompt"},
-                        {"text", "No system keyring was found."}});
+        window.receive(
+            {{"type", "config_plaintext_prompt"}, {"text", "No system keyring was found."}});
         auto *consent = dialog->findChild<QMessageBox *>("plaintextConsentDialog");
         QVERIFY(consent != nullptr);
         for (auto *btn : consent->buttons())
@@ -1300,11 +1309,13 @@ class UiTests : public QObject {
         const auto restore = qScopeGuard([locale] { QLocale::setDefault(locale); });
         QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
         const QList<std::pair<qint64, QString>> english{
-            {0, "0 bytes"},           {1, "1 byte"},          {2, "2 bytes"},
-            {5, "5 bytes"},           {21, "21 bytes"},       {999, "999 bytes"},
-            {1000, "1 kB"},           {1500, "1.5 kB"},       {820'000, "820 kB"},
-            {1'400'000, "1.4 MB"},    {9'960'000, "10 MB"},   {15'000'000, "15 MB"},
-            {100'000'000, "100 MB"},  {2'500'000'000, "2.5 GB"}};
+            {0, "0 bytes"},          {1, "1 byte"},
+            {2, "2 bytes"},          {5, "5 bytes"},
+            {21, "21 bytes"},        {999, "999 bytes"},
+            {1000, "1 kB"},          {1500, "1.5 kB"},
+            {820'000, "820 kB"},     {1'400'000, "1.4 MB"},
+            {9'960'000, "10 MB"},    {15'000'000, "15 MB"},
+            {100'000'000, "100 MB"}, {2'500'000'000, "2.5 GB"}};
         for (const auto &[bytes, text] : english)
             QCOMPARE(I18n::dataSize(bytes), text);
 #ifdef RANSLATOR_BUNDLED_TRANSLATIONS
@@ -1315,9 +1326,9 @@ class UiTests : public QObject {
             qScopeGuard([&russian] { QCoreApplication::removeTranslator(&russian); });
         QLocale::setDefault(QLocale(QLocale::Russian, QLocale::Russia));
         const QList<std::pair<qint64, QString>> russianSizes{
-            {0, "0 байт"},    {1, "1 байт"},      {2, "2 байта"},     {4, "4 байта"},
-            {5, "5 байт"},    {11, "11 байт"},    {12, "12 байт"},    {21, "21 байт"},
-            {22, "22 байта"}, {25, "25 байт"},    {111, "111 байт"},  {122, "122 байта"},
+            {0, "0 байт"},    {1, "1 байт"},         {2, "2 байта"},       {4, "4 байта"},
+            {5, "5 байт"},    {11, "11 байт"},       {12, "12 байт"},      {21, "21 байт"},
+            {22, "22 байта"}, {25, "25 байт"},       {111, "111 байт"},    {122, "122 байта"},
             {1500, "1,5 кБ"}, {1'400'000, "1,4 МБ"}, {15'000'000, "15 МБ"}};
         for (const auto &[bytes, text] : russianSizes)
             QCOMPARE(I18n::dataSize(bytes), text);
@@ -2423,6 +2434,222 @@ class UiTests : public QObject {
         QVERIFY(dismissed);
         QVERIFY(!popup.isVisible());
     }
+    static QJsonObject lastSent(const QString &type) {
+        for (auto it = messages.crbegin(); it != messages.crend(); ++it)
+            if ((*it)["type"].toString() == type)
+                return *it;
+        return {};
+    }
+    // Look up a word: the popup opens with a field. The transcription follows the typing; the
+    // word is sent for translation, and said, only with Enter. Another word clears the answer
+    // for the one before, and a late answer for it is ignored.
+    void look_up_a_word_types_hears_and_translates_it_in_the_popup() {
+        auto config = defaults();
+        config["popup_mode"] = true;
+        Window window(config, true);
+        window.receive({{"type", "pronounce_engines"}, {"available", true}});
+        window.receive({{"type", "look_up_word"}});
+        auto *field = window.findChild<QLineEdit *>("quickLookup");
+        auto *answer = window.findChild<QPlainTextEdit *>("quickTranslation");
+        QVERIFY(field && answer);
+        QVERIFY(field->isVisible());
+        QVERIFY(!window.isVisible());
+        QVERIFY(QTest::qWaitForWindowExposed(field->window()));
+        // The place of the word row is kept free, so typing and deleting move nothing.
+        const auto answerPlace = answer->geometry();
+        const auto popupSize = field->window()->size();
+        messages.clear();
+        QTest::keyClicks(field, "u");
+        QCOMPARE(answer->geometry(), answerPlace);
+        QTest::keyClick(field, Qt::Key_Backspace);
+        QCOMPARE(answer->geometry(), answerPlace);
+        QTest::keyClicks(field, "ubiquitous");
+        QCOMPARE(answer->geometry(), answerPlace);
+        QCOMPARE(field->window()->size(), popupSize);
+        QTRY_COMPARE(lastSent("pronounce_describe")["text"].toString(), QString("ubiquitous"));
+        QVERIFY(lastSent("translate").isEmpty());
+        QTest::keyClick(field, Qt::Key_Return);
+        const auto request = lastSent("translate");
+        QCOMPARE(request["text"].toString(), QString("ubiquitous"));
+        QVERIFY(request["request_id"].toString().startsWith("lookup-"));
+        QCOMPARE(lastSent("pronounce_speak")["text"].toString(), QString("ubiquitous"));
+        const QJsonObject translation{{"type", "translation"},
+                                      {"request_id", request["request_id"]},
+                                      {"text", "omnipresente"},
+                                      {"source", "en"},
+                                      {"target", "es"}};
+        window.receive(translation);
+        QCOMPARE(answer->toPlainText(), QString("omnipresente"));
+        // Enter again says the word once more, without a second request.
+        messages.clear();
+        QTest::keyClick(field, Qt::Key_Return);
+        QVERIFY(lastSent("translate").isEmpty());
+        QVERIFY(!lastSent("pronounce_speak").isEmpty());
+        QTest::keyClicks(field, "x");
+        QVERIFY(answer->toPlainText().isEmpty());
+        window.receive(translation);
+        QVERIFY(answer->toPlainText().isEmpty());
+        // The shortcut pressed again is ready for the next word.
+        window.receive({{"type", "look_up_word"}});
+        QCOMPARE(field->selectedText(), QString("ubiquitousx"));
+        // A changed language before Enter sends nothing.
+        messages.clear();
+        auto *target = window.findChild<QComboBox *>("quickTargetLanguage");
+        target->setCurrentIndex(target->findData("de"));
+        emit target->activated(target->currentIndex());
+        QVERIFY(lastSent("translate").isEmpty());
+        // When no speech engine is available, Enter still translates without trying to speak.
+        window.receive({{"type", "pronounce_engines"}, {"available", false}});
+        messages.clear();
+        QTest::keyClick(field, Qt::Key_Return);
+        QCOMPARE(lastSent("translate")["text"].toString(), QString("ubiquitousx"));
+        QVERIFY(lastSent("pronounce_speak").isEmpty());
+        // Closing the popup stops the sound.
+        named(field->window(), "Dismiss translation")->click();
+        QVERIFY(!field->window()->isVisible());
+    }
+    void look_up_a_word_takes_one_from_the_command_line_and_uses_an_open_translator() {
+        auto config = defaults();
+        config["popup_mode"] = true;
+        Window window(config, true);
+        messages.clear();
+        window.launch({{"_action", "look_up_word"}, {"_word", " take  off "}});
+        QCOMPARE(lastSent("translate")["text"].toString(), QString("take off"));
+        auto *field = window.findChild<QLineEdit *>("quickLookup");
+        QCOMPARE(field->text(), QString("take off"));
+        QVERIFY(field->isVisible());
+        // A selection afterwards opens the popup without the field, with the row about it.
+        window.receive(
+            {{"type", "selected"}, {"text", "ubiquitous"}, {"request_id", "selection-1"}});
+        QVERIFY(!field->isVisible());
+        QVERIFY(field->window()->isVisible());
+        QCOMPARE(lastSent("pronounce_describe")["text"].toString(), QString("ubiquitous"));
+        // Nothing is kept free for the field any more.
+        auto *popup = static_cast<QuickPopup *>(field->window());
+        QuickPopup fresh(nullptr, [] {}, [](QString, QString) {}, [] {});
+        fresh.begin(config, {"ubiquitous"}, nullptr, false);
+        QCOMPARE(popup->height(), fresh.height());
+        // The open translator has a field already.
+        window.launch({{"_window", true}});
+        QVERIFY(window.isVisible());
+        messages.clear();
+        window.receive({{"type", "look_up_word"}});
+        QVERIFY(!field->window()->isVisible());
+        QVERIFY(lastSent("translate").isEmpty());
+        window.launch({{"_action", "look_up_word"}, {"_word", "thorough"}});
+        QCOMPARE(lastSent("translate")["text"].toString(), QString("thorough"));
+        QCOMPARE(window.findChild<QPlainTextEdit *>("sourceText")->toPlainText(),
+                 QString("thorough"));
+    }
+    // Selecting a word inside a longer text turns the translator's word row to it, together with
+    // the sentence it stands in.
+    void a_word_selected_in_the_translator_keeps_its_sentence() {
+        Window window(defaults(), true);
+        window.launch({{"_window", true}});
+        auto *source = window.findChild<QPlainTextEdit *>("sourceText");
+        const QString text = "It rains. Plastic is ubiquitous in the sea. It rains again.";
+        source->setPlainText(text);
+        messages.clear();
+        auto cursor = source->textCursor();
+        cursor.setPosition(int(text.indexOf("ubiquitous")));
+        cursor.movePosition(QTextCursor::EndOfWord, QTextCursor::KeepAnchor);
+        source->setTextCursor(cursor);
+        QTRY_COMPARE(lastSent("pronounce_describe")["text"].toString(), QString("ubiquitous"));
+        auto *save = [&]() -> QPushButton * {
+            for (auto *button : window.findChildren<QPushButton *>("wordSave"))
+                if (button->isVisible())
+                    return button;
+            return nullptr;
+        }();
+        QVERIFY(save);
+        save->click();
+        const auto word = lastSent("vocab_save")["word"].toObject();
+        QCOMPARE(word["term"].toString(), QString("ubiquitous"));
+        QCOMPARE(word["context"].toString(), QString("Plastic is ubiquitous in the sea."));
+    }
+    // The Save button that can be seen, and what it keeps when it is pressed.
+    static QPushButton *visibleSave(QWidget *root) {
+        for (auto *button : root->findChildren<QPushButton *>("wordSave"))
+            if (button->isVisible())
+                return button;
+        return nullptr;
+    }
+    static QJsonObject savedWord(QWidget *root) {
+        auto *save = visibleSave(root);
+        if (!save)
+            return {};
+        messages.clear();
+        save->click();
+        return lastSent("vocab_save")["word"].toObject();
+    }
+    // An answer that arrives after the text was changed belongs to the word before. When that word
+    // comes back, so does its translation.
+    void a_word_is_not_saved_with_the_translation_of_another() {
+        auto config = defaults();
+        config["translate_as_you_type"] = false;
+        Window window(config, true);
+        window.launch({{"_window", true}});
+        if (QGuiApplication::platformName() == "offscreen")
+            QApplication::setActiveWindow(&window);
+        auto *source = window.findChild<QPlainTextEdit *>("sourceText");
+        QTRY_VERIFY(source->hasFocus());
+        QTest::keyClicks(source, "run");
+        named(&window, "Translate")->click();
+        const auto request = lastSent("translate");
+        QCOMPARE(request["text"].toString(), QString("run"));
+        QTest::keyClicks(source, "ning");
+        window.receive({{"type", "translation"},
+                        {"request_id", request["request_id"]},
+                        {"text", "correr"},
+                        {"source", "en"},
+                        {"target", "es"}});
+        QTRY_VERIFY(visibleSave(&window));
+        auto word = savedWord(&window);
+        QCOMPARE(word["term"].toString(), QString("running"));
+        QCOMPARE(word["translation"].toString(), QString());
+        for (int i = 0; i < 4; ++i)
+            QTest::keyClick(source, Qt::Key_Backspace);
+        QTRY_VERIFY(visibleSave(&window));
+        word = savedWord(&window);
+        QCOMPARE(word["term"].toString(), QString("run"));
+        QCOMPARE(word["translation"].toString(), QString("correr"));
+        QCOMPARE(word["target"].toString(), QString("es"));
+    }
+    // Save, and the popup closes before the translation is there: closing it stops the request,
+    // so the core is asked to bring the translation to the word.
+    void a_word_saved_in_a_closing_popup_gets_its_translation() {
+        auto config = defaults();
+        config["popup_mode"] = true;
+        config["last_target"] = "de";
+        Window window(config, true);
+        window.receive({{"type", "selected"}, {"text", "queue"}, {"request_id", "selection-1"}});
+        auto *popup = window.findChild<QWidget *>("quickLookup")->window();
+        QVERIFY(QTest::qWaitForWindowExposed(popup));
+        QCOMPARE(savedWord(popup)["translation"].toString(), QString());
+        window.receive({{"type", "vocab_word"},
+                        {"id", lastSent("vocab_save")["id"]},
+                        {"saved", true},
+                        {"word_id", "queue"},
+                        {"press", "queue"}});
+        named(popup, "Dismiss translation")->click();
+        QVERIFY(!popup->isVisible());
+        QVERIFY(!lastSent("dismiss_popup").isEmpty());
+        const auto asked = lastSent("vocab_complete");
+        QCOMPARE(asked["word_id"].toString(), QString("queue"));
+        QCOMPARE(asked["target"].toString(), QString("de"));
+        // A word that was typed and never looked up is nobody's business but its owner's.
+        window.receive({{"type", "look_up_word"}});
+        QTest::keyClicks(window.findChild<QLineEdit *>("quickLookup"), "sea");
+        QTRY_VERIFY(visibleSave(popup));
+        QCOMPARE(savedWord(popup)["term"].toString(), QString("sea"));
+        window.receive({{"type", "vocab_word"},
+                        {"id", lastSent("vocab_save")["id"]},
+                        {"saved", true},
+                        {"word_id", "sea"},
+                        {"press", "sea"}});
+        named(popup, "Dismiss translation")->click();
+        QVERIFY(lastSent("vocab_complete").isEmpty());
+    }
     // The automatic target has one name in every picker: "Auto ·" and the language it resolves
     // to, in the interface language. The saved value stays "auto".
     void automatic_target_has_one_name_in_every_picker() {
@@ -2746,6 +2973,7 @@ class UiTests : public QObject {
         QVERIFY(!window.findChild<QPushButton *>("actionVisualSearch")->isVisible());
         emit tray->contextMenu()->aboutToShow();
         QVERIFY(!tray->contextMenu()->findChild<QAction *>("trayMode_visual_search")->isVisible());
+        QVERIFY(!tray->contextMenu()->findChild<QAction *>("trayMode_scan_qr")->isVisible());
         QVERIFY(
             tray->contextMenu()->findChild<QAction *>("trayMode_screen_translate")->isVisible());
         auto *snapshot = named(&window, "Snapshot");
@@ -2806,6 +3034,7 @@ class UiTests : public QObject {
         for (const auto &id : shortcutActions)
             QCOMPARE(saved[id].toObject()["sequence"].toString(), defaultShortcut(id));
         QCOMPARE(saved["once"].toObject()["sequence"].toString(), QString("Ctrl+Alt+R"));
+        QCOMPARE(saved["scan_qr"].toObject()["sequence"].toString(), QString("Ctrl+Alt+Q"));
         dialog->close();
         // With both selection shortcuts off, the status line names no missing key.
         auto unbound = defaults();
@@ -2866,7 +3095,7 @@ class UiTests : public QObject {
         // Rows without a shortcut (Dictate has no default) offer to set one instead.
         const auto unset = card->findChildren<QPushButton *>("welcomeSetShortcut");
         QVERIFY(!unset.isEmpty());
-        QCOMPARE(keys.size() + unset.size(), 5);
+        QCOMPARE(keys.size() + unset.size(), 6);
         auto *privacy = card->findChild<QLabel *>("welcomePrivacy");
         QVERIFY(privacy && privacy->text().contains("MyMemory"));
         const auto start = messages.size();
@@ -2951,7 +3180,7 @@ class UiTests : public QObject {
         QCOMPARE(restored, QStringList({"de", "fr", "en"}));
         // The quick popup opens with the remembered target too.
         QuickPopup popup(nullptr, [] {}, [](QString, QString) {}, [] {});
-        popup.begin(config, nullptr, false);
+        popup.begin(config, {}, nullptr, false);
         QCOMPARE(languageValue(popup.findChild<QComboBox *>("quickTargetLanguage")), QString("es"));
     }
     // German text selected while German is the remembered target is translated into the
@@ -3471,6 +3700,50 @@ class UiTests : public QObject {
         QTRY_VERIFY(!dialog || !dialog->isVisible());
         for (const auto &message : messages.mid(beforeDiscard))
             QVERIFY(message["type"] != "save_config");
+    }
+    // A server shows its key once. One that is still in its field is an unsaved change, and the
+    // dialog's own Save hands it to the core. It is never part of the settings.
+    void settings_do_not_lose_a_key_that_was_typed() {
+        Window window(defaults(), true);
+        named(&window, "Open settings")->click();
+        QPointer<QDialog> dialog = window.findChild<QDialog *>();
+        QVERIFY(dialog);
+        auto *speech = dialog->findChild<QLineEdit *>("pronunciationKey");
+        auto *voice = dialog->findChild<QComboBox *>("pronunciationEngine");
+#if RANSLATOR_ULTIMATE
+        auto *study = dialog->findChild<QLineEdit *>("vocabularyKey");
+        QVERIFY(study && speech && voice);
+        messages.clear();
+        study->setText("synthetic lines");
+        dialog->reject();
+        auto *box = dialog->findChild<QMessageBox *>("unsavedSettings");
+        QVERIFY(box && dialog->isVisible());
+        box->button(QMessageBox::Cancel)->click();
+        QCOMPARE(study->text(), QString("synthetic lines"));
+        QVERIFY(lastSent("vocab_connect").isEmpty());
+        named(dialog, "Save")->click();
+        QCOMPARE(lastSent("vocab_connect")["text"].toString(), QString("synthetic lines"));
+        QVERIFY(!QJsonDocument(lastSent("save_config")).toJson().contains("synthetic lines"));
+        QVERIFY(study->text().isEmpty());
+#else
+        QVERIFY(!dialog->findChild<QLineEdit *>("vocabularyKey"));
+        QVERIFY(speech && voice);
+#endif
+
+        // The key of a speech server counts while the speech server is chosen.
+        messages.clear();
+        speech->setText("synthetic key");
+        named(dialog, "Save")->click();
+        QVERIFY(lastSent("pronounce_key").isEmpty());
+        voice->setCurrentIndex(voice->findData("server"));
+        dialog->findChild<QLineEdit *>("pronunciationServer")->setText("http://127.0.0.1:8880/v1");
+        named(dialog, "Save")->click();
+        QCOMPARE(lastSent("pronounce_key")["key"].toString(), QString("synthetic key"));
+        QVERIFY(!QJsonDocument(lastSent("save_config")).toJson().contains("synthetic key"));
+        window.receive({{"type", "config_saved"}, {"config", lastSent("save_config")["config"]}});
+        // Nothing is left to ask about.
+        dialog->reject();
+        QTRY_VERIFY(!dialog || !dialog->isVisible());
     }
 
   private:
@@ -5323,6 +5596,530 @@ class UiTests : public QObject {
         QCOMPARE(host.opened.last(), QUrl("https://duckduckgo.com/?q=Synthetic%20poster"));
         QVERIFY(host.translated.isEmpty());
     }
+    // The Rust core's answer to the last scan. `corners` are image pixels of the whole screen;
+    // the file it read starts at `origin`.
+    static QJsonObject qrCode(const QString &kind, const QString &text, QRect place,
+                              QJsonObject more = {}) {
+        const auto point = [](int x, int y) { return QJsonArray{x, y}; };
+        more["kind"] = kind;
+        more["text"] = text;
+        more["corners"] = QJsonArray{
+            point(place.left(), place.top()), point(place.left() + place.width(), place.top()),
+            point(place.left() + place.width(), place.top() + place.height()),
+            point(place.left(), place.top() + place.height())};
+        if (!more.contains("fields"))
+            more["fields"] = QJsonArray{};
+        return more;
+    }
+    static QJsonObject qrField(const QString &name, const QString &value) {
+        return {{"name", name}, {"value", value}};
+    }
+    static QPushButton *qrAction(QWidget *overlay, const QString &name) {
+        auto *card = overlay->findChild<QWidget *>("qrCard");
+        for (auto *button : card->findChildren<QPushButton *>())
+            if (button->property("qrAction").toString() == name && !button->isHidden())
+                return button;
+        return nullptr;
+    }
+    static QString qrText(QWidget *overlay, const QString &name) {
+        auto *field = overlay->findChild<QTextEdit *>(name);
+        return field ? field->toPlainText() : QString();
+    }
+    // An overlay that keeps 800x600: shown first, as the offscreen platform then gives it the
+    // size of its own screen.
+    static QWidget *openForCodes(QSize image = {800, 600}) {
+        auto *overlay = openVisualSearch(image);
+        QCoreApplication::processEvents();
+        overlay->resize(800, 600);
+        QCoreApplication::processEvents();
+        return overlay;
+    }
+    // Scans the whole screen and answers with `codes`.
+    static void answerScan(VisualSearchHost &host, QWidget *overlay, const QJsonArray &codes) {
+        visualAction(overlay, "scan-screen")->click();
+        Background::settle();
+        QCOMPARE(host.sent.last()["type"].toString(), "visual_search_qr");
+        Modes::receive(
+            {{"type", "visual_search_qr_codes"}, {"id", host.sent.last()["id"]}, {"codes", codes}});
+    }
+    void qr_codes_in_a_selection_show_a_card_without_asking() {
+        VisualSearchHost host({{"results_in_app", false}});
+        // A 2x screenshot: the selection is 400x300 image pixels at (200, 200).
+        auto *overlay = openForCodes({1600, 1200});
+        auto *card = overlay->findChild<QWidget *>("qrCard");
+        auto *status = overlay->findChild<QLabel *>("visualSearchStatus");
+        QVERIFY(card && !card->isVisible());
+        drag(overlay, {{100, 100}, {200, 180}, {300, 250}});
+        QVERIFY(host.sent.isEmpty());
+        QTRY_VERIFY(!host.sent.isEmpty());
+        const auto request = host.sent.last();
+        QCOMPARE(request["type"].toString(), "visual_search_qr");
+        const auto path = request["path"].toString();
+        QVERIFY(path.endsWith(".pgm"));
+        // The strip around the selection (50 pixels here) completes a code its edge cuts.
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readLine(), QByteArray("P5\n"));
+        QCOMPARE(file.readLine(), QByteArray("500 400\n"));
+        file.close();
+        QVERIFY(status->isHidden() || status->text().isEmpty());
+
+        // Codes are placed by their pixels; one outside the selection is not shown.
+        const QString link = "https://example.com/menu?table=12";
+        const QString stranger = "https://stranger.example/";
+        Modes::receive(
+            {{"type", "visual_search_qr_codes"},
+             {"id", request["id"]},
+             {"codes", QJsonArray{qrCode("url", stranger, {0, 0, 30, 30}, {{"url", stranger}}),
+                                  qrCode("url", link, {150, 150, 100, 100}, {{"url", link}})}}});
+        QVERIFY(card->isVisible());
+        QCOMPARE(qrText(overlay, "qrCardHost"), "example.com");
+        QCOMPARE(qrText(overlay, "qrCardText"), link);
+        QVERIFY(!overlay->findChild<QWidget *>("qrCardPager")->isVisible());
+        // Beside the selection and clear of the toolbar, which works as before.
+        auto *bar = overlay->findChild<QWidget *>("visualSearchBar");
+        QVERIFY(bar->isVisible() && !card->geometry().intersects(bar->geometry()));
+        QVERIFY(!card->geometry().intersects(QRect(100, 100, 200, 150)));
+        QVERIFY(overlay->rect().contains(card->geometry()));
+        QVERIFY(host.opened.isEmpty());
+        // The code's frame is where the code is: image (300, 300)-(400, 400), overlay 150-200.
+        const auto picture = overlay->grab().toImage();
+        const auto dpr = picture.devicePixelRatio();
+        QCOMPARE(picture.pixelColor(QPoint(144, 175) * dpr), Design::theme().accent);
+
+        // Esc closes the card first; the selection stays.
+        QTest::keyClick(overlay, Qt::Key_Escape);
+        QVERIFY(!card->isVisible() && bar->isVisible());
+
+        // Enter searches the area, also while a card is open beside it.
+        const auto scans = [&host] {
+            return std::count_if(host.sent.begin(), host.sent.end(), [](const auto &message) {
+                return message["type"] == "visual_search_qr";
+            });
+        };
+        const auto before = scans();
+        drag(overlay, {{250, 225}, {260, 235}, {270, 245}});
+        QTRY_COMPARE(scans(), before + 1);
+        Modes::receive(
+            {{"type", "visual_search_qr_codes"},
+             {"id", host.sent.last()["id"]},
+             {"codes", QJsonArray{qrCode("url", link, {150, 150, 100, 100}, {{"url", link}})}}});
+        QVERIFY(card->isVisible());
+        QTest::keyClick(overlay, Qt::Key_Return);
+        QCOMPARE(host.sent.last()["type"].toString(), "visual_search_upload");
+        QVERIFY(host.opened.isEmpty());
+        closeVisualSearch();
+    }
+    void qr_scans_that_find_nothing_speak_only_when_asked() {
+        VisualSearchHost host;
+        auto *overlay = openForCodes();
+        auto *card = overlay->findChild<QWidget *>("qrCard");
+        auto *status = overlay->findChild<QLabel *>("visualSearchStatus");
+        auto *scan = overlay->findChild<QWidget *>("visualSearchScan");
+        QVERIFY(scan->isVisible());
+        QVERIFY(!scan->geometry().intersects(status->geometry()));
+        const auto answer = [&host](QJsonArray codes) {
+            Modes::receive({{"type", "visual_search_qr_codes"},
+                            {"id", host.sent.last()["id"]},
+                            {"codes", codes}});
+        };
+        // The scan of a new selection stays silent.
+        drag(overlay, {{100, 100}, {300, 250}});
+        QVERIFY(!scan->isVisible());
+        QTRY_VERIFY(!host.sent.isEmpty());
+        answer({});
+        QVERIFY(!card->isVisible());
+        QVERIFY(status->isHidden() || status->text().isEmpty());
+        // Asked for on the toolbar's menu, it says so calmly.
+        overlay->findChild<QAction *>("visualSearchScanArea")->trigger();
+        QCOMPARE(status->text(), UiText::tr("Looking for QR codes…"));
+        Background::settle();
+        answer({});
+        QVERIFY(status->isVisible());
+        QCOMPARE(status->text(), UiText::tr("No QR code found in this area. Select the whole "
+                                            "code, with a little space around it."));
+        QVERIFY(!static_cast<OverlayHint *>(status)->isError());
+        QVERIFY(overlay->findChild<QWidget *>("visualSearchBar")->isVisible());
+        // The whole screen: the selection goes, and all of the screen is read.
+        overlay->findChild<QAction *>("visualSearchScanScreen")->trigger();
+        QVERIFY(!overlay->findChild<QWidget *>("visualSearchBar")->isVisible());
+        Background::settle();
+        QCOMPARE(QImage(host.sent.last()["path"].toString()).size(), QSize(800, 600));
+        answer({});
+        QCOMPARE(status->text(), UiText::tr("No QR codes found on this screen."));
+        QVERIFY(scan->isVisible());
+        // A scan that fails is reported; closing the overlay cancels one in flight.
+        visualAction(overlay, "scan-screen")->click();
+        Background::settle();
+        Modes::receive({{"type", "visual_search_error"},
+                        {"id", host.sent.last()["id"]},
+                        {"text", "Synthetic failure"}});
+        QCOMPARE(status->text(), QString("Synthetic failure"));
+        visualAction(overlay, "scan-screen")->click();
+        Background::settle();
+        const auto last = host.sent.last();
+        closeVisualSearch();
+        QCOMPARE(host.sent.last()["type"].toString(), "visual_search_cancel");
+        QCOMPARE(host.sent.last()["id"], last["id"]);
+        // Closed before the pixels are written: nothing is sent, and no file stays behind.
+        overlay = openForCodes();
+        const auto sent = host.sent.size();
+        const auto files = QDir(host.directory.path()).entryList(QDir::Files);
+        visualAction(overlay, "scan-screen")->click();
+        closeVisualSearch();
+        Background::settle();
+        QCOMPARE(host.sent.size(), sent);
+        QCOMPARE(QDir(host.directory.path()).entryList(QDir::Files), files);
+    }
+    void qr_scan_of_the_whole_screen_starts_from_the_tray_and_shortcuts() {
+        VisualSearchHost host;
+        QStringList captures;
+        Modes::Host withCapture = Modes::host();
+        withCapture.capture = [&captures](QString purpose) { captures << purpose; };
+        Modes::setHost(withCapture);
+        Modes::action("scan_qr");
+        QCOMPARE(captures, QStringList{"visual_search"});
+        auto *overlay = openForCodes();
+        Background::settle();
+        QCOMPARE(host.sent.last()["type"].toString(), "visual_search_qr");
+        // Again over the open overlay: the same screenshot is scanned.
+        const auto first = host.sent.last()["id"].toString();
+        Modes::action("scan_qr");
+        Background::settle();
+        QCOMPARE(captures.size(), 1);
+        QVERIFY(host.sent.last()["id"].toString() != first);
+        QCOMPARE(VisualSearch::overlay(), overlay);
+        closeVisualSearch();
+        // An ordinary Search area after a scan whose screenshot never came does not scan.
+        const auto sent = host.sent.size();
+        Modes::action("scan_qr");
+        Modes::action("visual_search");
+        openForCodes();
+        Background::settle();
+        QCOMPARE(host.sent.size(), sent);
+        closeVisualSearch();
+    }
+    void qr_links_open_only_when_chosen_and_only_on_the_web() {
+        for (const QString text :
+             {"file:///etc/passwd", "javascript:alert(1)", "data:text/html,x", "sh:rm", "ftp://a/b",
+              "https://", "https:///etc/passwd", "https://exa mple.com/",
+              "http://example.com\\@evil.example/", "mailto:someone@example.com"})
+            QVERIFY2(QrCard::webUrl(text).isEmpty(), qPrintable(text));
+        QVERIFY(
+            QrCard::webUrl(QString("https://example.com/") + QChar(0x202e) + "gpj.exe").isEmpty());
+        QCOMPARE(QrCard::webUrl("HTTPS://EXAMPLE.COM/A"), QUrl("https://example.com/A"));
+        // Direction and control characters are spelled out; joiners that scripts need stay.
+        QCOMPARE(QrCard::shown(QString("a") + QChar(0x202e) + "b\x01\r\nc"),
+                 QString("a[U+202E]b[U+0001]\nc"));
+
+        VisualSearchHost host({{"results_in_app", false}});
+        auto *overlay = openForCodes();
+        auto *card = overlay->findChild<QWidget *>("qrCard");
+        // The core would not send this; the native side does not trust it either.
+        answerScan(host, overlay,
+                   {qrCode("url", "file:///etc/passwd", {100, 100, 90, 90},
+                           {{"url", "file:///etc/passwd"}})});
+        QVERIFY(card->isVisible());
+        QVERIFY(!qrAction(overlay, "open") && qrAction(overlay, "copy"));
+        QTest::keyClick(overlay, Qt::Key_Escape);
+
+        answerScan(host, overlay, {qrCode("uri", "javascript:alert(1)", {100, 100, 90, 90})});
+        QVERIFY(!qrAction(overlay, "open") && qrAction(overlay, "copy"));
+        QTest::keyClick(overlay, Qt::Key_Escape);
+
+        // A long address and a user name that poses as the site: the real host shows first and
+        // the address is complete.
+        const QString link = "https://accounts.example.com@login.phishing.example/" +
+                             QString("path/").repeated(60) + "end";
+        answerScan(host, overlay, {qrCode("url", link, {100, 100, 90, 90}, {{"url", link}})});
+        QCOMPARE(qrText(overlay, "qrCardHost"), QString("login.phishing.example"));
+        QCOMPARE(qrText(overlay, "qrCardText"), link);
+        QVERIFY(overlay->rect().contains(card->geometry()));
+        // The keyboard is on Copy, not on Open link: a hasty Enter opens nothing.
+        if (QGuiApplication::platformName() == "offscreen")
+            QApplication::setActiveWindow(overlay);
+        qrAction(overlay, "copy")->setFocus();
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Return);
+        QCOMPARE(QApplication::clipboard()->text(), link);
+        QVERIFY(host.opened.isEmpty());
+        QTest::keyClick(overlay, Qt::Key_Escape);
+
+        // A name in other letters also shows its registered form.
+        const QString imitation = QString::fromUtf8("https://ex\u0430mple.com/");
+        answerScan(host, overlay,
+                   {qrCode("url", imitation, {100, 100, 90, 90}, {{"url", imitation}})});
+        QVERIFY(QString(qrText(overlay, "qrCardHost") + qrText(overlay, "qrCardAsciiHost"))
+                    .contains("xn--"));
+        QTest::keyClick(overlay, Qt::Key_Escape);
+
+        // No browser: the link is copied and the overlay stays.
+        const QString good = "https://example.com/a";
+        VisualSearch::openUrl = [](const QUrl &) { return false; };
+        answerScan(host, overlay, {qrCode("url", good, {100, 100, 90, 90}, {{"url", good}})});
+        qrAction(overlay, "open")->click();
+        QCOMPARE(QApplication::clipboard()->text(), good);
+        QVERIFY(overlay->isVisible());
+        // Open link: the browser gets the address once, then the overlay closes.
+        VisualSearch::openUrl = [&host](const QUrl &url) {
+            host.opened.append(url);
+            return true;
+        };
+        qrAction(overlay, "open")->click();
+        qrAction(overlay, "open")->click();
+        QCOMPARE(host.opened, QList<QUrl>{QUrl(good)});
+        QTRY_VERIFY(!VisualSearch::overlay());
+    }
+    void qr_wifi_and_one_time_passwords_stay_masked_until_revealed() {
+        VisualSearchHost host;
+        auto *overlay = openForCodes();
+        auto *card = overlay->findChild<QWidget *>("qrCard");
+        const QString raw = "WIFI:T:WPA;S:Cafe;P:hunter2;H:true;;";
+        // Nothing on the card, not even an accessible name, tells the secret.
+        const auto tells = [card](const QString &secret) {
+            QStringList texts{card->accessibleName(), card->toolTip()};
+            for (auto *widget : card->findChildren<QWidget *>()) {
+                if (!widget->isVisibleTo(card))
+                    continue;
+                texts << widget->accessibleName() << widget->toolTip()
+                      << widget->accessibleDescription();
+                if (auto *label = qobject_cast<QLabel *>(widget))
+                    texts << label->text();
+                if (auto *field = qobject_cast<QTextEdit *>(widget))
+                    texts << field->toPlainText();
+            }
+            return texts.join('\n').contains(secret);
+        };
+        answerScan(
+            host, overlay,
+            {qrCode("wifi", raw, {100, 100, 90, 90},
+                    {{"password", "hunter2"},
+                     {"secret", true},
+                     {"fields", QJsonArray{qrField("ssid", "Cafe"), qrField("security", "wpa"),
+                                           qrField("hidden", "true")}}})});
+        QVERIFY(card->isVisible());
+        QCOMPARE(qrText(overlay, "qrCardField_ssid"), "Cafe");
+        QCOMPARE(qrText(overlay, "qrCardField_security"), "WPA/WPA2");
+        QCOMPARE(qrText(overlay, "qrCardField_hidden"), UiText::tr("Yes"));
+        QVERIFY(!tells("hunter2"));
+        QVERIFY(!qrAction(overlay, "open") && !qrAction(overlay, "translate"));
+        qrAction(overlay, "reveal")->click();
+        QCOMPARE(qrText(overlay, "qrCardSecret"), "hunter2");
+        qrAction(overlay, "reveal")->click();
+        QVERIFY(!tells("hunter2"));
+        // Copies are marked, so clipboard managers do not keep them.
+        qrAction(overlay, "copy-password")->click();
+        const auto *data = QApplication::clipboard()->mimeData();
+        QCOMPARE(data->text(), "hunter2");
+        QCOMPARE(data->data("x-kde-passwordManagerHint"), QByteArray("secret"));
+        qrAction(overlay, "copy")->click();
+        QCOMPARE(QApplication::clipboard()->text(), raw);
+        QVERIFY(overlay->isVisible());
+        QTest::keyClick(overlay, Qt::Key_Escape);
+
+        // An open network has no password to show or copy.
+        answerScan(host, overlay,
+                   {qrCode("wifi", "WIFI:S:Guests;;", {100, 100, 90, 90},
+                           {{"password", ""},
+                            {"secret", true},
+                            {"fields", QJsonArray{qrField("ssid", "Guests"),
+                                                  qrField("security", "open")}}})});
+        QCOMPARE(qrText(overlay, "qrCardField_security"), UiText::tr("None (open network)"));
+        QVERIFY(!qrAction(overlay, "reveal") && !qrAction(overlay, "copy-password"));
+        QTest::keyClick(overlay, Qt::Key_Escape);
+
+        const QString otp = "otpauth://totp/Shop:alice?secret=JBSWY3DPEHPK3PXP";
+        answerScan(host, overlay,
+                   {qrCode("otp", otp, {100, 100, 90, 90},
+                           {{"secret", true},
+                            {"fields", QJsonArray{qrField("issuer", "Shop"),
+                                                  qrField("account", "alice")}}})});
+        QCOMPARE(qrText(overlay, "qrCardField_issuer"), "Shop");
+        QVERIFY(!tells("JBSWY3DP") && !qrAction(overlay, "translate"));
+        qrAction(overlay, "reveal")->click();
+        QCOMPARE(qrText(overlay, "qrCardSecret"), otp);
+        qrAction(overlay, "copy")->click();
+        QCOMPARE(QApplication::clipboard()->text(), otp);
+        QVERIFY(QApplication::clipboard()->mimeData()->hasFormat("x-kde-passwordManagerHint"));
+        closeVisualSearch();
+        // Neither History nor the status line heard of any of it.
+        for (const auto &message : host.sent)
+            QVERIFY(message["type"] == "visual_search_qr" ||
+                    message["type"] == "visual_search_cancel");
+        for (const auto &status : host.statuses)
+            QVERIFY(!status.contains("hunter2") && !status.contains("JBSWY3DP"));
+    }
+    void qr_text_translates_and_structured_codes_copy() {
+        VisualSearchHost host;
+        auto *overlay = openForCodes();
+        answerScan(host, overlay,
+                   {qrCode("phone", "tel:+15550100", {100, 100, 90, 90},
+                           {{"fields", QJsonArray{qrField("phone", "+15550100")}}})});
+        QCOMPARE(qrText(overlay, "qrCardField_phone"), "+15550100");
+        QVERIFY(!qrAction(overlay, "translate"));
+        qrAction(overlay, "copy")->click();
+        QCOMPARE(QApplication::clipboard()->text(), "+15550100");
+        QVERIFY(!QApplication::clipboard()->mimeData()->hasFormat("x-kde-passwordManagerHint"));
+        QTest::keyClick(overlay, Qt::Key_Escape);
+
+        const QString card = "MECARD:N:Doe,Jane;TEL:+15550100;;";
+        answerScan(host, overlay,
+                   {qrCode("contact", card, {100, 100, 90, 90},
+                           {{"fields", QJsonArray{qrField("name", "Jane Doe"),
+                                                  qrField("phone", "+15550100")}}})});
+        QCOMPARE(qrText(overlay, "qrCardField_name"), "Jane Doe");
+        qrAction(overlay, "copy")->click();
+        QCOMPARE(QApplication::clipboard()->text(), card);
+        QTest::keyClick(overlay, Qt::Key_Escape);
+
+        const QString text = "Synthetic poster: doors open at 19:00";
+        answerScan(host, overlay, {qrCode("text", text, {100, 100, 90, 90})});
+        QCOMPARE(qrText(overlay, "qrCardText"), text);
+        qrAction(overlay, "translate")->click();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(!VisualSearch::overlay());
+        QCOMPARE(host.translated, QStringList{text});
+        QVERIFY(host.opened.isEmpty());
+    }
+    void qr_card_steps_through_several_codes() {
+        VisualSearchHost host;
+        auto *overlay = openForCodes();
+        auto *card = overlay->findChild<QWidget *>("qrCard");
+        answerScan(host, overlay,
+                   {qrCode("text", "first", {100, 200, 100, 100}),
+                    qrCode("text", "second", {350, 200, 100, 100}),
+                    qrCode("text", "third", {600, 400, 100, 100})});
+        auto *position = overlay->findChild<QLabel *>("qrCardPosition");
+        QVERIFY(position->isVisible());
+        QCOMPARE(position->text(), UiText::tr("%1 of %2").arg(1).arg(3));
+        QVERIFY(!overlay->findChild<QWidget *>("visualSearchScan")->isVisible());
+        // The shown code is never under its own card.
+        QVERIFY(!card->geometry().intersects(QRect(100, 200, 100, 100)));
+        qrAction(overlay, "next")->click();
+        QCOMPARE(qrText(overlay, "qrCardText"), "second");
+        QVERIFY(!card->geometry().intersects(QRect(350, 200, 100, 100)));
+        qrAction(overlay, "previous")->click();
+        qrAction(overlay, "previous")->click();
+        QCOMPARE(qrText(overlay, "qrCardText"), "third");
+        QCOMPARE(position->text(), UiText::tr("%1 of %2").arg(3).arg(3));
+        QVERIFY(!card->geometry().contains(QPoint(120, 220)));
+        // A click on a code shows it; presses on the card stay on the card.
+        QTest::mouseClick(overlay, Qt::LeftButton, {}, {120, 220});
+        QCOMPARE(qrText(overlay, "qrCardText"), "first");
+        QTest::mouseClick(card, Qt::RightButton, {}, {5, 5});
+        QVERIFY(card->isVisible() && VisualSearch::overlay());
+        // Drawing an area starts over with that area.
+        const auto place = card->geometry();
+        const int y = place.bottom() < 480 ? 500 : 60;
+        drag(overlay, {{300, y}, {400, y + 40}, {500, y + 80}});
+        QVERIFY(!card->isVisible());
+        QVERIFY(overlay->findChild<QWidget *>("visualSearchBar")->isVisible());
+        closeVisualSearch();
+    }
+    // The card, its actions and the scan button fit an 800x600 screen, with the longest values
+    // and in both themes. RANSLATOR_TEST_QM loads a compiled catalog (such as Russian) first;
+    // RANSLATOR_TEST_RENDER_DIR keeps the pictures for review.
+    void qr_cards_fit_the_smallest_window() {
+        QTranslator catalog;
+        const auto qm = qEnvironmentVariable("RANSLATOR_TEST_QM");
+        if (!qm.isEmpty() && catalog.load(qm))
+            QCoreApplication::installTranslator(&catalog);
+        const auto restore = qScopeGuard([&catalog] {
+            QCoreApplication::removeTranslator(&catalog);
+            Design::configure(defaults());
+        });
+        const auto renders = qEnvironmentVariable("RANSLATOR_TEST_RENDER_DIR");
+        const QString prefix =
+            (renders.isEmpty() ? QString(RANSLATOR_SOURCE_DIR) + "/build" : renders) + "/qr-" +
+            (qm.isEmpty() ? "en" : QFileInfo(qm).completeBaseName()) + "-";
+        const QString link = "https://a-rather-long-host-name.of-some.example.com/" +
+                             QString("menu/").repeated(80) + "end";
+        QJsonArray fields;
+        for (const QString name : {"name", "organization", "job", "phone", "phone", "email",
+                                   "website", "address", "note"})
+            fields.append(qrField(name, "A synthetic value that is long enough to need two lines "
+                                        "on the card"));
+        const QRect at(330, 260, 120, 120);
+        const QList<QPair<QString, QJsonObject>> cases{
+            {"url", qrCode("url", link, at, {{"url", link}})},
+            {"wifi", qrCode("wifi", "WIFI:S:Cafe;;", at,
+                            {{"password", "correct horse battery"},
+                             {"secret", true},
+                             {"fields",
+                              QJsonArray{qrField("ssid", "Cafe upstairs"),
+                                         qrField("security", "wpa"), qrField("hidden", "true")}}})},
+            {"otp", qrCode("otp", "otpauth://totp/a?secret=JBSWY3DPEHPK3PXP", at,
+                           {{"secret", true},
+                            {"fields", QJsonArray{qrField("issuer", "Example Shop"),
+                                                  qrField("account", "alice@example.com")}}})},
+            {"contact", qrCode("contact", "MECARD:N:a;;", at, {{"fields", fields}})},
+            {"uri", qrCode("uri", "geo:52.5,13.4", at)},
+            {"text", qrCode("text", QString("Synthetic text. ").repeated(120), at)}};
+        for (const bool dark : {false, true}) {
+            auto config = defaults();
+            config["appearance"] = dark ? "dark" : "light";
+            Design::configure(config);
+            VisualSearchHost host({{"results_in_app", false}});
+            auto *overlay = openForCodes();
+            overlay->setProperty("designPreview", true);
+            const QString theme = dark ? "-dark.png" : "-light.png";
+            auto *scan = overlay->findChild<QWidget *>("visualSearchScan");
+            QCOMPARE(overlay->size(), QSize(800, 600));
+            QVERIFY(scan->isVisible() && overlay->rect().contains(scan->geometry()));
+            overlay->grab().save(prefix + "idle" + theme);
+            for (const auto &[name, code] : cases) {
+                answerScan(host, overlay, {code, qrCode("text", "other", {40, 40, 80, 80})});
+                auto *card = overlay->findChild<QWidget *>("qrCard");
+                QVERIFY2(overlay->rect().contains(card->geometry()), qPrintable(name));
+                QVERIFY2(!card->geometry().intersects(at), qPrintable(name));
+                for (const bool revealed : {false, true}) {
+                    if (revealed) {
+                        if (!qrAction(overlay, "reveal"))
+                            break;
+                        qrAction(overlay, "reveal")->click();
+                    }
+                    QCoreApplication::processEvents();
+                    for (auto *button : card->findChildren<QPushButton *>()) {
+                        if (!button->isVisible())
+                            continue;
+                        const auto what = name + " " + button->property("qrAction").toString();
+                        const QRect place(button->mapTo(card, QPoint()), button->size());
+                        QVERIFY2(card->rect().contains(place), qPrintable(what));
+                        const QFontMetrics metrics(button->font());
+                        QVERIFY2(metrics.horizontalAdvance(button->text()) <= button->width() - 20,
+                                 qPrintable(what));
+                        QVERIFY2(!button->accessibleName().isEmpty(), qPrintable(what));
+                    }
+                    auto *title = overlay->findChild<QLabel *>("qrCardTitle");
+                    QVERIFY2(title->sizeHint().width() <= title->width(), qPrintable(name));
+                    // A short card has no empty space around its rows.
+                    if (name == "uri")
+                        QVERIFY2(card->height() < 160, qPrintable(QString::number(card->height())));
+                    // Every value is as high as its text; what does not fit scrolls.
+                    for (auto *field : card->findChildren<QTextEdit *>())
+                        QVERIFY2(!field->isVisible() || field->verticalScrollBar()->maximum() == 0,
+                                 qPrintable(name + " " + field->objectName()));
+                    overlay->grab().save(prefix + name + (revealed ? "-revealed" : "") + theme);
+                }
+                QTest::keyClick(overlay, Qt::Key_Escape);
+            }
+            // Beside a selection the toolbar keeps its room.
+            const auto sent = host.sent.size();
+            drag(overlay, {{320, 250}, {400, 330}, {460, 390}});
+            QTRY_VERIFY(host.sent.size() > sent);
+            QCOMPARE(host.sent.last()["type"].toString(), "visual_search_qr");
+            Modes::receive(
+                {{"type", "visual_search_qr_codes"},
+                 {"id", host.sent.last()["id"]},
+                 {"codes", QJsonArray{qrCode("url", link, {40, 40, 100, 100}, {{"url", link}})}}});
+            auto *card = overlay->findChild<QWidget *>("qrCard");
+            auto *bar = overlay->findChild<QWidget *>("visualSearchBar");
+            QVERIFY(card->isVisible() && !card->geometry().intersects(bar->geometry()));
+            QVERIFY(overlay->rect().contains(card->geometry()));
+            QVERIFY(overlay->rect().contains(bar->geometry()));
+            QCOMPARE(overlay->size(), QSize(800, 600));
+            overlay->grab().save(prefix + "selection" + theme);
+        }
+    }
     void visual_search_after_select_option_and_save() {
         VisualSearchHost host({{"action_after_select", "search"}, {"engine", "yandex"}});
         auto *overlay = openVisualSearch();
@@ -5668,10 +6465,10 @@ class UiTests : public QObject {
 
         // Automatic redirects never hijack the external browser: auxiliary SSO/captcha hosts stay
         // in the panel, unknown external hosts are refused.
-        QCOMPARE(SearchPanel::navigation("yandex", QUrl("https://sso.dzen.ru/auth?x=1"), true,
-                                         false)
-                     .route,
-                 Route::Stay);
+        QCOMPARE(
+            SearchPanel::navigation("yandex", QUrl("https://sso.dzen.ru/auth?x=1"), true, false)
+                .route,
+            Route::Stay);
         QCOMPARE(SearchPanel::navigation("yandex", QUrl("https://smartcaptcha.yandexcloud.net/c"),
                                          true, false)
                      .route,
@@ -5681,9 +6478,9 @@ class UiTests : public QObject {
         QCOMPARE(SearchPanel::navigation("bing", QUrl("https://login.live.com/oauth"), true, false)
                      .route,
                  Route::Stay);
-        QCOMPARE(SearchPanel::navigation("yandex", QUrl("https://example.com/ad"), true, false)
-                     .route,
-                 Route::Refuse);
+        QCOMPARE(
+            SearchPanel::navigation("yandex", QUrl("https://example.com/ad"), true, false).route,
+            Route::Refuse);
         QCOMPARE(SearchPanel::navigation("google", QUrl("https://www.google.com/url?q=https://x.y"),
                                          true, false)
                      .route,
@@ -6146,7 +6943,8 @@ class UiTests : public QObject {
         overlay = open();
         panel = panelOf(overlay);
         grip = panel->findChild<QWidget *>("searchPanelGrip");
-        QVERIFY(panel && panel->isVisible() && grip);
+        bar = overlay->findChild<QWidget *>("visualSearchBar");
+        QVERIFY(panel && panel->isVisible() && grip && bar);
         QCOMPARE(body(), QRect(12, 108, 776, 480));
         // On a wide screen the side panel's inner edge changes its width; the outer one stays.
         overlay->resize(1600, 1000);
@@ -6657,8 +7455,9 @@ class UiTests : public QObject {
         QVERIFY(host.sent.isEmpty()); // Nothing for the Rust core.
         QCOMPARE(view->posts.size(), 1);
         const auto request = view->posts.first();
-        QCOMPARE(request.url,
-                 QUrl("https://www.bing.com/images/search?view=detailv2&iss=sbiupload&FORM=SBIHMP"));
+        QCOMPARE(
+            request.url,
+            QUrl("https://www.bing.com/images/search?view=detailv2&iss=sbiupload&FORM=SBIHMP"));
         QVERIFY(request.contentType.startsWith("multipart/form-data; boundary="));
         const QByteArray boundary = request.contentType.mid(request.contentType.indexOf('=') + 1);
         QVERIFY(request.body.startsWith("--" + boundary + "\r\n"));
@@ -7877,8 +8676,7 @@ class UiTests : public QObject {
 
         // Whole screen leaves the area and reads everything on the frozen screen.
         Modes::captured("screen_translate", visualSearchScreen({800, 600}),
-                        QGuiApplication::primaryScreen(),
-                        QRect(100, 100, 200, 150));
+                        QGuiApplication::primaryScreen(), QRect(100, 100, 200, 150));
         Background::settle();
         translated = translateView();
         QVERIFY(translated);
@@ -7911,17 +8709,17 @@ class UiTests : public QObject {
             bounds |= QRectF(box["x"].toDouble(), box["y"].toDouble(), box["width"].toDouble(),
                              box["height"].toDouble());
         }
-        const QRect expected = bounds.adjusted(-8, -8, 8, 8).toAlignedRect().intersected(
-            QRect(QPoint(), image.size()));
+        const QRect expected = bounds.adjusted(-8, -8, 8, 8)
+                                   .toAlignedRect()
+                                   .intersected(QRect(QPoint(), image.size()));
         for (const QString mode : {"visual_search", "screen_translate"}) {
             auto *view = new SnapshotView(image, false, {});
             view->setWindowState(Qt::WindowNoState);
             view->setGeometry(QRect(QPoint(), image.size()));
             view->setWords(words);
             QTest::keySequence(view, QKeySequence::SelectAll);
-            auto *segment = view->findChild<QPushButton *>(mode == "visual_search"
-                                                               ? "snapshotVisualSearch"
-                                                               : "snapshotScreenTranslate");
+            auto *segment = view->findChild<QPushButton *>(
+                mode == "visual_search" ? "snapshotVisualSearch" : "snapshotScreenTranslate");
             QVERIFY(segment->toolTip().contains(Modes::captureTip(mode, true)));
             segment->click();
             QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
@@ -8085,17 +8883,17 @@ class UiTests : public QObject {
                 rects << rect;
                 // The card's text arrives (its words are tighter than the area): the area that
                 // goes back is still the one that came.
-                view->receiveRegion({{"session", request["session"]},
-                                     {"id", request["id"]},
-                                     {"phase", "source"},
-                                     {"text", "Synthetic"},
-                                     {"words", QJsonArray{QJsonObject{
-                                                   {"x", rect[0].toDouble() + 20},
-                                                   {"y", rect[1].toDouble() + 20},
-                                                   {"width", 40},
-                                                   {"height", 12},
-                                                   {"line", "1"},
-                                                   {"text", "Synthetic"}}}}});
+                view->receiveRegion(
+                    {{"session", request["session"]},
+                     {"id", request["id"]},
+                     {"phase", "source"},
+                     {"text", "Synthetic"},
+                     {"words", QJsonArray{QJsonObject{{"x", rect[0].toDouble() + 20},
+                                                      {"y", rect[1].toDouble() + 20},
+                                                      {"width", 40},
+                                                      {"height", 12},
+                                                      {"line", "1"},
+                                                      {"text", "Synthetic"}}}}});
                 messages.clear();
                 view->findChild<QPushButton *>("snapshotVisualSearch")->click();
                 QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
@@ -8106,12 +8904,10 @@ class UiTests : public QObject {
             for (int trip = 1; trip < rects.size(); ++trip)
                 QCOMPARE(rects[trip], rects.first());
             const QSize size(rects.first()[2].toInt(), rects.first()[3].toInt());
-            QVERIFY2(qAbs(size.width() - qRound(196 * ratio)) <= 1 &&
-                         qAbs(size.height() - qRound(148 * ratio)) <= 1,
-                     qPrintable(QString("%1x%2 at %3")
-                                    .arg(size.width())
-                                    .arg(size.height())
-                                    .arg(ratio)));
+            QVERIFY2(
+                qAbs(size.width() - qRound(196 * ratio)) <= 1 &&
+                    qAbs(size.height() - qRound(148 * ratio)) <= 1,
+                qPrintable(QString("%1x%2 at %3").arg(size.width()).arg(size.height()).arg(ratio)));
             // Search area's own crop is that area too.
             visualAction(search, "copy")->click();
             QCOMPARE(QApplication::clipboard()->image().size(), size);
@@ -10159,17 +10955,21 @@ class UiTests : public QObject {
             const auto *button = qobject_cast<QAbstractButton *>(widget);
             return QString("%1 '%2' %3")
                 .arg(widget->metaObject()->className(), widget->objectName(),
-                     (text ? text->text() : button ? button->text() : QString()).left(48));
+                     (text     ? text->text()
+                      : button ? button->text()
+                               : QString())
+                         .left(48));
         };
         if (content->width() > page->viewport()->width()) {
             // Name what keeps it wide: the widgets that need more than the page has.
             QStringList wide;
             for (auto *widget : content->findChildren<QWidget *>()) {
                 // The narrowest a layout makes it, as Qt's layouts work it out.
-                const bool shrinks = widget->sizePolicy().horizontalPolicy() & QSizePolicy::ShrinkFlag;
-                const int least = std::max(widget->minimumWidth(),
-                                           shrinks ? widget->minimumSizeHint().width()
-                                                   : widget->sizeHint().width());
+                const bool shrinks =
+                    widget->sizePolicy().horizontalPolicy() & QSizePolicy::ShrinkFlag;
+                const int least =
+                    std::max(widget->minimumWidth(), shrinks ? widget->minimumSizeHint().width()
+                                                             : widget->sizeHint().width());
                 if (widget->isVisibleTo(content) &&
                     widget->mapTo(content, QPoint()).x() + least > page->viewport()->width())
                     wide << QString("%1 (%2 px)").arg(describe(widget)).arg(least);
@@ -10256,19 +11056,18 @@ class UiTests : public QObject {
         Window window(config, true);
         QPointer<QDialog> dialog = openSettingsDialog(window);
         QVERIFY(dialog);
-        window.receive(
-            {{"type", "packs_list"},
-             {"id", 99999},
-             {"packs", QJsonArray{QJsonObject{{"code", "eng"}, {"installed", true}},
-                                  QJsonObject{{"code", "rus"},
-                                              {"installed", false},
-                                              {"downloadable", true},
-                                              {"bytes", 15'000'000}},
-                                  QJsonObject{{"code", "chi_sim"},
-                                              {"installed", false},
-                                              {"downloadable", true},
-                                              {"bytes", 2'500'000}},
-                                  QJsonObject{{"code", "lat"}, {"installed", false}}}}});
+        window.receive({{"type", "packs_list"},
+                        {"id", 99999},
+                        {"packs", QJsonArray{QJsonObject{{"code", "eng"}, {"installed", true}},
+                                             QJsonObject{{"code", "rus"},
+                                                         {"installed", false},
+                                                         {"downloadable", true},
+                                                         {"bytes", 15'000'000}},
+                                             QJsonObject{{"code", "chi_sim"},
+                                                         {"installed", false},
+                                                         {"downloadable", true},
+                                                         {"bytes", 2'500'000}},
+                                             QJsonObject{{"code", "lat"}, {"installed", false}}}}});
         window.receive({{"type", "history_usage"},
                         {"entries", 0},
                         {"starred", 0},
@@ -10284,8 +11083,9 @@ class UiTests : public QObject {
                 navigation << button;
         QCOMPARE(navigation.size(), pages->count());
         // Choices that show other rows or other text on their page.
-        const QStringList choices{"providerSelect", "runtimeSelect", "captureMode", "dictateEngine",
-                                  "dictateLanguageMode", "visualSearchTextEngine"};
+        const QStringList choices{
+            "providerSelect",      "runtimeSelect",       "captureMode",           "dictateEngine",
+            "dictateLanguageMode", "pronunciationEngine", "visualSearchTextEngine"};
         QStringList problems;
         const auto check = [&](QScrollArea *page, const QString &where) {
             for (int round = 0; round < 4; ++round)
@@ -10308,8 +11108,9 @@ class UiTests : public QObject {
                     const int chosen = box->currentIndex();
                     for (int item = 0; item < box->count(); ++item) {
                         box->setCurrentIndex(item);
-                        check(page, QString("%1 %2=%3").arg(where, box->objectName(),
-                                                           box->itemData(item).toString()));
+                        check(page,
+                              QString("%1 %2=%3")
+                                  .arg(where, box->objectName(), box->itemData(item).toString()));
                     }
                     box->setCurrentIndex(chosen);
                 }
@@ -11028,13 +11829,14 @@ class UiTests : public QObject {
                  QString("socks5://127.0.0.1:7891"));
         QCOMPARE(sent["network"].toObject()["proxy_password"].toString(), QString());
         QCOMPARE(sent["proxy_password_override"].toString(), QString("top-secret-pw"));
-        window.receive({{"type", "network_test_result"},
-                        {"id", sent["id"]},
-                        {"ok", true},
-                        {"results", QJsonArray{QJsonObject{{"name", "Google Translate"},
-                                                           {"ok", true},
-                                                           {"ms", 42},
-                                                           {"detail", "Reachable via proxy (42 ms)"}}}}});
+        window.receive(
+            {{"type", "network_test_result"},
+             {"id", sent["id"]},
+             {"ok", true},
+             {"results", QJsonArray{QJsonObject{{"name", "Google Translate"},
+                                                {"ok", true},
+                                                {"ms", 42},
+                                                {"detail", "Reachable via proxy (42 ms)"}}}}});
         QVERIFY(testBtn->isEnabled());
         QVERIFY(testStatus->text().contains("Google Translate"));
         QVERIFY(testStatus->text().contains("42 ms"));
@@ -11070,8 +11872,7 @@ class UiTests : public QObject {
     void update_notifications_show_banner_dialog_skip_and_settings_controls() {
         QList<QUrl> opened;
         const auto previousOpen = openExternalUrl;
-        const auto restoreOpen =
-            qScopeGuard([previousOpen] { openExternalUrl = previousOpen; });
+        const auto restoreOpen = qScopeGuard([previousOpen] { openExternalUrl = previousOpen; });
         openExternalUrl = [&opened](const QUrl &url) {
             opened << url;
             return true;

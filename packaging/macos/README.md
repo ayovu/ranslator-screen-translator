@@ -53,6 +53,12 @@ after installation or a macOS update (about a minute), so the app prepares it in
 the background at launch; the first test run on a new machine is slower for the
 same reason.
 
+Saved words need nothing extra: SQLite is compiled into the program from source, by
+the C compiler of Xcode and for the same minimum macOS as the rest
+(`MACOSX_DEPLOYMENT_TARGET`), so there is no library to copy. No voice is in the
+bundle; `brew install espeak-ng` adds one, and `afplay`, a part of macOS, plays it.
+Like the rest of this port, voices have not been tried on a Mac yet.
+
 By default the bundle is ad-hoc signed for local testing. For distribution with a
 Developer ID, set `RANSLATOR_SIGN_IDENTITY`. Set `RANSLATOR_NOTARY_PROFILE` to an
 existing `notarytool` keychain profile to notarize and staple the resulting app.

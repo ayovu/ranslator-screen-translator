@@ -11,6 +11,7 @@ use serde_json::Value;
 use std::sync::Arc;
 
 pub mod dictate;
+pub mod qr;
 pub mod screen_translate;
 pub mod visual_search;
 

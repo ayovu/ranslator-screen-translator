@@ -11,7 +11,7 @@ name = "ranslator-" + manifest["package"]["version"]
 output = root / "dist/source" / (name + ".tar.gz")
 output.parent.mkdir(parents=True, exist_ok=True)
 entries = (
-    "AGENTS.md", "README.md", "CONTRIBUTING.md", "SECURITY.md", "LICENSE", ".gitignore",
+    "AGENTS.md", "README.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md", "LICENSE", ".gitignore",
     ".clang-format", ".containerignore", ".dockerignore", "Cargo.toml", "Cargo.lock", "build.rs", "rustfmt.toml",
     "config.example.json", "src", "native", "tests", "assets", "translations", "scripts", "packaging",
     "docs", "integrations", ".github/ISSUE_TEMPLATE", ".github/pull_request_template.md",

@@ -19,6 +19,8 @@ with its immutable upstream URL and SHA-256 in `noto/sources.json`.
 - Noto Sans Devanagari, Hebrew, Bengali, and Thai cover the remaining non-Latin
   scripts offered by the language picker.
 - Inter provides Latin (including Vietnamese), Greek, and Cyrillic text.
+- Noto Sans Regular has the phonetic alphabet of the transcriptions with its marks, some of
+  which Inter does not have (ɕ, ʑ, ɽ, the marks under a letter).
 
 These fonts are embedded through `native/resources.qrc`, registered at startup,
 and require no downloads. CJK translation surfaces choose the regional family

@@ -2,9 +2,9 @@ use ranslator::{
     config::Config,
     dictionary, history, network, ocr, packs,
     process::Cancellation,
-    provider, secrets, snapshot,
+    pronounce, provider, secrets, snapshot,
     state::{ListenMode, SelectionState, TapCounter, canonical_modifier},
-    updates,
+    updates, vocab,
 };
 use serde_json::{Value, json};
 use std::{
@@ -76,9 +76,15 @@ fn settle(cancel: &Cancellation, pause: Duration) -> bool {
     !cancel.load(Ordering::Relaxed)
 }
 
-/// Translates a request. A selection goes to the target remembered from the user's last manual
-/// choice; text already in that language follows the preferred/fallback rule instead (see
-/// `provider::translate_preferring`).
+/// Whether a request comes from Look up a word. Its id begins with this prefix; History records
+/// it as typed text.
+fn is_lookup(request_id: &str) -> bool {
+    request_id.starts_with("lookup-")
+}
+
+/// Translates a request. A selection or a looked-up word goes to the target remembered from the
+/// user's last manual choice; text already in that language follows the preferred/fallback rule
+/// instead (see `provider::translate_preferring`).
 fn translate_selection_aware(
     config: &Config,
     text: &str,
@@ -87,7 +93,7 @@ fn translate_selection_aware(
     request_id: &str,
     cancel: &Cancellation,
 ) -> anyhow::Result<provider::Translation> {
-    if history::origin(request_id) == "selection" {
+    if history::origin(request_id) == "selection" || is_lookup(request_id) {
         provider::translate_preferring(config, text, source, target, cancel)
     } else {
         provider::translate(config, text, Some(source), Some(target), cancel)
@@ -229,6 +235,7 @@ impl Jobs {
             // as you type does not double the requests to the dictionary service.
             let settled = || {
                 request_id.as_deref().map(history::origin) != Some("window")
+                    || request_id.as_deref().is_some_and(is_lookup)
                     || settle(&cancel, Duration::from_millis(DICTIONARY_TYPING_PAUSE_MS))
             };
             if let Some(entry) = lookup
@@ -482,8 +489,22 @@ impl App {
                 }
                 crate::emit(json!({"type":"mode", "mode":action}));
             }
+            // Search area with its scan of the whole screen for QR codes (tray, --scan-qr).
+            "scan_qr" => {
+                if !self.config.modes.enabled("visual_search") {
+                    crate::emit(json!({"type":"mode_disabled", "mode":"visual_search"}));
+                    return;
+                }
+                self.arm(ListenMode::Off);
+                self.jobs.stop();
+                self.ocr_jobs.stop();
+                self.regions.stop();
+                crate::emit(json!({"type":"mode", "mode":action}));
+            }
             // Window actions belong to the native UI, which owns the window and the clipboard.
-            "show_window" | "translate_clipboard" => crate::emit(json!({"type":action})),
+            "show_window" | "translate_clipboard" | "look_up_word" => {
+                crate::emit(json!({"type":action}))
+            }
             // ranslator --update-preview: the update window for the latest published release,
             // whatever version runs and whether or not automatic checks are on.
             "update_preview" => {
@@ -661,6 +682,9 @@ pub fn run(config: Config, tx: Sender<Event>, rx: Receiver<Event>) {
                         "ready" => {
                             app.resolve();
                             ocr::warm_up(&app.config);
+                            pronounce::announce(&app.config.pronunciation, Arc::new(crate::emit));
+                            // Only the running application opens and sends saved words.
+                            vocab::activate(&app.config.vocabulary, Arc::new(crate::emit));
                             if app.config.check_updates {
                                 let cached = updates::cached_status(
                                     env!("CARGO_PKG_VERSION"),
@@ -699,6 +723,8 @@ pub fn run(config: Config, tx: Sender<Event>, rx: Receiver<Event>) {
                             app.ocr_jobs.stop();
                             app.regions.stop();
                             app.packs_cancel.store(true, Ordering::Relaxed);
+                            pronounce::stop();
+                            vocab::stop();
                             // "Keep the model loaded: until Ranslator quits" ends here.
                             provider::unload_models();
                             break;
@@ -977,6 +1003,11 @@ pub fn run(config: Config, tx: Sender<Event>, rx: Receiver<Event>) {
                                     app.config = *config;
                                     provider::http::configure(&app.config.network);
                                     history::enforce_limits(&app.config);
+                                    pronounce::announce(
+                                        &app.config.pronunciation,
+                                        Arc::new(crate::emit),
+                                    );
+                                    vocab::activate(&app.config.vocabulary, Arc::new(crate::emit));
                                     if let Ok(ui_config) = app.config.for_ui(secrets::store()) {
                                         crate::emit(
                                             json!({"type":"config_saved", "config":ui_config}),
@@ -1011,6 +1042,18 @@ pub fn run(config: Config, tx: Sender<Event>, rx: Receiver<Event>) {
                         }
                         kind if kind.starts_with("history_") => {
                             history::handle(&app.config, &value)
+                        }
+                        kind if kind.starts_with("pronounce_") || kind.starts_with("vocab_") => {
+                            let context = ranslator::modes::Context {
+                                config: &app.config,
+                                resolved: &app.resolved,
+                                emit: Arc::new(crate::emit),
+                            };
+                            if kind.starts_with("vocab_") {
+                                vocab::handle(&context, &value);
+                            } else {
+                                pronounce::handle(&context, &value);
+                            }
                         }
                         kind if ranslator::modes::IDS
                             .iter()

@@ -307,6 +307,8 @@ fn window_and_clipboard_shortcuts_are_unbound_until_chosen() {
             "dictate",
             "show_window",
             "translate_clipboard",
+            "look_up_word",
+            "scan_qr",
         ]
     );
     assert_eq!(ids.len(), ranslator::config::BINDING_COUNT);
@@ -342,6 +344,25 @@ fn window_and_clipboard_shortcuts_are_unbound_until_chosen() {
     assert!(chosen.validate().is_err());
 }
 #[test]
+fn look_up_a_word_has_a_chord_that_never_displaces_another_action() {
+    let config = Config::default();
+    assert_eq!(config.look_up_word.sequence, "Ctrl+Alt+W");
+    assert!(config.binding_active("look_up_word"));
+    // Settings from before the action existed receive the chord…
+    let mut older: Config =
+        serde_json::from_str(r#"{"once":{"sequence":"Ctrl+Alt+R","taps":1}}"#).unwrap();
+    older.adopt_new_bindings();
+    assert_eq!(older.look_up_word.sequence, "Ctrl+Alt+W");
+    older.validate().unwrap();
+    // …unless another action already uses it.
+    let mut taken: Config =
+        serde_json::from_str(r#"{"snapshot":{"sequence":"ctrl+alt+w","taps":1}}"#).unwrap();
+    taken.adopt_new_bindings();
+    assert!(taken.look_up_word.sequence.is_empty());
+    assert_eq!(taken.snapshot.sequence, "ctrl+alt+w");
+    taken.validate().unwrap();
+}
+#[test]
 fn every_shortcut_can_be_turned_off_and_native_defaults_match() {
     let mut config = Config::default();
     for (id, _) in Config::default().bindings() {
@@ -366,6 +387,21 @@ fn every_shortcut_can_be_turned_off_and_native_defaults_match() {
     }
 }
 #[test]
+fn older_settings_get_the_qr_scan_chord_unless_it_is_taken() {
+    let mut older: Config =
+        serde_json::from_str(r#"{"once":{"sequence":"Ctrl+Alt+R","taps":1}}"#).unwrap();
+    older.adopt_new_bindings();
+    assert_eq!(older.scan_qr.sequence, "Ctrl+Alt+Q");
+    older.validate().unwrap();
+    // A chord the user already gave to another action stays there.
+    let mut taken: Config =
+        serde_json::from_str(r#"{"dictate":{"sequence":"ctrl+alt+q","taps":1}}"#).unwrap();
+    taken.adopt_new_bindings();
+    assert_eq!(taken.dictate.sequence, "ctrl+alt+q");
+    assert!(taken.scan_qr.sequence.is_empty());
+    taken.validate().unwrap();
+}
+#[test]
 fn turned_off_modes_release_their_chords_for_other_actions() {
     let mut config = Config::default();
     assert!(config.binding_active("visual_search"));
@@ -379,6 +415,12 @@ fn turned_off_modes_release_their_chords_for_other_actions() {
     // Turning the mode back on makes the shared chord ambiguous again.
     config.modes.visual_search.enabled = true;
     assert!(config.validate().is_err());
+    // The QR scan is part of Search area: its chord comes and goes with the mode.
+    config.once.sequence.clear();
+    assert!(config.binding_active("scan_qr"));
+    config.modes.visual_search.enabled = false;
+    assert!(!config.binding_active("scan_qr"));
+    config.modes.visual_search.enabled = true;
     // Unbound actions are inactive too.
     config.dictate.sequence.clear();
     assert!(!config.binding_active("dictate"));

@@ -4,6 +4,8 @@
 #include "dictionary.hpp"
 #include "history.hpp"
 #include "i18n.hpp"
+#include "vocabulary.hpp"
+#include "words.hpp"
 
 #include <QCheckBox>
 #include <QHBoxLayout>
@@ -23,6 +25,10 @@ QString title(const QString &id) {
         return UiText::tr("Search screen area");
     if (id == "dictate")
         return UiText::tr("Dictate");
+    if (id == "look_up_word")
+        return UiText::tr("Look up a word");
+    if (id == "scan_qr")
+        return UiText::tr("Scan QR codes");
     return id;
 }
 bool enabled(const QJsonObject &config, const QString &id) { return modeEnabled(config, id); }
@@ -79,6 +85,8 @@ void action(const QString &id) {
         VisualSearch::start();
     else if (id == "dictate")
         Dictation::start();
+    else if (id == "scan_qr")
+        VisualSearch::scanQr();
 }
 void captured(const QString &purpose, const QImage &image, QScreen *screen,
               const QRect &selection) {
@@ -111,6 +119,9 @@ bool close(const QString &id) {
 }
 bool receive(const QJsonObject &message) {
     const auto type = message["type"].toString();
+    // The word row notes the dictionary entry of its word before the card takes the message.
+    if (Words::receive(message) || Vocabulary::receive(message))
+        return true;
     // The dictionary card also follows the translation lifecycle without consuming it.
     if (Dictionary::receive(message))
         return true;
@@ -142,7 +153,7 @@ void addSettings(const SettingsPage &original, const QJsonObject &config) {
                     "over the original. The language of each block is detected on its own.")},
         {"visual_search",
          UiText::tr("Select part of the screen to look it up: search the picture, or the text "
-                    "in it, in your web browser.")},
+                    "in it, in your web browser. QR codes are read too, on this computer.")},
         {"dictate", UiText::tr("Speak instead of typing. Press the microphone, speak, then pause: "
                                "your words are transcribed on this computer and translated. "
                                "Needs a speech-to-text engine such as Voxtype or whisper.cpp.")}};

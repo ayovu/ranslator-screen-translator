@@ -1,6 +1,6 @@
 [package]
 name = "ranslator"
-version = "0.3.0-beta.4"
+version = "0.3.0-beta.5"
 edition = "2024"
 rust-version = "1.85"
 description = "Native selection and screen translation for Linux desktops"
@@ -19,6 +19,13 @@ tempfile = "3"
 libc = "0.2"
 sha2 = "0.10"
 zeroize = "1"
+# Saved words (src/vocab): SQLite is compiled in, so every package works without a system library.
+rusqlite = { version = "0.37", features = ["bundled"] }
+unicode-normalization = "0.1"
+getrandom = "0.4"
+time = { version = "0.3", features = ["formatting", "parsing"] }
+# QR codes in Search area, read on this computer (pure Rust, no image formats).
+rqrr = { version = "0.10.1", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3.6", default-features = false, features = ["async-secret-service", "async-io", "crypto-rust"] }
@@ -33,6 +40,10 @@ keyring = { version = "3.6", default-features = false, features = ["apple-native
 
 [target.'cfg(target_os = "windows")'.dependencies]
 keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
+
+# Draws the QR codes the tests read; not part of the application.
+[dev-dependencies]
+qrcode = { version = "0.14", default-features = false }
 
 [build-dependencies]
 cmake = "0.1"

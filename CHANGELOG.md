@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.3.0-beta.5 — 2026-12-27 (beta)
+
+Two Linux builds are published: **Standard** (recommended for everyone — local Saved Words, no cloud server connection) and **Ultimate** (identical plus optional Warblan / Ordentum cloud vocabulary sync). Tested on **Arch Linux / KDE Plasma Wayland** and in distribution containers. **Not launched on macOS.** Details and limits: [release notes](docs/RELEASE_NOTES_0.3.0-beta.5.md).
+
+How to set up pronunciation and saved words: [Words: hear them, say them, keep them](docs/ULTIMATE_VOCAB_TTS.md).
+
+### Added
+- **QR codes in Search screen area**, read entirely on your computer. Select an area with a code and a card shows what it says; **Scan QR codes** (`Ctrl+Alt+Q`, the overlay, the tray menu or `ranslator --scan-qr`) finds every code on the screen. Links show their full address and open only when you choose **Open link**; Wi-Fi passwords and one-time password secrets stay masked until you reveal them ([details](docs/design/qr-scan.md)).
+- **How a word sounds**: a row in the popup and the translator with the transcription (IPA), **Listen** and **0.7×**. The voice is Piper (with one-click voice downloader), espeak-ng, speech-dispatcher or a speech server with OpenAI's interface; the first three work offline, and a server is used only when you choose it. UK/US toggle for English. For a sentence, **Words…** picks one of its words.
+- **Say it**: records you saying the word and shows which sounds the speech recogniser of Dictation understood differently.
+- **Look up a word** (`Ctrl+Alt+W`, tray, `ranslator --look-up [WORD]`): type a word to see its transcription, hear it and translate it.
+- **Save**: one press keeps a word with its translation, transcription and sentence in a database on this computer. In the **Ultimate** edition, connecting a Warblan / Ordentum Study server syncs saved words across devices; without a network they wait.
+- **Settings → Words** with the voice, the accent, the slow speed, and (in Ultimate) the connection to the vocabulary server.
+- `ranslator --pronounce [--slow] WORD [LANGUAGE]`; `--doctor` reports `pronunciation` and `vocabulary` (with `edition`), without keys.
+- Compile-time edition split (`RANSLATOR_ULTIMATE=0|1`) separating **Standard** (local-only, no cloud vocabulary sync code or UI) from **Ultimate** (with cloud vocabulary sync).
+
+### Changed
+- Text that another app marks as a password on the clipboard is no longer picked up for translation on Linux.
+- **Listen** no longer needs speech-dispatcher. It takes the best voice that is installed.
+- SQLite is part of the program (`rusqlite` with its bundled copy); nothing new has to be installed to build or run Ranslator.
+- `scripts/check-build.sh`: `RANSLATOR_BUILD_JOBS` limits the compilers of Rust and C++ together (by default half of the processors, at most 6), and the interface tests run in several processes (`scripts/run-ui-tests.py`).
+
+### Fixed
+- Translate as you type: text changed while the first answer with an automatic target language was on its way was not translated.
+
 ## 0.3.0-beta.4 — 2026-12-19 (beta)
 
 Fixes the black update window. Tested on **Arch Linux / KDE Plasma Wayland** and in

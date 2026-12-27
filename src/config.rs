@@ -90,7 +90,7 @@ impl Default for Binding {
     }
 }
 /// Number of shortcut actions returned by [`Config::bindings`].
-pub const BINDING_COUNT: usize = 9;
+pub const BINDING_COUNT: usize = 11;
 /// How many recent target languages the translator offers as one-click chips.
 pub const RECENT_TARGETS: usize = 3;
 /// The longest wait of Translate next selection that Settings offers; 0 means no limit.
@@ -135,12 +135,20 @@ pub struct Config {
     pub show_window: Binding,
     /// Translates the clipboard in the full translator. Unbound by default.
     pub translate_clipboard: Binding,
+    /// Opens a field to type a word in: how it sounds, its transcription and its translation.
+    pub look_up_word: Binding,
+    /// Finds the QR codes on the screen; part of `visual_search`. Empty disables the shortcut.
+    pub scan_qr: Binding,
     /// Which optional modes are offered, and their mode-specific settings.
     pub modes: crate::modes::Modes,
     /// Translation history kept on this computer; see [`crate::history`].
     pub history: crate::history::Options,
     /// Dictionary card for single words; see [`crate::dictionary`].
     pub dictionary: crate::dictionary::Options,
+    /// Listening to words, transcriptions and the pronunciation check; see [`crate::pronounce`].
+    pub pronunciation: crate::pronounce::Options,
+    /// Saved words; see [`crate::vocab`]. The connection to a server is kept apart from this file.
+    pub vocabulary: crate::vocab::Options,
     /// Proxy and network routing settings; see [`crate::network`].
     pub network: crate::network::NetworkConfig,
     /// Quietly check GitHub Releases at most once a day for newer versions.
@@ -257,9 +265,19 @@ impl Default for Config {
                 sequence: String::new(),
                 taps: 1,
             },
+            look_up_word: Binding {
+                sequence: "Ctrl+Alt+W".into(),
+                taps: 1,
+            },
+            scan_qr: Binding {
+                sequence: "Ctrl+Alt+Q".into(),
+                taps: 1,
+            },
             modes: crate::modes::Modes::default(),
             history: crate::history::Options::default(),
             dictionary: crate::dictionary::Options::default(),
+            pronunciation: crate::pronounce::Options::default(),
+            vocabulary: crate::vocab::Options::default(),
             network: crate::network::NetworkConfig::default(),
             check_updates: true,
             tap_window_ms: 450,
@@ -398,6 +416,8 @@ impl Config {
                 | "dictate"
                 | "show_window"
                 | "translate_clipboard"
+                | "look_up_word"
+                | "scan_qr"
         )
     }
     /// Actions added after the first release; older settings files may lack them.
@@ -408,10 +428,12 @@ impl Config {
     /// that is turned off. Shortcut backends skip inactive actions, so a turned-off mode's chord
     /// stays free for other applications and may be reused by another action.
     pub fn binding_active(&self, id: &str) -> bool {
+        // The QR scan belongs to Search area and is on and off with it.
+        let mode = if id == "scan_qr" { "visual_search" } else { id };
         self.bindings().iter().any(|(other, binding)| {
             *other == id
                 && !binding.sequence.trim().is_empty()
-                && (!crate::modes::IDS.contains(&id) || self.modes.enabled(id))
+                && (!crate::modes::IDS.contains(&mode) || self.modes.enabled(mode))
         })
     }
     fn binding_mut(&mut self, id: &str) -> &mut Binding {
@@ -424,6 +446,8 @@ impl Config {
             "visual_search" => &mut self.visual_search,
             "show_window" => &mut self.show_window,
             "translate_clipboard" => &mut self.translate_clipboard,
+            "look_up_word" => &mut self.look_up_word,
+            "scan_qr" => &mut self.scan_qr,
             _ => &mut self.dictate,
         }
     }
@@ -441,6 +465,8 @@ impl Config {
             ("dictate", &self.dictate),
             ("show_window", &self.show_window),
             ("translate_clipboard", &self.translate_clipboard),
+            ("look_up_word", &self.look_up_word),
+            ("scan_qr", &self.scan_qr),
         ]
     }
     pub fn validate(&self) -> Result<()> {
@@ -544,6 +570,8 @@ impl Config {
             bail!("Enter the model identifier.");
         }
         self.modes.validate()?;
+        self.pronunciation.validate()?;
+        self.vocabulary.validate()?;
         self.network.validate()?;
         let languages: Vec<_> = self.ocr_languages.split('+').collect();
         if languages

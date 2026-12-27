@@ -28,6 +28,10 @@
     "sequence": "Alt+Shift+C",
     "taps": 1
   },
+  "look_up_word": {
+    "sequence": "Ctrl+Alt+W",
+    "taps": 1
+  },
   "tap_window_ms": 450,
   "selection_delay_ms": 500,
   "select_timeout_seconds": 5,
@@ -47,6 +51,22 @@
   "dictionary": {
     "enabled": true,
     "online_lookup": false
+  },
+  "pronunciation": {
+    "enabled": true,
+    "engine": "auto",
+    "english": "british",
+    "slow": 0.7,
+    "speak_lookups": true,
+    "piper_voices": "",
+    "server_url": "",
+    "server_model": "tts-1",
+    "server_voice": "alloy",
+    "server_key_env": "RANSLATOR_SPEECH_KEY"
+  },
+  "vocabulary": {
+    "enabled": true,
+    "save_context": true
   },
   "network": {
     "proxy_mode": "system",

@@ -7,12 +7,16 @@
 // screen's rendering, limited to the selection), copy and save. The mode switcher keeps the
 // selection: Snapshot and Translate screen open over the same frozen screen with it.
 // Nothing leaves the computer until the user selects an area and chooses a search.
+// QR codes in a selected area are found on their own, on this computer, and shown in a card
+// (qr_card.hpp, src/modes/qr.rs); the whole screen is scanned when asked to.
 #include "visual_search.hpp"
+#include "background.hpp"
 #include "capture.hpp"
 #include "design.hpp"
 #include "desktop.hpp"
 #include "file_chooser.hpp"
 #include "i18n.hpp"
+#include "qr_card.hpp"
 #include "screen_translate.hpp"
 #include "search_panel.hpp"
 #include "timing.hpp"
@@ -31,6 +35,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMimeData>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPointer>
@@ -88,6 +93,8 @@ QPointer<Overlay> current;
 int nextRequest = 0;
 // A History search to reopen once the overlay for it has captured the screen.
 QJsonObject pendingReopen;
+// The next captured screen is scanned for QR codes at once (tray, --scan-qr).
+bool pendingScan = false;
 
 // Marks a bar control so tests and assistive tooling can find it by role.
 QPushButton *tagged(QPushButton *button, const QString &name) {
@@ -140,8 +147,21 @@ class Overlay final : public QWidget {
     QPushButton *resultCopy = nullptr, *resultOpen = nullptr;
     // The output the overlay froze, to show it there again after it stepped aside.
     QPointer<QScreen> output;
-    // A result went to the browser: the overlay hides once the browser takes over.
-    bool leaving = false;
+    // A result went to the browser: the overlay hides once the browser takes over, or closes
+    // when it holds no search results to come back to.
+    bool leaving = false, closing = false;
+    // QR codes: the card, the button for the whole screen while nothing is selected, and the
+    // scan in flight. `qrAsked` is a scan the user asked for, which also says when it finds
+    // nothing; the scan of every new selection stays silent.
+    QrCard::Card *qrCard = nullptr;
+    OverlayBar *scanBar = nullptr;
+    QTimer qrTimer;
+    QString qrRequest;
+    bool qrSent = false, qrAsked = false, qrWhole = false;
+    // Where the scanned pixels start in the image, and the codes' outlines (image pixels).
+    QPoint qrOrigin;
+    QRect qrWanted;
+    QList<QPolygonF> qrOutlines;
 
     QString hint() const {
         return UiText::tr("Circle or drag over what you want to search · Esc to cancel");
@@ -155,12 +175,13 @@ class Overlay final : public QWidget {
     // The instructions show exactly while the overlay waits for an area: nothing is selected
     // and no results are open. Other messages (progress, errors) are left as they are.
     void syncHint() {
-        const bool waiting = !selected && !panelShown();
+        const bool waiting = !selected && !panelShown() && !qrShown();
         const bool showing = status->isVisibleTo(this) && status->text() == hint();
         if (showing && !waiting)
             setStatus({});
         else if (waiting && !showing && (status->isHidden() || status->text().isEmpty()))
             setStatus(hint());
+        placeScanBar();
     }
     // The overlay outside the results panel, where the toolbar and the hint go.
     QRect freeArea() const { return panelShown() ? panel->freeArea() : rect(); }
@@ -172,8 +193,10 @@ class Overlay final : public QWidget {
                 status->move(qBound(free.left() + 8, free.center().x() - status->width() / 2,
                                     qMax(free.left() + 8, free.right() - status->width() - 8)),
                              status->y());
+            placeScanBar();
             return;
         }
+        placeScanBar();
         // Beside the bar, on the side away from the selection.
         const QRect at = bar->geometry();
         const QRect free = freeArea();
@@ -304,6 +327,7 @@ class Overlay final : public QWidget {
         bar->raise();
         placeStatus();
         placeResult();
+        placeQrCard();
     }
     // The translation's result bar: on the side of the selection away from the toolbar, or
     // inside its top edge when neither side has room.
@@ -338,6 +362,216 @@ class Overlay final : public QWidget {
         resultBar->move(position);
         resultBar->show();
         resultBar->raise();
+    }
+    bool qrShown() const { return qrCard && qrCard->isVisibleTo(this); }
+    // From image pixels to the overlay.
+    QPolygonF onScreen(const QPolygonF &pixels) const {
+        return QTransform::fromScale(qreal(width()) / qMax(1, image.width()),
+                                     qreal(height()) / qMax(1, image.height()))
+            .map(pixels);
+    }
+    // The found code at `point`, or -1.
+    int codeAt(QPointF point) const {
+        for (int i = 0; i < qrOutlines.size(); ++i)
+            if (onScreen(qrOutlines[i]).boundingRect().adjusted(-8, -8, 8, 8).contains(point))
+                return i;
+        return -1;
+    }
+    // "Scan QR codes" under the instructions, while the overlay waits for an area.
+    void placeScanBar() {
+        if (!scanBar)
+            return;
+        const bool idle = !selected && drag == Drag::None && !panelShown() && !qrShown();
+        scanBar->setVisible(idle);
+        if (!idle)
+            return;
+        scanBar->adjustSize();
+        const QRect free = freeArea();
+        const int top = status->isVisibleTo(this) ? status->geometry().bottom() + 10 : 22;
+        scanBar->move(free.center().x() - scanBar->width() / 2, qMax(free.top() + 8, top));
+        scanBar->raise();
+    }
+    // Beside the selection, or beside the shown code after a scan of the whole screen, where it
+    // covers neither the toolbar nor the translation's bar.
+    void placeQrCard() {
+        if (!qrShown())
+            return;
+        const QRect area = freeArea().adjusted(8, 8, -8, -8);
+        qrCard->setRoom(area.height());
+        const QSize size = qrCard->size();
+        QRect anchor = selection.toAlignedRect();
+        if (!selected && qrCard->current() < qrOutlines.size())
+            anchor = onScreen(qrOutlines[qrCard->current()]).boundingRect().toAlignedRect();
+        anchor.adjust(-14, -14, 14, 14);
+        const auto within = [&](QPoint at) {
+            return QPoint(
+                qBound(area.left(), at.x(), qMax(area.left(), area.right() - size.width() + 1)),
+                qBound(area.top(), at.y(), qMax(area.top(), area.bottom() - size.height() + 1)));
+        };
+        const int right = area.right() - size.width() + 1,
+                  bottom = area.bottom() - size.height() + 1;
+        // The sides of the area first, then the corners of the screen.
+        const QList<QPoint> places{
+            {anchor.right() + 1, anchor.top() + 14},
+            {anchor.left() - size.width(), anchor.top() + 14},
+            {anchor.center().x() - size.width() / 2, anchor.bottom() + 1},
+            {anchor.center().x() - size.width() / 2, anchor.top() - size.height()},
+            {right, area.top()},
+            {area.left(), area.top()},
+            {right, bottom},
+            {area.left(), bottom}};
+        const auto covered = [](const QRect &a, const QRect &b) {
+            const QRect both = a & b;
+            return both.isEmpty() ? 0 : both.width() * both.height();
+        };
+        QPoint best;
+        qint64 least = -1;
+        for (const auto &wanted : places) {
+            const QRect place(within(wanted), size);
+            // Covering a toolbar is worse than covering the area.
+            qint64 cost = covered(place, anchor.adjusted(14, 14, -14, -14));
+            for (const auto *other : {bar, resultBar})
+                if (other->isVisibleTo(this))
+                    cost += 1000LL * covered(place, other->geometry().adjusted(-6, -6, 6, 6));
+            if (least < 0 || cost < least) {
+                least = cost;
+                best = place.topLeft();
+            }
+            if (!cost)
+                break;
+        }
+        qrCard->move(best);
+        qrCard->raise();
+    }
+    void cancelScan() {
+        qrTimer.stop();
+        if (qrSent && Modes::host().send)
+            Modes::host().send({{"type", "visual_search_cancel"}, {"id", qrRequest}});
+        // A file still being written is deleted when it arrives for a request nobody waits for.
+        qrRequest.clear();
+        qrSent = false;
+    }
+    void clearCodes() {
+        cancelScan();
+        if (qrOutlines.isEmpty() && !qrShown())
+            return;
+        qrOutlines.clear();
+        qrCard->present({}, 0);
+        update();
+    }
+    // Reads the QR codes in the selection, or on the whole screen. Only the Rust core of this
+    // process sees the pixels.
+    void scan(bool whole, bool asked) {
+        clearCodes();
+        // A little more than the selection: strokes often cut through a code's edge or leave
+        // out the quiet zone it needs.
+        const QRect wanted = whole ? image.rect() : crop();
+        if (wanted.isEmpty())
+            return;
+        const int room = qMax(24, qMax(wanted.width(), wanted.height()) / 8);
+        const QRect area = wanted.adjusted(-room, -room, room, room) & image.rect();
+        qrWhole = whole;
+        qrAsked = asked;
+        qrWanted = wanted;
+        qrOrigin = area.topLeft();
+        qrRequest = QString("qr-%1").arg(++nextRequest);
+        if (asked)
+            setStatus(UiText::tr("Looking for QR codes…"));
+        const auto &host = Modes::host();
+        const QString path =
+            QDir(host.temporaryDirectory ? host.temporaryDirectory() : QDir::tempPath())
+                .filePath("visual-search-" + QUuid::createUuid().toString(QUuid::Id128) + ".pgm");
+        // Gray is all the decoder needs, and an uncompressed file is written in no time.
+        Background::run<bool>(
+            [picture = image, area, path] {
+                return picture.copy(area)
+                    .convertToFormat(QImage::Format_Grayscale8)
+                    .save(path, "PGM");
+            },
+            [overlay = QPointer<QWidget>(this), this, path, id = qrRequest](bool saved) {
+                if (!overlay || qrRequest != id) {
+                    QFile::remove(path);
+                } else if (!saved) {
+                    QFile::remove(path);
+                    scanned({{"type", "visual_search_error"},
+                             {"text", UiText::tr("Could not prepare the selected area. Select "
+                                                 "it again.")}});
+                } else if (Modes::host().send) {
+                    qrSent = true;
+                    Modes::host().send({{"type", "visual_search_qr"}, {"id", id}, {"path", path}});
+                }
+            });
+    }
+    // The answer to a scan: `visual_search_qr_codes`, or why there is none.
+    void scanned(const QJsonObject &message) {
+        qrRequest.clear();
+        qrSent = false;
+        if (message["type"] != "visual_search_qr_codes") {
+            if (qrAsked)
+                setStatus(message["text"].toString(), true);
+            return;
+        }
+        QList<QrCard::Code> codes;
+        for (const auto &item : message["codes"].toArray()) {
+            auto code = QrCard::fromMessage(item.toObject());
+            code.corners.translate(qrOrigin);
+            // The strip around the selection only completes codes that lie in it.
+            if (qrWhole || qrWanted.contains(code.corners.boundingRect().center().toPoint()))
+                codes.append(code);
+        }
+        if (codes.isEmpty()) {
+            if (qrAsked)
+                setStatus(qrWhole ? UiText::tr("No QR codes found on this screen.")
+                                  : UiText::tr("No QR code found in this area. Select the whole "
+                                               "code, with a little space around it."));
+            return;
+        }
+        for (const auto &code : codes)
+            qrOutlines << code.corners;
+        if (qrAsked)
+            setStatus({});
+        qrCard->present(codes, freeArea().height() - 16);
+        syncHint();
+        placeQrCard();
+        // Asked for: the keyboard goes to the card. Otherwise Enter still searches the area.
+        if (qrAsked) {
+            activateWindow();
+            qrCard->focusCopy();
+        }
+        update();
+    }
+    void copyCode(const QString &text, bool secret, const QString &done) {
+        auto *data = new QMimeData;
+        data->setText(text);
+        // Clipboard managers do not keep what is marked like this, and Ranslator's own
+        // clipboard watcher does not translate it.
+        if (secret)
+            data->setData("x-kde-passwordManagerHint", "secret");
+        QApplication::clipboard()->setMimeData(data);
+        status->showMessage(done, 2200);
+        placeStatus();
+    }
+    // Open link, chosen on the card. Checked again here, right before the browser gets it.
+    void openCode(const QUrl &address) {
+        const QUrl url = QrCard::webUrl(address.toString(QUrl::FullyEncoded));
+        if (url.isEmpty() || leaving)
+            return;
+        // The browser starts while this window has the focus (see stepAside()).
+        if (!openUrl(url)) {
+            QApplication::clipboard()->setText(url.toString(QUrl::FullyEncoded));
+            setStatus(UiText::tr("Could not open the browser. The link was copied to the "
+                                 "clipboard."),
+                      true);
+            return;
+        }
+        closing = !panelShown();
+        stepAside();
+    }
+    void translateCode(const QString &text) {
+        const auto &host = Modes::host();
+        close();
+        if (host.translateText)
+            host.translateText(text);
     }
     // Translate: the selected area is read and translated in place on the frozen screen.
     void translateArea() {
@@ -435,6 +669,7 @@ class Overlay final : public QWidget {
     }
     void select(QRectF area) {
         clearTranslation();
+        clearCodes();
         selection = area.intersected(QRectF(rect()));
         selected = true;
         userMovedBar = false;
@@ -462,6 +697,7 @@ class Overlay final : public QWidget {
             translateArea();
         else
             searchButton->setFocus();
+        qrTimer.start();
     }
     Qt::Edges edgesAt(QPointF point) const {
         if (!selected || busy)
@@ -482,7 +718,10 @@ class Overlay final : public QWidget {
     }
     void updateCursor(QPointF point) {
         const auto edges = edgesAt(point);
-        if (edges == (Qt::LeftEdge | Qt::TopEdge) || edges == (Qt::RightEdge | Qt::BottomEdge))
+        const int code = codeAt(point);
+        if (!edges && code >= 0 && (!selected || code != qrCard->current()))
+            setCursor(Qt::PointingHandCursor);
+        else if (edges == (Qt::LeftEdge | Qt::TopEdge) || edges == (Qt::RightEdge | Qt::BottomEdge))
             setCursor(Qt::SizeFDiagCursor);
         else if (edges == (Qt::RightEdge | Qt::TopEdge) || edges == (Qt::LeftEdge | Qt::BottomEdge))
             setCursor(Qt::SizeBDiagCursor);
@@ -652,8 +891,8 @@ class Overlay final : public QWidget {
                                                 UiText::tr("Copy image (Ctrl+C)")),
                             "copy");
         moreButton = tagged(Design::overlayTool("more", UiText::tr("More options"),
-                                                UiText::tr("Save the image, or open the search "
-                                                           "page to paste it")),
+                                                UiText::tr("Save the image, scan it for QR codes, "
+                                                           "or open the search page to paste it")),
                             "more");
         auto *close = tagged(
             Design::overlayTool("close", UiText::tr("Close"), UiText::tr("Close (Esc)")), "close");
@@ -665,6 +904,14 @@ class Overlay final : public QWidget {
                 QKeySequence(QKeySequence::Save).toString(QKeySequence::NativeText),
             this, [this] { saveImage(); });
         saveAction->setObjectName("visualSearchSave");
+        moreMenu
+            ->addAction(UiText::tr("Scan this area for QR codes"), this,
+                        [this] { scan(false, true); })
+            ->setObjectName("visualSearchScanArea");
+        moreMenu
+            ->addAction(UiText::tr("Scan the whole screen for QR codes"), this,
+                        [this] { scanScreen(); })
+            ->setObjectName("visualSearchScanScreen");
         // Offered after an upload fails: the engine's page, where the copied image is pasted.
         pasteAction = moreMenu->addAction({}, this, [this] { pasteFallback(); });
         pasteAction->setObjectName("visualSearchPaste");
@@ -682,6 +929,39 @@ class Overlay final : public QWidget {
         textActions = {text, translate};
         for (auto *button : textActions)
             button->setProperty("label", button->text());
+
+        qrCard = new QrCard::Card(this);
+        qrCard->open = [this](const QUrl &url) { openCode(url); };
+        qrCard->copy = [this](const QString &text, bool secret, const QString &done) {
+            copyCode(text, secret, done);
+        };
+        qrCard->translate = [this](const QString &text) { translateCode(text); };
+        qrCard->dismissed = [this] { dismissCodes(); };
+        qrCard->changed = [this] {
+            placeQrCard();
+            update();
+        };
+        scanBar = new OverlayBar(this);
+        scanBar->setObjectName("visualSearchScan");
+        scanBar->setAccessibleName(UiText::tr("Scan QR codes"));
+        scanBar->restSolidity = .6;
+        scanBar->grip->hide();
+        scanBar->row->setContentsMargins(6, 6, 6, 6);
+        auto *scanButton =
+            tagged(Design::overlayAction("qr", UiText::tr("Scan QR codes"),
+                                         UiText::tr("Find the QR codes on the whole screen. They "
+                                                    "are read on this computer.")),
+                   "scan-screen");
+        scanBar->row->addWidget(scanButton);
+        scanBar->hide();
+        connect(scanButton, &QPushButton::clicked, this, [this] { scanScreen(); });
+        // A short pause, so adjusting an area does not scan every step of it.
+        qrTimer.setSingleShot(true);
+        qrTimer.setInterval(150);
+        connect(&qrTimer, &QTimer::timeout, this, [this] {
+            if (selected && drag == Drag::None)
+                scan(false, false);
+        });
         bar->moved = [this] {
             userMovedBar = true;
             placeStatus();
@@ -845,7 +1125,10 @@ class Overlay final : public QWidget {
         activateWindow();
         setFocus();
     }
-    ~Overlay() override { cancelRequest(); }
+    ~Overlay() override {
+        cancelScan();
+        cancelRequest();
+    }
     // Snapshot and Translate screen open over this same frozen screen, and the selection goes
     // with them: Snapshot translates it in a card, Translate screen translates it in place.
     void switchMode(const QString &id) {
@@ -878,6 +1161,24 @@ class Overlay final : public QWidget {
         select(QRectF(pixels.x() * sx, pixels.y() * sy, pixels.width() * sx, pixels.height() * sy));
     }
     QImage selectedImage() const { return selected ? image.copy(crop()) : QImage(); }
+    // Every QR code on the frozen screen. The selection goes: the codes can be anywhere.
+    void scanScreen() {
+        if (panelShown())
+            panel->dismiss();
+        clearTranslation();
+        selected = false;
+        bar->hide();
+        Modes::describeSegments(modes, false);
+        scan(true, true);
+        animate();
+        update();
+    }
+    // The card's ×, or Esc: back to the selection, or to the instructions.
+    void dismissCodes() {
+        clearCodes();
+        setFocus();
+        syncHint();
+    }
     // Used by interaction tests and design previews.
     void selectArea(QRectF area) { select(area); }
     void updateSearchTip() {
@@ -972,6 +1273,8 @@ class Overlay final : public QWidget {
             return moreMenu->hide();
         if (panelShown())
             return panel->dismiss();
+        if (qrShown())
+            return dismissCodes();
         if (translation) {
             clearTranslation();
             setFocus();
@@ -1000,6 +1303,10 @@ class Overlay final : public QWidget {
         if (!std::exchange(leaving, false))
             return;
         moreMenu->hide();
+        if (std::exchange(closing, false)) {
+            close();
+            return;
+        }
         hide();
         // Said once a run: how to come back.
         static bool told = false;
@@ -1024,6 +1331,8 @@ class Overlay final : public QWidget {
         setStatus(UiText::tr("Your earlier results. Close Search area for a new screenshot."));
     }
     void receive(const QJsonObject &message) {
+        if (!qrRequest.isEmpty() && message["id"].toString() == qrRequest)
+            return scanned(message);
         if (panel && panel->receive(message))
             return;
         if (!requestId || message["id"].toInt() != requestId)
@@ -1089,6 +1398,7 @@ class Overlay final : public QWidget {
     void closeEvent(QCloseEvent *event) override {
         // Stops a translation in flight before another mode starts its own.
         translation.reset();
+        clearCodes();
         QWidget::closeEvent(event);
         if (Modes::host().ended)
             Modes::host().ended();
@@ -1115,9 +1425,16 @@ class Overlay final : public QWidget {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
         p.drawImage(rect(), image);
-        const QColor dim(6, 10, 22, selected ? 138 : 92);
+        const QColor dim(6, 10, 22, selected || !qrOutlines.isEmpty() ? 138 : 92);
         const QRectF live = drag == Drag::Stroke ? strokeBounds() : QRectF();
-        if (selected || !live.isEmpty()) {
+        if (!selected && live.isEmpty() && !qrOutlines.isEmpty()) {
+            // The codes found on the whole screen show at full brightness.
+            QPainterPath shade, codes;
+            shade.addRect(rect());
+            for (const auto &outline : qrOutlines)
+                codes.addRoundedRect(onScreen(outline).boundingRect().adjusted(-8, -8, 8, 8), 8, 8);
+            p.fillPath(shade.subtracted(codes), dim);
+        } else if (selected || !live.isEmpty()) {
             const QRectF hole = selected ? selection : live;
             const qreal radius = qMin<qreal>(18, qMin(hole.width(), hole.height()) / 3);
             QPainterPath shade;
@@ -1165,6 +1482,36 @@ class Overlay final : public QWidget {
                 paintSelection(p, selection, true);
             }
         }
+        paintCodes(p);
+    }
+    // A frame around every code found, with its number when there are several; the one on the
+    // card in the accent colour.
+    void paintCodes(QPainter &p) {
+        const auto &theme = Design::theme();
+        for (int i = 0; i < qrOutlines.size(); ++i) {
+            const bool shown = i == qrCard->current();
+            const QRectF frame = onScreen(qrOutlines[i]).boundingRect().adjusted(-6, -6, 6, 6);
+            const QColor color = shown ? theme.accent : QColor(Qt::white);
+            p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(QColor(0, 0, 0, 90), 5));
+            p.drawRoundedRect(frame, 7, 7);
+            p.setPen(QPen(color, 3));
+            p.drawRoundedRect(frame, 7, 7);
+            if (qrOutlines.size() < 2)
+                continue;
+            QRectF badge(0, 0, 24, 24);
+            badge.moveCenter({qBound(14.0, frame.left(), width() - 14.0),
+                              qBound(14.0, frame.top(), height() - 14.0)});
+            p.setPen(QPen(QColor(0, 0, 0, 90), 1));
+            p.setBrush(color);
+            p.drawEllipse(badge);
+            QFont font = this->font();
+            font.setPixelSize(13);
+            font.setWeight(QFont::DemiBold);
+            p.setFont(font);
+            p.setPen(shown ? theme.onAccent() : QColor("#1d1d1f"));
+            p.drawText(badge, Qt::AlignCenter, QString::number(i + 1));
+        }
     }
     void mousePressEvent(QMouseEvent *event) override {
         const auto point = event->position();
@@ -1186,13 +1533,16 @@ class Overlay final : public QWidget {
             setCursor(Qt::ClosedHandCursor);
         } else {
             drag = Drag::Stroke;
+            // Codes found on the whole screen stay for a click on one of them.
+            if (selected)
+                clearCodes();
             selected = false;
             bar->hide();
             resultBar->hide();
             Modes::describeSegments(modes, false);
             stroke = {point};
             // A new area: the instructions, unless results are open beside it.
-            setStatus(panelShown() ? QString() : hint());
+            setStatus(panelShown() || qrShown() ? QString() : hint());
             animate();
         }
         update();
@@ -1209,8 +1559,10 @@ class Overlay final : public QWidget {
         }
         const QRectF bounds(rect());
         // A moved or resized selection is another area: its translation no longer fits it.
-        if (drag != Drag::Stroke && point != pressPoint)
+        if (drag != Drag::Stroke && point != pressPoint) {
             clearTranslation();
+            clearCodes();
+        }
         if (drag == Drag::Stroke) {
             if (stroke.isEmpty() || QLineF(stroke.last(), point).length() >= 1.5)
                 stroke << QPointF(qBound(0.0, point.x(), bounds.right()),
@@ -1219,6 +1571,9 @@ class Overlay final : public QWidget {
             // until the new search opens it again.
             if (panelShown())
                 panel->makeRoom(strokeBounds());
+            const auto drawn = strokeBounds();
+            if (drawn.width() >= 8 && drawn.height() >= 8)
+                clearCodes();
         } else if (drag == Drag::Move) {
             QRectF moved = pressSelection.translated(point - pressPoint);
             moved.moveLeft(qBound(0.0, moved.left(), bounds.width() - moved.width()));
@@ -1246,6 +1601,14 @@ class Overlay final : public QWidget {
         if (event->button() != Qt::LeftButton)
             return;
         const auto finished = std::exchange(drag, Drag::None);
+        if ((finished == Drag::Move || finished == Drag::Resize) && selection != pressSelection) {
+            qrTimer.start();
+        } else if (const int code = codeAt(event->position());
+                   code >= 0 && finished != Drag::None &&
+                   QLineF(pressPoint, event->position()).length() < 6) {
+            // A click on a code shows it on the card.
+            qrCard->choose(code);
+        }
         if (finished == Drag::Stroke) {
             stroke << event->position();
             const auto area = strokeBounds();
@@ -1278,9 +1641,23 @@ class Overlay final : public QWidget {
         wake();
         if (event->key() == Qt::Key_Escape) {
             escapePressed();
+        } else if (const auto *focus = QApplication::focusWidget();
+                   qrShown() && focus && (focus == qrCard || qrCard->isAncestorOf(focus)) &&
+                   (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter ||
+                    event->matches(QKeySequence::Copy))) {
+            // On the card, Enter presses the focused button and Ctrl+C copies the code; neither
+            // reaches the area behind it.
+            if (event->matches(QKeySequence::Copy))
+                qrCard->copyCurrent();
+            else if (auto *button = qobject_cast<QPushButton *>(QApplication::focusWidget()))
+                button->click();
         } else if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
-            if (!selected)
+            if (!selected) {
+                auto *button = qobject_cast<QPushButton *>(QApplication::focusWidget());
+                if (button && scanBar->isAncestorOf(button))
+                    button->click();
                 return;
+            }
             // Enter presses the focused bar button, or the primary action (Retry after an
             // error), which is also what the focused primary button does.
             auto *button = qobject_cast<QPushButton *>(QApplication::focusWidget());
@@ -1316,6 +1693,17 @@ void start() {
         }
         return;
     }
+    pendingScan = false;
+    Modes::host().capture("visual_search");
+}
+void scanQr() {
+    if (current && current->isVisible()) {
+        current->raise();
+        current->activateWindow();
+        current->scanScreen();
+        return;
+    }
+    pendingScan = true;
     Modes::host().capture("visual_search");
 }
 bool resumable() { return current && current->steppedAside(); }
@@ -1325,6 +1713,7 @@ void resume() {
 }
 void captured(const QImage &image, QScreen *screen, const QRect &selection) {
     const auto saved = std::exchange(pendingReopen, {});
+    const bool scan = std::exchange(pendingScan, false);
     if (image.isNull()) {
         if (Modes::host().status)
             notify(UiText::tr("Could not capture the screen for searching."));
@@ -1341,6 +1730,8 @@ void captured(const QImage &image, QScreen *screen, const QRect &selection) {
         current->reopen(saved);
     else if (!selection.isEmpty())
         current->carrySelection(selection);
+    else if (scan)
+        current->scanScreen();
 }
 void reopen(const QJsonObject &saved) {
     const auto engine = saved["engine"].toString();

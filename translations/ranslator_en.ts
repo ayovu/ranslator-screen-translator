@@ -1048,6 +1048,60 @@
     </message>
     <message>
         <location line="+2"/>
+        <source>%1 is too long to be a key.</source>
+        <extracomment>src/keyfile.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not create %1</source>
+        <extracomment>src/keyfile.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not delete %1</source>
+        <extracomment>src/keyfile.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not make %1 private</source>
+        <extracomment>src/keyfile.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not read %1</source>
+        <extracomment>src/keyfile.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not write %1</source>
+        <extracomment>src/keyfile.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not write to %1</source>
+        <extracomment>src/keyfile.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Not a regular file</source>
+        <extracomment>src/keyfile.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The key file has no directory</source>
+        <extracomment>src/keyfile.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
         <source>%1 could not transcribe the recording: %2</source>
         <extracomment>src/modes/dictate.rs</extracomment>
         <translation type="unfinished"></translation>
@@ -1576,6 +1630,402 @@
     </message>
     <message>
         <location line="+2"/>
+        <source>The recording could not be read. Try again.</source>
+        <extracomment>src/pronounce/check.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Could not create a temporary file for the voice download.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not create the Piper voices folder.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not download the voice file. Check your connection or proxy settings and try again.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not finish writing the voice file.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not save the voice configuration: %1</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not save the voice model: %1</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not write the voice file. Check the free disk space.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Invalid voice name.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The voice server returned an error (HTTP %1). Try again later.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Unknown Piper voice.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download address contains an invalid path.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download address is not a valid URL.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download address may not contain credentials.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download base URL is invalid.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download base URL is missing a host.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download cancelled.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download exceeded its expected size. Nothing was installed.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download failed its checksum. Nothing was installed; try again.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download followed too many redirects.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download redirect address is not a valid URL.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download redirect did not specify a destination.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download redirect is missing a host.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download redirect may not contain credentials.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download redirect must use HTTPS.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download redirect was missing a destination.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download redirected outside the allowed host.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice download was interrupted. Try again.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice downloads are restricted to the official Piper voices catalog.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Voice downloads require HTTPS.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>espeak-ng is missing</source>
+        <extracomment>src/pronounce/engines.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="-60"/>
+        <source>Choose the folder with Piper voices by its full path.</source>
+        <extracomment>src/pronounce/download.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+62"/>
+        <source>Another voice download is already in progress.</source>
+        <extracomment>src/pronounce/mod.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Downloading voice %1…</source>
+        <extracomment>src/pronounce/mod.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Enter the address of the speech server.</source>
+        <extracomment>src/pronounce/mod.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>No program that plays sound was found. Install pw-play or paplay.</source>
+        <extracomment>src/pronounce/mod.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>No program that speaks was found. Install espeak-ng.</source>
+        <extracomment>src/pronounce/mod.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>No speech-to-text engine was found.</source>
+        <extracomment>src/pronounce/mod.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Slow playback must be between 0.5 and 0.9 of the normal speed.</source>
+        <extracomment>src/pronounce/mod.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The key of the speech server could not be stored.</source>
+        <extracomment>src/pronounce/mod.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The recording could not be read.</source>
+        <extracomment>src/pronounce/mod.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The speech server cannot be used.</source>
+        <extracomment>src/pronounce/mod.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The voice cannot read these characters.</source>
+        <extracomment>src/pronounce/mod.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The word could not be spoken.</source>
+        <extracomment>src/pronounce/mod.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>There is no voice for this language.</source>
+        <extracomment>src/pronounce/mod.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>These settings cannot be used.</source>
+        <extracomment>src/pronounce/mod.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Usage: ranslator --pronounce [--slow] WORD [LANG]</source>
+        <extracomment>src/pronounce/mod.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The sound could not be played. Check the sound output of this computer.</source>
+        <extracomment>src/pronounce/playback.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>speech-dispatcher could not speak. Try spd-say in a terminal.</source>
+        <extracomment>src/pronounce/playback.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The answer of the speech server broke off or is too large.</source>
+        <extracomment>src/pronounce/server.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The key of the speech server has characters a key cannot have. Enter it again.</source>
+        <extracomment>src/pronounce/server.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The speech server cannot be reached. Check that it is running.</source>
+        <extracomment>src/pronounce/server.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The speech server did not send a WAV sound. Check its model in Settings → Words.</source>
+        <extracomment>src/pronounce/server.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The speech server has a problem of its own. Try again later.</source>
+        <extracomment>src/pronounce/server.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The speech server has reached its limit. Wait a while, then try again.</source>
+        <extracomment>src/pronounce/server.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The speech server offers no speech at this address. Check it in Settings → Words.</source>
+        <extracomment>src/pronounce/server.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The speech server points to another address. Enter that address in Settings → Words.</source>
+        <extracomment>src/pronounce/server.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The speech server refused the key. Check it in Settings → Words.</source>
+        <extracomment>src/pronounce/server.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The speech server rejected the request. Check its model and voice in Settings → Words.</source>
+        <extracomment>src/pronounce/server.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The speech server sent an empty sound. Check its voice in Settings → Words.</source>
+        <extracomment>src/pronounce/server.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The speech server took too long to answer.</source>
+        <extracomment>src/pronounce/server.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>unsupported sample rate</source>
+        <extracomment>src/pronounce/sound.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Could not create the cache folder</source>
+        <extracomment>src/pronounce/speech.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Piper could not speak this text. Check its voice in Settings → Words.</source>
+        <extracomment>src/pronounce/speech.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The sound could not be stored. Check the free disk space.</source>
+        <extracomment>src/pronounce/speech.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>espeak-ng could not speak this text. Try it in a terminal.</source>
+        <extracomment>src/pronounce/speech.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
         <source>Automatic mode could not translate this text. %1</source>
         <extracomment>src/provider.rs</extracomment>
         <translation type="unfinished"></translation>
@@ -1737,13 +2187,199 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-64"/>
+        <location line="+36"/>
+        <source>The address is missing. Paste both lines that your Study server shows.</source>
+        <extracomment>src/vocab/connection.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The connection to your Study server is not complete. Paste both lines again.</source>
+        <extracomment>src/vocab/connection.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The key is missing. Paste the two lines that your Study server shows.</source>
+        <extracomment>src/vocab/connection.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The key is not complete. Copy both lines from your Study server again.</source>
+        <extracomment>src/vocab/connection.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>This is not the address of a vocabulary server. It begins with https:// and ends with /api/vocab/sync.</source>
+        <extracomment>src/vocab/connection.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Words cannot be saved at the moment. Try again.</source>
+        <extracomment>src/vocab/mod.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>STUDY_VOCAB_URL or STUDY_VOCAB_TOKEN is set in the environment and is used instead of what you entered.</source>
+        <extracomment>src/vocab/service.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The connection is set by STUDY_VOCAB_URL and STUDY_VOCAB_TOKEN in the environment. Remove them there.</source>
+        <extracomment>src/vocab/service.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The file with the saved words was damaged and is kept as %1. Words that could be read from it: %2.</source>
+        <extracomment>src/vocab/service.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The saved words are not open.</source>
+        <extracomment>src/vocab/service.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The server asks for a pause.</source>
+        <extracomment>src/vocab/service.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The word could not be saved.</source>
+        <extracomment>src/vocab/service.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Your Study server does not accept the key any more. Make a new one there and paste both lines in Settings → Words. Until then your words wait on this computer.</source>
+        <extracomment>src/vocab/service.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Another program is using the saved words. Try again in a moment.</source>
+        <extracomment>src/vocab/store.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The damaged file with the saved words could not be put aside.</source>
+        <extracomment>src/vocab/store.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The disk is full, so nothing was saved. Free some space and try again.</source>
+        <extracomment>src/vocab/store.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The disk reported an error, so nothing was saved.</source>
+        <extracomment>src/vocab/store.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The file with the saved words is damaged.</source>
+        <extracomment>src/vocab/store.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The saved words cannot be written. Check the permissions of the folder.</source>
+        <extracomment>src/vocab/store.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The saved words were written by a newer version of Ranslator. Update Ranslator to use them here.</source>
+        <extracomment>src/vocab/store.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The words file is incomplete.</source>
+        <extracomment>src/vocab/store.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The words have no folder</source>
+        <extracomment>src/vocab/store.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>There is no word to save here.</source>
+        <extracomment>src/vocab/store.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The server could not prove who it is, so nothing was sent. Check the date of this computer.</source>
+        <extracomment>src/vocab/sync.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The server does not answer.</source>
+        <extracomment>src/vocab/sync.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The server does not understand this version of Ranslator. Your words are kept on this computer.</source>
+        <extracomment>src/vocab/sync.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The server has a problem at the moment.</source>
+        <extracomment>src/vocab/sync.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>There is no vocabulary server at this address.</source>
+        <extracomment>src/vocab/sync.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Your Study server does not accept this key. Make a new one there and paste both lines in Settings → Words.</source>
+        <extracomment>src/vocab/sync.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>This computer gives out no random numbers, so nothing was saved.</source>
+        <extracomment>src/vocab/word.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>This text is too long to be saved as a word. Select one word or a short phrase.</source>
+        <extracomment>src/vocab/word.rs</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="-160"/>
         <source>Unsupported provider</source>
         <extracomment>src/provider.rs</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-286"/>
+        <location line="-436"/>
         <source>%1 could not translate this — used %2.</source>
         <extracomment>scripts/extract-rust-messages.py</extracomment>
         <translation type="unfinished"></translation>
@@ -1755,13 +2391,13 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+232"/>
+        <location line="+250"/>
         <source>Could not download the OCR language pack. Check your connection or proxy settings and try again.</source>
         <extracomment>src/packs.rs</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+54"/>
+        <location line="+186"/>
         <source>Use HTTPS for remote APIs, or HTTP for localhost runtimes.</source>
         <extracomment>src/provider.rs</extracomment>
         <translation type="unfinished"></translation>
@@ -2086,7 +2722,7 @@
     </message>
     <message>
         <location line="+456"/>
-        <location filename="../native/visual_search.cpp" line="+621"/>
+        <location filename="../native/visual_search.cpp" line="+860"/>
         <source>Move the toolbar</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2161,13 +2797,263 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../native/qr_card.cpp" line="+21"/>
+        <source>Web link</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Wi-Fi network</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>One-time password setup</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Contact</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <location line="+31"/>
+        <source>Email</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="-29"/>
+        <source>Phone number</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Text message</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>App link</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Text</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Security</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>User name</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Hidden network</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Service</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Account</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Name</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Organization</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Job title</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Phone</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Website</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Address</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Note</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Copy to</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Subject</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Message</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <location line="+5"/>
+        <source>Yes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>None (open network)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+133"/>
+        <source>Previous code</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Next code</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <location filename="../native/screen_translate.cpp" line="+5"/>
         <location filename="../native/visual_search.cpp" line="+38"/>
         <source>Close (Esc)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+377"/>
+        <location line="+0"/>
+        <source>Close the QR code</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+94"/>
+        <source>%1 of %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>QR code: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+65"/>
+        <source>%1, hidden</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Hide</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Show</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+27"/>
+        <source>Only web links can be opened from here.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+13"/>
+        <source>Secret code</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Anyone who has this code can create your one-time passwords.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+22"/>
+        <source>Open link</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Open %1 in your browser</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Copy the link</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Link copied</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Copy password</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Copy the Wi-Fi password</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Password copied</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Copy code</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <location line="+12"/>
+        <location line="+9"/>
+        <source>Copy the whole content of the QR code</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="-16"/>
+        <location line="+1"/>
+        <source>Translate the text of the QR code</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+13"/>
+        <source>Copy the phone number</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Copy the email address</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../native/screen_translate.cpp" line="+377"/>
         <source>Could not capture the screen.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2177,7 +3063,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/ui.cpp" line="+246"/>
+        <location filename="../native/ui.cpp" line="+249"/>
         <source>Source language</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2203,8 +3089,8 @@
         <location line="+7"/>
         <location line="+915"/>
         <location line="+129"/>
-        <location line="+1680"/>
-        <location line="+127"/>
+        <location line="+1740"/>
+        <location line="+189"/>
         <source>Auto</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2309,7 +3195,7 @@ They stay on this computer.</source>
         <location line="+18"/>
         <location filename="../native/screen_translate.cpp" line="-14"/>
         <location line="+16"/>
-        <location filename="../native/visual_search.cpp" line="-274"/>
+        <location filename="../native/visual_search.cpp" line="-279"/>
         <source>Translation copied</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2321,8 +3207,8 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="-290"/>
-        <location filename="../native/ui.cpp" line="+3402"/>
-        <location line="+1039"/>
+        <location filename="../native/ui.cpp" line="+3483"/>
+        <location line="+1052"/>
         <source>History</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2562,18 +3448,18 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/ui.cpp" line="-7297"/>
+        <location filename="../native/ui.cpp" line="-7513"/>
         <source>Detected source: %1. Choose a language to correct this estimate.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+2855"/>
+        <location line="+2977"/>
         <source>Detect the source language, or choose it yourself.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2853"/>
+        <location line="-2975"/>
         <source>Detected %1 → %2</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2597,17 +3483,17 @@ They stay on this computer.</source>
     <message>
         <location line="+12"/>
         <location line="+131"/>
-        <location line="+1666"/>
-        <location line="+159"/>
-        <location line="+67"/>
-        <location line="+892"/>
-        <location line="+3210"/>
+        <location line="+1709"/>
+        <location line="+234"/>
+        <location line="+85"/>
+        <location line="+893"/>
+        <location line="+3289"/>
         <location line="+72"/>
         <source>TRANSLATION</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6195"/>
+        <location line="-6411"/>
         <location line="+95"/>
         <source>Read this translation full screen</source>
         <translation type="unfinished"></translation>
@@ -2657,13 +3543,24 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="-731"/>
-        <location filename="../native/visual_search.cpp" line="+971"/>
+        <location filename="../native/visual_search.cpp" line="+1128"/>
         <location line="+10"/>
         <source>Could not open the browser.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+145"/>
+        <location line="+141"/>
+        <location line="+9"/>
+        <source>%1 opens in your browser</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="-8"/>
+        <source>This system does not allow the sandbox Ranslator keeps web pages in. Choose Open in browser to see the results.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
         <source>The results view could not start</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2673,13 +3570,7 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5"/>
-        <location line="+9"/>
-        <source>%1 opens in your browser</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+1"/>
+        <location line="+5"/>
         <source>This build of Ranslator has no results view. Choose Open in browser to see the results.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2720,8 +3611,8 @@ They stay on this computer.</source>
         <location line="+1350"/>
         <location filename="../native/ui.cpp" line="-971"/>
         <location line="+876"/>
-        <location filename="../native/visual_search.cpp" line="-1171"/>
-        <location line="+437"/>
+        <location filename="../native/visual_search.cpp" line="-1539"/>
+        <location line="+653"/>
         <source>Retry</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2757,12 +3648,7 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+100"/>
-        <source>This system does not allow the sandbox Ranslator keeps web pages in. Choose Open in browser to see the results.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+86"/>
+        <location line="+186"/>
         <source>%1 answered with a server error (%2).</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2784,6 +3670,7 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+154"/>
+        <location filename="../native/words.cpp" line="+789"/>
         <source>%1 · %2</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2926,31 +3813,31 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+44"/>
-        <location line="+1903"/>
-        <location line="+4613"/>
-        <location line="+278"/>
+        <location line="+2041"/>
+        <location line="+4781"/>
+        <location line="+297"/>
         <source>COULD NOT TRANSLATE</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-6331"/>
+        <location line="-6656"/>
         <source>Select more text · Drag cards · Esc to leave</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/dictate.cpp" line="+710"/>
+        <location filename="../native/dictate.cpp" line="+791"/>
         <location filename="../native/screen_translate.cpp" line="-285"/>
         <location line="+131"/>
         <location filename="../native/ui.cpp" line="+440"/>
-        <location line="+781"/>
-        <location line="+128"/>
-        <location line="+60"/>
-        <location line="+1400"/>
+        <location line="+831"/>
+        <location line="+199"/>
+        <location line="+75"/>
+        <location line="+1451"/>
         <source>Translating…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/ui.cpp" line="-2134"/>
+        <location filename="../native/ui.cpp" line="-2321"/>
         <location line="+93"/>
         <source>Could not prepare this region. Select again to retry.</source>
         <translation type="unfinished"></translation>
@@ -2987,19 +3874,19 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="-66"/>
-        <location line="+2683"/>
+        <location line="+2871"/>
         <source>Select all</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3513"/>
-        <location line="+2538"/>
-        <location line="+1767"/>
+        <location line="-3701"/>
+        <location line="+2721"/>
+        <location line="+1772"/>
         <source>Translate selection</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4306"/>
+        <location line="-4494"/>
         <location line="+2"/>
         <location line="+858"/>
         <location line="+8"/>
@@ -3007,31 +3894,32 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/dictate.cpp" line="-87"/>
-        <location line="+69"/>
-        <location line="+13"/>
-        <location line="+9"/>
+        <location filename="../native/dictate.cpp" line="-130"/>
+        <location line="+110"/>
+        <location line="+14"/>
+        <location line="+10"/>
         <location filename="../native/history.cpp" line="-422"/>
         <location filename="../native/ui.cpp" line="-2224"/>
         <location line="+105"/>
         <location line="+2131"/>
-        <location line="+2645"/>
+        <location line="+2833"/>
+        <location filename="../native/words.cpp" line="+1406"/>
         <source>Cancel</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/ui.cpp" line="-2410"/>
+        <location filename="../native/ui.cpp" line="-2555"/>
         <source>Quick translation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+16"/>
-        <location line="+121"/>
+        <location line="+177"/>
         <source>Read translation full screen</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-118"/>
+        <location line="-174"/>
         <source>Open full translator</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3046,7 +3934,7 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+9"/>
+        <location line="+16"/>
         <source>Quick translated text</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3056,23 +3944,23 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+28"/>
+        <location line="+38"/>
         <source>Copy quick translation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+80"/>
+        <location line="+119"/>
         <source>Return to translation widget</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+91"/>
-        <location line="+1399"/>
+        <location line="+128"/>
+        <location line="+1450"/>
         <source>TRANSLATING</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-847"/>
+        <location line="-893"/>
         <source>Waiting for the system… Approve its permission dialog if shown.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3093,14 +3981,14 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+3872"/>
+        <location line="+3950"/>
         <location line="+12"/>
         <source>Start at login</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4496"/>
-        <location line="+806"/>
+        <location line="-4593"/>
+        <location line="+825"/>
         <source>Translate into %1; use %2 when the source already matches. Choose a language to override.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3110,16 +3998,17 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2146"/>
+        <location filename="../native/qr_card.cpp" line="-16"/>
+        <location filename="../native/ui.cpp" line="-2287"/>
         <location line="+869"/>
-        <location line="+1277"/>
-        <location line="+3283"/>
+        <location line="+1418"/>
+        <location line="+3358"/>
         <location filename="../native/visual_search.cpp" line="+15"/>
         <source>Translate</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5425"/>
+        <location filename="../native/ui.cpp" line="-5641"/>
         <source>Translate all recognized text</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3134,7 +4023,7 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+2346"/>
+        <location line="+2531"/>
         <source>Select text, then press %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3144,7 +4033,7 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+83"/>
+        <location line="+86"/>
         <source>Image is invalid or exceeds 120 megapixels.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3248,6 +4137,7 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+34"/>
+        <location filename="../native/words.cpp" line="-24"/>
         <source>Starting download…</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3269,12 +4159,12 @@ They stay on this computer.</source>
     <message>
         <location filename="../native/language_picker.cpp" line="+171"/>
         <location filename="../native/ui.cpp" line="+54"/>
-        <location line="+2267"/>
+        <location line="+2388"/>
         <source>Languages</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/ui.cpp" line="-2266"/>
+        <location filename="../native/ui.cpp" line="-2387"/>
         <source>Text is translated into your preferred language, or into the second language when it is already in the first.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3300,15 +4190,15 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1191"/>
-        <location line="+119"/>
+        <location line="-1194"/>
+        <location line="+122"/>
         <location line="+1122"/>
-        <location line="+2193"/>
+        <location line="+2312"/>
         <source>Translation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4633"/>
+        <location line="-4802"/>
         <source>Translate next selection</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3333,7 +4223,7 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+2352"/>
+        <location line="+2402"/>
         <source>Choose the service that translates your text.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3394,6 +4284,7 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+3"/>
+        <location filename="../native/words.cpp" line="-188"/>
         <source>Model</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3419,14 +4310,14 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/dictate.cpp" line="-593"/>
+        <location filename="../native/dictate.cpp" line="-648"/>
         <source>No microphone recorder was found. Install PipeWire&apos;s pw-record (pipewire), parecord (pulseaudio-utils) or arecord (alsa-utils).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+270"/>
-        <location line="+8"/>
-        <location filename="../native/modes.cpp" line="+25"/>
+        <location line="+10"/>
+        <location filename="../native/modes.cpp" line="+27"/>
         <source>Dictate</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3436,44 +4327,46 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+110"/>
+        <location line="+112"/>
         <location line="+1"/>
         <location filename="../native/history.cpp" line="-659"/>
         <source>Dictation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+41"/>
+        <location line="+49"/>
         <source>Stop and transcribe</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+46"/>
+        <location line="+47"/>
         <source>Cancel dictation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+36"/>
+        <location line="-276"/>
+        <location line="+353"/>
         <source>Transcribing…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+35"/>
+        <location line="+38"/>
         <source>Dictation failed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-335"/>
+        <location line="-392"/>
         <source>Stop dictation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+880"/>
+        <location line="+940"/>
+        <location line="+422"/>
         <source>The recording could not be saved in %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+550"/>
+        <location line="+285"/>
         <location line="+64"/>
         <location filename="../native/ui.cpp" line="-13"/>
         <location line="+319"/>
@@ -3481,7 +4374,7 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-281"/>
+        <location line="-284"/>
         <source>Ranslator can&apos;t reach the audio server (PipeWire or PulseAudio). Check that sound is running, then try again.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3516,7 +4409,8 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+64"/>
+        <location line="+67"/>
+        <location filename="../native/words.cpp" line="-205"/>
         <source>Automatic</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3537,11 +4431,13 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+19"/>
+        <location filename="../native/words.cpp" line="+102"/>
         <source>Found automatically</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+1"/>
+        <location filename="../native/words.cpp" line="+3"/>
         <source>Choose…</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3697,19 +4593,19 @@ They stay on this computer.</source>
         </translation>
     </message>
     <message>
-        <location line="-1689"/>
-        <location line="+1703"/>
-        <location line="+1772"/>
+        <location line="-1692"/>
+        <location line="+1706"/>
+        <location line="+1891"/>
         <source>Shortcuts</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1771"/>
+        <location line="-1890"/>
         <source>Start each tool from any app with a key combination.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+753"/>
+        <location line="+774"/>
         <source>Unsaved changes</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3719,25 +4615,25 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+414"/>
+        <location line="+421"/>
         <source>Retry translation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../native/history.cpp" line="-2"/>
-        <location filename="../native/modes.cpp" line="+35"/>
+        <location filename="../native/modes.cpp" line="+39"/>
         <location line="+0"/>
-        <location filename="../native/ui.cpp" line="-2924"/>
-        <location line="+1767"/>
+        <location filename="../native/ui.cpp" line="-2957"/>
+        <location line="+1772"/>
         <location line="+176"/>
-        <location line="+1096"/>
+        <location line="+1124"/>
         <location line="+3"/>
-        <location line="+170"/>
+        <location line="+171"/>
         <source>Snapshot</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/ui.cpp" line="-1426"/>
+        <location filename="../native/ui.cpp" line="-1455"/>
         <source>Record shortcut: %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3763,7 +4659,7 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5562"/>
+        <location line="-5750"/>
         <source>Math equations</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3819,6 +4715,7 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+206"/>
+        <location filename="../native/words.cpp" line="+315"/>
         <source>Installed</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3845,6 +4742,7 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+2"/>
+        <location filename="../native/vocabulary.cpp" line="+188"/>
         <source>Undo</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3934,7 +4832,7 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1139"/>
+        <location line="+1280"/>
         <source>UPDATE WINDOW PREVIEW</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3954,12 +4852,12 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+457"/>
+        <location line="+499"/>
         <source>Automatic mode translates on this computer with Ollama when it is installed. Otherwise the text you translate is sent to Google Translate, Yandex Translate or MyMemory.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1099"/>
+        <location line="+1104"/>
         <source>Not found and not downloadable: %1. Deselect it or choose its folder.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4067,12 +4965,12 @@ They stay on this computer.</source>
     </message>
     <message>
         <location line="+7"/>
-        <location line="+1604"/>
+        <location line="+1723"/>
         <source>Text recognition</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1603"/>
+        <location line="-1722"/>
         <source>How Snapshot captures the screen and reads its text.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4137,8 +5035,8 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-5389"/>
-        <location line="+5392"/>
+        <location line="-5577"/>
+        <location line="+5580"/>
         <source>OCR languages</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4234,17 +5132,18 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+206"/>
+        <location line="+221"/>
+        <location filename="../native/vocabulary.cpp" line="+2"/>
         <source>Save</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/dictate.cpp" line="-1189"/>
-        <location line="+78"/>
-        <location line="+12"/>
+        <location filename="../native/dictate.cpp" line="-1393"/>
+        <location line="+122"/>
+        <location line="+13"/>
         <location filename="../native/screen_translate.cpp" line="-437"/>
-        <location filename="../native/ui.cpp" line="-2775"/>
-        <location line="+2776"/>
+        <location filename="../native/ui.cpp" line="-2837"/>
+        <location line="+2838"/>
         <location filename="../native/visual_search.cpp" line="+12"/>
         <source>Close</source>
         <translation type="unfinished"></translation>
@@ -4265,13 +5164,13 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+435"/>
+        <location line="+444"/>
         <source>A little closer to understanding.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/dictate.cpp" line="-131"/>
-        <location line="+37"/>
+        <location filename="../native/dictate.cpp" line="-177"/>
+        <location line="+38"/>
         <location filename="../native/ui.cpp" line="+4"/>
         <source>Open settings</source>
         <translation type="unfinished"></translation>
@@ -4303,21 +5202,24 @@ They stay on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+41"/>
-        <location filename="../native/visual_search.cpp" line="+52"/>
+        <location filename="../native/qr_card.cpp" line="-11"/>
+        <location line="+19"/>
+        <location line="+6"/>
+        <location filename="../native/ui.cpp" line="+45"/>
+        <location filename="../native/visual_search.cpp" line="+93"/>
         <source>Copy</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2759"/>
-        <location line="+2776"/>
-        <location line="+739"/>
+        <location filename="../native/ui.cpp" line="-2790"/>
+        <location line="+2807"/>
+        <location line="+845"/>
         <source>Your words,
 in another language.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-738"/>
+        <location line="-844"/>
         <source>Translated text</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4332,26 +5234,29 @@ in another language.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/dictate.cpp" line="-43"/>
+        <location filename="../native/dictate.cpp" line="-44"/>
         <location filename="../native/ui.cpp" line="+3"/>
+        <location filename="../native/words.cpp" line="-1414"/>
+        <location line="+1324"/>
+        <location line="+3"/>
         <source>Stop</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/ui.cpp" line="-1240"/>
-        <location line="+1265"/>
+        <location filename="../native/ui.cpp" line="-1268"/>
+        <location line="+1293"/>
         <location line="+2"/>
-        <location line="+195"/>
+        <location line="+198"/>
         <source>Auto translate</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7280"/>
+        <location line="-7499"/>
         <source>Open Settings → Translation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/dictate.cpp" line="+1298"/>
+        <location filename="../native/dictate.cpp" line="+1503"/>
         <location filename="../native/ui.cpp" line="-109"/>
         <source>Type to search by name or ISO code, or choose from the list.</source>
         <translation type="unfinished"></translation>
@@ -4365,7 +5270,7 @@ in another language.</source>
         <location filename="../native/screen_translate.cpp" line="+437"/>
         <location filename="../native/ui.cpp" line="+1"/>
         <location line="+142"/>
-        <location filename="../native/visual_search.cpp" line="-89"/>
+        <location filename="../native/visual_search.cpp" line="-130"/>
         <source>Drag to move · Double-click to reset</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4382,13 +5287,13 @@ in another language.</source>
     <message>
         <location filename="../native/screen_translate.cpp" line="+146"/>
         <location filename="../native/ui.cpp" line="+115"/>
-        <location line="+6064"/>
-        <location filename="../native/visual_search.cpp" line="+232"/>
+        <location line="+6382"/>
+        <location filename="../native/visual_search.cpp" line="+276"/>
         <source>%1 is turned off. Enable it in Settings → Modes.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/ui.cpp" line="-5284"/>
+        <location filename="../native/ui.cpp" line="-5602"/>
         <source>Leave the snapshot (Esc)</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4445,7 +5350,7 @@ in another language.</source>
     <message>
         <location filename="../native/screen_translate.cpp" line="-383"/>
         <location filename="../native/ui.cpp" line="-59"/>
-        <location filename="../native/visual_search.cpp" line="-140"/>
+        <location filename="../native/visual_search.cpp" line="-143"/>
         <source>Open in translator</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4457,7 +5362,7 @@ in another language.</source>
     <message>
         <location line="+32"/>
         <location line="+10"/>
-        <location filename="../native/visual_search.cpp" line="-60"/>
+        <location filename="../native/visual_search.cpp" line="-101"/>
         <source>More options</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4471,8 +5376,33 @@ in another language.</source>
         <source>Screenshot text selection. Turn on Keep open, or hold Shift or Control while selecting, for multiple translations. Control A selects all; Control C copies; Enter translates; Escape cancels.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <location line="+179"/>
+        <source>Type a word…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Word to look up</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+279"/>
+        <source>LOOK UP A WORD</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Press Enter to hear it and translate it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Press Enter to translate it.</source>
+        <translation type="unfinished"></translation>
+    </message>
     <message numerus="yes">
-        <location line="+500"/>
+        <location line="+176"/>
         <source>Waiting for you to select text in another app; stops waiting after %n s. Click or press Esc to stop now.</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -4505,12 +5435,12 @@ in another language.</source>
     <message>
         <location line="+13"/>
         <location line="+1"/>
-        <location line="+4795"/>
+        <location line="+4983"/>
         <source>Waiting for a selection…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4496"/>
+        <location line="-4681"/>
         <source>Restarting Ranslator…</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4532,12 +5462,12 @@ in another language.</source>
     </message>
     <message>
         <location line="+10"/>
-        <location line="+2700"/>
+        <location line="+2747"/>
         <source>Check now</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-2693"/>
+        <location line="-2740"/>
         <source>Checking for updates…</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4620,7 +5550,7 @@ in another language.</source>
         </translation>
     </message>
     <message>
-        <location line="+211"/>
+        <location line="+253"/>
         <source>The clipboard has no text to translate.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4710,6 +5640,11 @@ in another language.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location line="+2"/>
+        <source>Type a word to hear it, see how it is pronounced and translate it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <location line="+38"/>
         <source>Set shortcut…</source>
         <translation type="unfinished"></translation>
@@ -4735,7 +5670,7 @@ in another language.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+176"/>
+        <location line="+179"/>
         <location line="+87"/>
         <source>Could not prepare the screenshot in %1. Check free space and permissions.</source>
         <translation type="unfinished"></translation>
@@ -5058,17 +5993,29 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+21"/>
+        <location line="+22"/>
+        <location line="+1499"/>
+        <source>Words</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="-1498"/>
+        <source>Hear a word, see how it is pronounced, and keep the ones you want to learn.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+13"/>
         <source>What Ranslator keeps on this computer, and for how long. Nothing in history leaves your device.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+12"/>
+        <location filename="../native/qr_card.cpp" line="-451"/>
+        <location filename="../native/ui.cpp" line="+12"/>
         <source>Network</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+1"/>
+        <location filename="../native/ui.cpp" line="+1"/>
         <source>Route online requests through a proxy. Applies to online translation services, dictionary lookups, OCR language downloads, visual search and update checks; local Ollama and your browser are unaffected.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5109,12 +6056,14 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+12"/>
+        <location filename="../native/qr_card.cpp" line="+50"/>
+        <location line="+342"/>
+        <location filename="../native/ui.cpp" line="+12"/>
         <source>Password</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+4"/>
+        <location filename="../native/ui.cpp" line="+4"/>
         <source>Or password environment variable</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5139,7 +6088,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+182"/>
+        <location line="+185"/>
         <source>No system keyring available</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5149,7 +6098,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+379"/>
+        <location line="+385"/>
         <source>Swap languages and texts · %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5175,7 +6124,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+6"/>
+        <location line="+10"/>
         <source>Translate now · %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5200,29 +6149,29 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-7240"/>
+        <location line="-7456"/>
         <source>Change provider…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+7129"/>
-        <location line="+157"/>
+        <location line="+7345"/>
+        <location line="+160"/>
         <source>Open image…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-3434"/>
+        <location line="-3470"/>
         <source>Translate text in an image</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+1"/>
-        <location filename="../native/visual_search.cpp" line="+286"/>
+        <location filename="../native/visual_search.cpp" line="+348"/>
         <source>Images</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+2816"/>
+        <location line="+2845"/>
         <source>Restore window size</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5233,24 +6182,24 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+275"/>
+        <location line="+279"/>
         <source>More ways to translate</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1296"/>
-        <location line="+1310"/>
-        <location line="+157"/>
+        <location line="-1324"/>
+        <location line="+1338"/>
+        <location line="+160"/>
         <source>Translate clipboard</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-15"/>
+        <location line="-17"/>
         <source>Back to search results</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+40"/>
+        <location line="+42"/>
         <source>Settings</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5260,7 +6209,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+398"/>
+        <location line="+499"/>
         <source>Select some text first, then try again.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5270,12 +6219,12 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+47"/>
+        <location line="+52"/>
         <source>Ready · Change the target language to translate again.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+47"/>
+        <location line="+48"/>
         <source>Stopped. Your text stays here.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5290,14 +6239,14 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4210"/>
-        <location line="+543"/>
-        <location line="+3668"/>
+        <location line="-4395"/>
+        <location line="+587"/>
+        <location line="+3809"/>
         <source>Ready</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-4213"/>
+        <location line="-4398"/>
         <source>Select text in another app to translate it · Esc stops waiting</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5307,7 +6256,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+4209"/>
+        <location line="+4394"/>
         <source>Ranslator — %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5431,55 +6380,56 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/modes.cpp" line="-39"/>
-        <location line="+41"/>
-        <location filename="../native/ui.cpp" line="-812"/>
+        <location filename="../native/modes.cpp" line="-43"/>
+        <location line="+45"/>
+        <location filename="../native/ui.cpp" line="-922"/>
         <source>Translate screen</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-39"/>
-        <location filename="../native/visual_search.cpp" line="-337"/>
+        <location line="-43"/>
+        <location filename="../native/visual_search.cpp" line="-399"/>
         <source>Search screen area</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/visual_search.cpp" line="+336"/>
+        <location filename="../native/visual_search.cpp" line="+398"/>
         <source>Save selected area</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-321"/>
+        <location line="-383"/>
         <source>Search actions</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-471"/>
+        <location line="-690"/>
         <source>Circle or drag over what you want to search · Esc to cancel</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../native/search_panel.cpp" line="-395"/>
-        <location filename="../native/visual_search.cpp" line="+103"/>
-        <location line="+100"/>
+        <location filename="../native/visual_search.cpp" line="+106"/>
+        <location line="+224"/>
+        <location line="+87"/>
         <source>Could not prepare the selected area. Select it again.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="-670"/>
         <location line="+78"/>
-        <location filename="../native/visual_search.cpp" line="-80"/>
+        <location filename="../native/visual_search.cpp" line="-291"/>
         <source>Could not open the browser. The results link was copied to the clipboard.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/visual_search.cpp" line="+334"/>
+        <location filename="../native/visual_search.cpp" line="+550"/>
         <source>Search screen area. Drag or circle what you want to search. Enter searches the image; Escape cancels.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-409"/>
-        <location line="+437"/>
+        <location line="-625"/>
+        <location line="+653"/>
         <source>Search image</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5505,7 +6455,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+225"/>
+        <location line="+287"/>
         <source>Copy the selected area and open %1 to paste it with Ctrl+V</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5549,12 +6499,12 @@ Try again, or choose another method in Settings → Text recognition.</source>
     <message>
         <location filename="../native/search_panel.cpp" line="-449"/>
         <location filename="../native/visual_search.cpp" line="+10"/>
-        <location line="+397"/>
+        <location line="+487"/>
         <source>Image copied. Paste it on %1 with Ctrl+V.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/visual_search.cpp" line="-319"/>
+        <location filename="../native/visual_search.cpp" line="-401"/>
         <source>Image copied. When %1 has opened, paste it with Ctrl+V.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5564,12 +6514,12 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+267"/>
+        <location line="+347"/>
         <source>Could not capture the screen for searching.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+72"/>
+        <location line="+74"/>
         <source>Image search</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5595,12 +6545,32 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-570"/>
+        <location line="-660"/>
         <source>Search the selected area with %1 and show the results beside it</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-238"/>
+        <location line="-708"/>
+        <source>Looking for QR codes…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+45"/>
+        <source>No QR codes found on this screen.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>No QR code found in this area. Select the whole code, with a little space around it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+37"/>
+        <source>Could not open the browser. The link was copied to the clipboard.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+325"/>
         <source>Translate this area in place</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5610,7 +6580,27 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+50"/>
+        <location line="+5"/>
+        <source>Save the image, scan it for QR codes, or open the search page to paste it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+14"/>
+        <source>Scan this area for QR codes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Scan the whole screen for QR codes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+40"/>
+        <source>Find the QR codes on the whole screen. They are read on this computer.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+28"/>
         <source>Translation of this area</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5637,7 +6627,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+290"/>
+        <location line="+317"/>
         <source>Your search results are kept. Choose Back to search results in the tray menu to return to them.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5652,7 +6642,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+337"/>
+        <location line="+421"/>
         <source>The saved picture of this search is gone.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5761,7 +6751,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/visual_search.cpp" line="-844"/>
+        <location filename="../native/visual_search.cpp" line="-996"/>
         <source>Copy image (Ctrl+C)</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5786,7 +6776,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/visual_search.cpp" line="+409"/>
+        <location filename="../native/visual_search.cpp" line="+479"/>
         <source>Open %1 and paste</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5802,7 +6792,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/visual_search.cpp" line="-417"/>
+        <location filename="../native/visual_search.cpp" line="-487"/>
         <source>Read the text in the area and search for it</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5817,13 +6807,8 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/visual_search.cpp" line="+421"/>
+        <location filename="../native/visual_search.cpp" line="+491"/>
         <source>Retry, or choose More options → Open %1 and paste.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="-410"/>
-        <source>Save the image, or open the search page to paste it</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -5863,9 +6848,9 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/dictate.cpp" line="-1332"/>
-        <location line="+35"/>
-        <location filename="../native/visual_search.cpp" line="-456"/>
+        <location filename="../native/dictate.cpp" line="-1537"/>
+        <location line="+36"/>
+        <location filename="../native/visual_search.cpp" line="-1152"/>
         <source>Try again</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5876,23 +6861,23 @@ Try again, or choose another method in Settings → Text recognition.</source>
     </message>
     <message>
         <location line="+533"/>
-        <location filename="../native/ui.cpp" line="-4777"/>
-        <location filename="../native/visual_search.cpp" line="+429"/>
+        <location filename="../native/ui.cpp" line="-4993"/>
+        <location filename="../native/visual_search.cpp" line="+645"/>
         <source>Capture mode</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/dictate.cpp" line="-31"/>
+        <location filename="../native/dictate.cpp" line="-32"/>
         <source>Open dictation settings</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-456"/>
+        <location line="-468"/>
         <source>Exit code %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-71"/>
+        <location line="-95"/>
         <source>your custom command</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5902,7 +6887,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+193"/>
+        <location line="+217"/>
         <source>Voxtype was not found. Install it, or choose another engine in settings.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -5982,7 +6967,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+58"/>
+        <location line="+60"/>
         <source>Listening. Press to stop and transcribe now.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6007,23 +6992,24 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+189"/>
+        <location line="+191"/>
         <source>Recording time</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+17"/>
+        <location line="+25"/>
         <source>Stop listening and transcribe what you said</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+36"/>
-        <location line="+1189"/>
+        <location line="+37"/>
+        <location line="+1393"/>
+        <location filename="../native/words.cpp" line="-300"/>
         <source>Check again</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-1186"/>
+        <location line="-1390"/>
         <source>Set up dictation</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6033,7 +7019,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+12"/>
+        <location line="+52"/>
         <source>Listening… speak now</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6058,7 +7044,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+12"/>
+        <location line="+13"/>
         <source>Transcribing with %1…</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6073,33 +7059,34 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+44"/>
+        <location line="-355"/>
+        <location line="+403"/>
         <source>Dictation needs setup</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+245"/>
-        <location filename="../native/ui.cpp" line="+1139"/>
+        <location line="+252"/>
+        <location filename="../native/ui.cpp" line="+1280"/>
         <source>Checking…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+142"/>
+        <location line="+143"/>
         <source>Speech to text is ready. Press the microphone to dictate.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+26"/>
+        <location line="+29"/>
         <source>Dictation needs setup: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+109"/>
+        <location line="+97"/>
         <source>The recording is too short. Speak after “Listening… speak now” appears.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+111"/>
+        <location line="+113"/>
         <source>Transcript copied. Paste it with %1.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6126,22 +7113,23 @@ Try again, or choose another method in Settings → Text recognition.</source>
     </message>
     <message>
         <location line="+29"/>
-        <location line="+119"/>
+        <location line="+122"/>
         <source>Test microphone</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="-117"/>
+        <location line="-120"/>
         <source>Listens for %1 seconds and shows the level. Nothing is recorded or transcribed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+45"/>
+        <location line="+48"/>
+        <location line="+99"/>
         <source>Finish the dictation first.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+28"/>
+        <location line="-71"/>
         <source>Stop test</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6152,21 +7140,28 @@ Try again, or choose another method in Settings → Text recognition.</source>
     </message>
     <message>
         <location line="+16"/>
+        <location line="+113"/>
         <source>The microphone sent no sound. Check the input device in your sound settings.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+3"/>
+        <location line="-110"/>
+        <location line="+115"/>
         <source>Only silence was heard. Speak louder, or check the input device and its volume in your sound settings.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+3"/>
+        <location line="-112"/>
         <source>The microphone works.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+54"/>
+        <location line="+165"/>
+        <source>Dictation is turned off in Settings → Modes.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+41"/>
         <source>The microphone stopped unexpectedly. Check your sound settings, then try again.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6196,7 +7191,7 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+225"/>
+        <location line="+228"/>
         <source>ggml models</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6263,7 +7258,19 @@ Try again, or choose another method in Settings → Text recognition.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../native/modes.cpp" line="+18"/>
+        <location filename="../native/modes.cpp" line="+4"/>
+        <source>Look up a word</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <location filename="../native/visual_search.cpp" line="+79"/>
+        <location line="+5"/>
+        <source>Scan QR codes</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+16"/>
         <source>Translate this area in a Snapshot card</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6294,18 +7301,18 @@ Try again, or choose another method in Settings → Text recognition.</source>
     </message>
     <message>
         <location line="+15"/>
-        <location filename="../native/ui.cpp" line="+3642"/>
+        <location filename="../native/ui.cpp" line="+3717"/>
         <source>Search area</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location line="+78"/>
+        <location line="+83"/>
         <source>Translates all the text on your screen at once and shows each translation over the original. The language of each block is detected on its own.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location line="+3"/>
-        <source>Select part of the screen to look it up: search the picture, or the text in it, in your web browser.</source>
+        <source>Select part of the screen to look it up: search the picture, or the text in it, in your web browser. QR codes are read too, on this computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -6356,6 +7363,10 @@ Try again, or choose another method in Settings → Text recognition.</source>
     <message>
         <location line="+10"/>
         <location line="+59"/>
+        <location filename="../native/qr_card.cpp" line="-149"/>
+        <location line="+191"/>
+        <location line="+12"/>
+        <location line="+9"/>
         <source>Copied</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6501,6 +7512,810 @@ Try again, or choose another method in Settings → Text recognition.</source>
             <numerusform></numerusform>
             <numerusform></numerusform>
         </translation>
+    </message>
+    <message>
+        <location filename="../native/vocabulary.cpp" line="-136"/>
+        <source>Connect</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Sync now</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <location line="+55"/>
+        <source>Disconnect</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="-44"/>
+        <source>Study connection</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Paste both lines from Study</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+29"/>
+        <source>Press again to disconnect</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+22"/>
+        <source>Checking the key…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Connected to %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Connected to %1 (%2)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Syncing…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Sync is paused while saving is turned off.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Last sync %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Key expires %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Your words stay on this computer.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Words saved: %1. Changes waiting: %2.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Words the server refused: %1. They are still here.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Trying again in %1 s.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+40"/>
+        <source>Saved</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Undo removal</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Saved word</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Save this word</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+27"/>
+        <source>Undo save</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Review again soon</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Learn it again</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>I know this word</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <location filename="../native/words.cpp" line="+186"/>
+        <source>Remove</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+145"/>
+        <source>Your Study key expires %1. Renew it in Study.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+24"/>
+        <source>Vocabulary</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Offer to save words</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Keep the sentence with the word</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../native/words.cpp" line="-1895"/>
+        <source>%1×</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+154"/>
+        <source>Words of the sentence</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>More words</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+256"/>
+        <source>Back to the whole text</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+14"/>
+        <source>Words…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Choose a word of the sentence to hear, check or keep</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <location line="+274"/>
+        <source>Say it</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="-82"/>
+        <source>Transcription: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+43"/>
+        <source>This voice may stress the wrong syllable in this language, or get a sound wrong.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Listen slowly</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Listen</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>Getting the sound…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Stop · %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Getting the sound… Press to stop.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+14"/>
+        <location line="+1"/>
+        <source>Listening. Press when you have said it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <location line="+293"/>
+        <source>Checking what was understood…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="-292"/>
+        <source>Checking what was understood… Press to stop.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Say it yourself and see what is understood · %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+272"/>
+        <source>Listening… Say “%1” now.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+67"/>
+        <source>Nothing was understood. Speak a little louder, closer to the microphone. A very short word may stay unheard even when you say it well.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Understood as “%1”.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Understood as “%1”, which sounds the same.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+30"/>
+        <location line="+4"/>
+        <source>Different: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+217"/>
+        <source>Voice installed and ready.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+133"/>
+        <source>English (UK)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>English (US)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>High</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Medium</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Low</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Very low</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+16"/>
+        <source>Enter a valid server address (for example http://127.0.0.1:8880/v1 or https://api.openai.com/v1).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Put credentials in the Key field, not the server address.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Use HTTPS for remote servers, or HTTP for localhost only.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+60"/>
+        <source>Checking voices…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Unavailable · No audio player</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Speech server · Setup needed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Speech server · Invalid URL</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Local server · Ready</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Cloud server · Ready</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Neural local · Ready</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Neural local · No voices</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Neural local · piper-tts missing</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Neural local · Not set up</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Robotic fallback · espeak-ng</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Robotic fallback · Not found</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>OS fallback · System speech</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>OS fallback · Not found</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Neural local · Piper active</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Robotic fallback · espeak-ng active</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>OS fallback · System speech active</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Unavailable · No engine found</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Installed Piper languages: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>%1 (%2 · %3)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Installed Piper voices: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Looking for voices…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>No program that plays sound was found. Install pw-play (pipewire) or paplay (pulseaudio-utils).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Choose a preset below or enter the address of your speech server.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>espeak-ng speaks: fast and clear, but robotic. Choose Piper or a speech server for natural voices.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Piper speaks %1 locally with natural neural voices. Other languages need a voice file of their own.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Piper speaks %1 with natural neural voices, and espeak-ng falls back for every other language.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Voice files were found, but not the piper-tts program. Install piper-tts (note: /usr/bin/piper is the gaming mouse tool).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>piper-tts is ready, but no voice files are installed yet. Download a curated voice below or choose an existing folder.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Piper needs the piper-tts program and a voice file for each language. Download curated voices below.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>espeak-ng speaks: clear, but robotic. For natural offline speech, install piper-tts and download a neural voice below.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Nothing here can speak yet. Install espeak-ng (for transcriptions) and piper-tts (for natural local voices).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+31"/>
+        <source>Piper · Neural local</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Speech server · Cloud / local API</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>espeak-ng · Robotic fallback</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>System speech · OS fallback</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Automatic prefers a natural local Piper voice for the language, then falls back to espeak-ng, then System speech. It never sends text to a speech server automatically.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+16"/>
+        <location line="+307"/>
+        <source>Test voice</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="-305"/>
+        <source>Plays a sample sentence at normal speed with the choices on this page, before you save them.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <location line="+306"/>
+        <source>Test %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="-303"/>
+        <source>Plays the sample sentence slowly at the selected slow speed.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Looks again for installed speech programs and Piper voices.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+19"/>
+        <source>British (UK)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>British English (en-GB) for English without a region.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>British English</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>American (US)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>American English (en-US) for English without a region.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>American English</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+305"/>
+        <source>%1 · %2 · %3 · %4</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <location line="+49"/>
+        <source>Download</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="-15"/>
+        <source>Fewer languages</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+23"/>
+        <source>%1 %2% (%3 / %4)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <location line="+4"/>
+        <source>Downloading…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="-501"/>
+        <source>Your speech server speaks. A word is asked for once, then its sound is kept on this computer.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>espeak-ng was not found. Install the package espeak-ng.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The speech service of your system speaks, with the voice that is set there.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>spd-say was not found. Install speech-dispatcher.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+23"/>
+        <source>The speech service of your system speaks. Install espeak-ng for clearer slow speech.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Transcriptions follow the rules of espeak-ng, also when another voice speaks. They can be wrong for names and rare words, and languages with unreliable rules have none.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Transcriptions need espeak-ng, which was not found.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Pronunciation</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Show how a word is pronounced</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Beside a word in the quick popup and the translator: its transcription, buttons to hear it at normal speed and slowly, and “Say it”, which shows what is understood when you say it yourself.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+20"/>
+        <source>Voice</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+92"/>
+        <source>The folder with the voice files of Piper: *.onnx with *.onnx.json beside it.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <location line="+4"/>
+        <source>Piper voices</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="-1"/>
+        <source>Choose a Piper voice; the others are taken from its folder</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+16"/>
+        <source>Install piper-tts without root (for example via uv or pipx into ~/.local/bin/piper-tts). Note: /usr/bin/piper is the gaming mouse tool, not speech synthesis.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+11"/>
+        <source>Curated neural voices (verified HTTPS downloads from rhasspy/piper-voices):</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <location line="+262"/>
+        <source>More languages…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="-239"/>
+        <source>The words and sentences you listen to are sent to this server. It can be on this computer or online: any with an OpenAI-compatible /audio/speech.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Kokoro-82M</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Fill settings for a local Kokoro-82M OpenAI-compatible server (http://127.0.0.1:8880/v1).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>OpenAI TTS</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Fill settings for OpenAI&apos;s cloud speech API (https://api.openai.com/v1).</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Custom</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Configure any custom OpenAI-compatible /v1/audio/speech endpoint.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+13"/>
+        <source>Server address</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Voice name</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Only if the server asks for one</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Store</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>A key is stored in a private file on this computer.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Key</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="-148"/>
+        <source>English accent</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+17"/>
+        <source>Slow speed</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+149"/>
+        <source>Say a looked-up word when I press Enter</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+49"/>
+        <source>Kokoro-82M (local): run docker run -p 127.0.0.1:8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu:latest. Voices: bf_emma (UK) or af_heart (US). No API key needed.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>OpenAI TTS (cloud): requires an OpenAI API key stored below. Models: tts-1, tts-1-hd, gpt-4o-mini-tts; voices: alloy, nova, shimmer.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Custom OpenAI-compatible /v1/audio/speech endpoint. Remote servers must use HTTPS; HTTP is allowed for localhost only.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+13"/>
+        <source>%1 (no voices)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <location line="+4"/>
+        <source>%1 (not found)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+11"/>
+        <location line="+3"/>
+        <source>Loading…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>“Say it” uses %1, the speech recognizer of Dictation.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>“Say it” is not offered: %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>“Say it” uses the speech recognizer of Dictation.</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 </TS>

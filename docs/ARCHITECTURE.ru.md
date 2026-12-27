@@ -1,7 +1,9 @@
 # Ranslator: техническое устройство
 
 Технический спутник к [OVERVIEW.ru.md](OVERVIEW.ru.md). Описывает состояние коммита `44bad14`
-(ветка `claude/ranslator-design-modes-search-bc7fba`, версия `0.2.0`). Всё, что ниже названо
+(ветка `claude/ranslator-design-modes-search-bc7fba`, версия `0.2.0`); всё о словах
+(`src/pronounce`, `src/vocab`, `native/words.*`, `native/vocabulary.*`) — ветку
+`feat/ultimate-vocab-tts`. Всё, что ниже названо
 фактом, взято из кода или документации репозитория со ссылкой; оценки помечены как
 **оценка**, а то, что не удалось проверить, — как **не проверено**.
 
@@ -38,11 +40,13 @@ C++/Qt-библиотека `ranslator_ui` ([build.rs](../build.rs) собира
 │        │ std::thread::spawn                                           │
 │        ▼                                                              │
 │ рабочие потоки: перевод, OCR, карточки Snapshot, режимы, история,     │
-│   скачивание пакетов, прогрев Ollama, наблюдатели Wayland             │
+│   скачивание пакетов, прогрев Ollama, наблюдатели Wayland,            │
+│   голос и транскрипция, отправка сохранённых слов                     │
 └───────────────────────────────────────────────────────────────────────┘
    внешние процессы: tesseract, spectacle, flatpak-spawn, pw-record/parecord/arecord,
-   voxtype/whisper-cli/ffmpeg, CLI-рантаймы (codex, claude, opencode, agy), spd-say,
-   xdg-open, QtWebEngineProcess (сборки с WebEngine, начиная с первого поиска)
+   voxtype/whisper-cli/ffmpeg, CLI-рантаймы (codex, claude, opencode, agy), espeak-ng,
+   piper-tts, spd-say, проигрыватель (pw-play и др.), xdg-open, QtWebEngineProcess (сборки с
+   WebEngine, начиная с первого поиска)
 ```
 
 ### Что принадлежит Rust-ядру (`src/`)
@@ -59,6 +63,9 @@ C++/Qt-библиотека `ranslator_ui` ([build.rs](../build.rs) собира
 | Режимы: Translate screen, Search area, Dictate | [modes/](../src/modes/) |
 | История переводов и поисков, лимиты | [history.rs](../src/history.rs) |
 | Словарные карточки | [dictionary.rs](../src/dictionary.rs) |
+| Произношение: движки, кэш звуков, транскрипция (IPA), проверка сказанного | [pronounce/](../src/pronounce/) |
+| Сохранённые слова: база SQLite, очередь отправки, синхронизация со Study | [vocab/](../src/vocab/) |
+| Секреты в отдельных файлах 0600 рядом с `config.json` (`vocabulary-key`, `speech-key`) | [keyfile.rs](../src/keyfile.rs) |
 | Запуск внешних программ: лимиты вывода 4 MiB, таймауты, kill группы процессов, мост во Flatpak-хост | [process.rs](../src/process.rs), [host.rs](../src/host.rs), [runtimes.rs](../src/runtimes.rs) |
 | Wayland: data-control (PRIMARY/буфер), KWin keystate (модификаторы) | [platform/linux.rs](../src/platform/linux.rs) |
 | Очистка брошенных папок со скриншотами | [tempdirs.rs](../src/tempdirs.rs) |
@@ -84,6 +91,7 @@ C++/Qt-библиотека `ranslator_ui` ([build.rs](../build.rs) собира
 | Translate screen и общий `BlockCanvas` | [screen_translate.cpp](../native/screen_translate.cpp) |
 | Search area: оверлей, панель результатов, WebEngine (на Linux — встроенный модуль, загружается при первом поиске) | [visual_search.cpp](../native/visual_search.cpp), [search_panel.cpp](../native/search_panel.cpp), [search_view.cpp](../native/search_view.cpp), [search_view_loader.cpp](../native/search_view_loader.cpp) |
 | Диктовка: рекордер, пилюля, уровень, тишина, WAV | [dictate.cpp](../native/dictate.cpp) |
+| Строка слова (транскрипция, Listen, 0.7×, Say it), кнопка Save, страница Settings → Words | [words.cpp](../native/words.cpp), [vocabulary.cpp](../native/vocabulary.cpp) |
 | История, словарь, выбор языка | [history.cpp](../native/history.cpp), [dictionary.cpp](../native/dictionary.cpp), [language_picker.cpp](../native/language_picker.cpp) |
 | Перевод интерфейса и сообщений ядра | [i18n.cpp](../native/i18n.cpp), [backend_messages.cpp](../native/backend_messages.cpp), `rust_messages.cpp` (генерируется) |
 | Автозапуск | [autostart.cpp](../native/autostart.cpp) |
@@ -106,7 +114,7 @@ C++/Qt-библиотека `ranslator_ui` ([build.rs](../build.rs) собира
   интерфейса) и `Window::receive`.
 
 Каждое сообщение — JSON-объект с полем `type`. Стартовый JSON — это сериализованный `Config`
-плюс служебные поля `_arguments`, `_restart_after`, `_action`, `_image`, `_window`,
+плюс служебные поля `_arguments`, `_restart_after`, `_action`, `_word`, `_image`, `_window`,
 `_settings`, `_quit`, `_design_preview`.
 
 ### Маршрутизация
@@ -115,6 +123,10 @@ C++/Qt-библиотека `ranslator_ui` ([build.rs](../build.rs) собира
 - Сообщения с префиксом `screen_translate_`, `visual_search_`, `dictate_` → `modes::handle`
   ([modes/mod.rs](../src/modes/mod.rs)); ответы с тем же префиксом получает
   `<Mode>::receive` на стороне Qt ([modes.hpp](../native/modes.hpp)).
+- Сообщения `pronounce_*` → `pronounce::handle`, `vocab_*` → `vocab::handle`; ответы получают
+  `Words::receive` и `Vocabulary::receive` (через `Modes::receive`,
+  [modes.cpp](../native/modes.cpp)). Каждый запрос строки слова несёт номер `id`, который
+  возвращается в ответе: опоздавший ответ о прежнем слове отбрасывается.
 - Остальное — в большом `match` в `controller::run`.
 
 ### Примеры типов сообщений
@@ -136,16 +148,27 @@ C++/Qt-библиотека `ranslator_ui` ([build.rs](../build.rs) собира
 | Rust → Qt | `ocr {path, words}`, `snapshot_region {session, id, phase, …}` | слова OCR / фазы карточки (`source`, `translation`, `error`) |
 | Rust → Qt | `config_saved`, `config_error`, `provider`, `capability`, `models`, `runtimes`, `packs_*` | настройки и диагностика |
 | Rust → Qt | `dictionary_entry`, `history_items`, `history_changed`, `history_usage` | словарь, история |
+| Rust → Qt | `look_up_word` | открыть попап с полем ввода |
+| Qt → Rust | `pronounce_describe {id, text, language}` → `pronounce_described {id, text, language, ipa, speech, reason}` | транскрипция и можно ли произнести |
+| Qt → Rust | `pronounce_speak {id, text, language, slow}` → `pronounce_playing {id, slow, phase}` или `pronounce_error {id, reason, text}`; `pronounce_stop` | произнести; новый звук останавливает прежний |
+| Qt → Rust | `pronounce_check {id, path, text, language}` → `pronounce_checked {id, verdict, heard, heard_ipa, ipa, parts}` | проверка записи: `match`, `close`, `different`, `unheard` |
+| Qt → Rust | `pronounce_engines` → `pronounce_engines {available, active, engines, player, …}`; `pronounce_key {key}` | что умеет говорить; ключ речевого сервера |
+| Qt → Rust | `vocab_find`, `vocab_save {id, word}`, `vocab_edit`, `vocab_again`, `vocab_remove`, `vocab_restore` → `vocab_word {id, saved, word_id, …}` или `vocab_error {id, text}` | сохранённое слово |
+| Qt → Rust | `vocab_translate {id, term, source, target}` → `vocab_translation` | перевод одного слова из переведённого текста, без записи в историю |
+| Qt → Rust | `vocab_complete {word_id, term, source, target}` | слово сохранили раньше, чем пришёл перевод, и окно закрыли: ядро переводит его и дополняет; ответа нет |
+| Qt → Rust | `vocab_status`, `vocab_connect {text}`, `vocab_disconnect`, `vocab_sync` → `vocab_connection {connected, address, state, waiting, words, …}` | соединение со Study; само приходит при каждом изменении; ключа в сообщении нет |
 
 Протоколы режимов полностью описаны в [screen-translate.md](design/screen-translate.md#protocol),
-[visual-search.md](design/visual-search.md#protocol) и [dictation.md](design/dictation.md#protocol).
+[visual-search.md](design/visual-search.md#protocol) и [dictation.md](design/dictation.md#protocol);
+сообщения о словах — в начале [pronounce/mod.rs](../src/pronounce/mod.rs) и
+[vocab/mod.rs](../src/vocab/mod.rs).
 
 ## Процессы и потоки
 
 ### Запуск ([main.rs](../src/main.rs))
 
 1. Снимается переменная `RANSLATOR_RESTART_AFTER` (она принадлежит только этому процессу).
-2. Разбираются аргументы. `--help`, `--doctor`, `--translate`, `--ocr` и (на macOS)
+2. Разбираются аргументы. `--help`, `--doctor`, `--translate`, `--pronounce`, `--ocr` и (на macOS)
    `--vision-ocr` работают без интерфейса и сразу выходят.
 3. `Config::load()`; формируется стартовый JSON.
 4. `tempdirs::clean_up_at_startup()` — удаляет брошенные `ranslator-snapshot-XXXXXX`, если
@@ -171,6 +194,8 @@ C++/Qt-библиотека `ranslator_ui` ([build.rs](../build.rs) собира
 | Определение Automatic | фоновый поток на `ready`/`save_config` и повторная проверка при переводе в Automatic, если прошлая старше 60 с (`AUTOMATIC_RECHECK`); результат — `Event::Resolved` | одна одновременно; устаревшая (после новых настроек) отбрасывается |
 | Режимы | `std::thread::spawn` на запрос; Translate screen — 4 воркера перевода в `thread::scope` и 2 параллельных процесса Tesseract | новая сессия Translate screen отменяет старую |
 | История | поток на каждое `history_*` и на `enforce_limits`; запись — в потоке перевода | `Mutex` внутри процесса + `flock` на `history.jsonl.lock`/`searches.jsonl.lock` между процессами (ожидание ≤ 2 с) |
+| Голос | рабочий поток: движок пишет звук в файл (слова — в кэш, длинный текст — кусками во временную папку), затем его играет внешний проигрыватель | один звук одновременно; новый останавливает прежний |
+| Сохранённые слова | запись в SQLite — до ответа интерфейсу; отправка — в своём фоновом потоке: через 2 с после изменения, раз в 15 минут, при выходе; после ошибки паузы 30 с, 1, 2, 5, 15 минут, час | один запрос одновременно, не больше 100 слов |
 | Наблюдатели Wayland | `wl-clipboard-rs` `Watcher` в своём потоке; KWin keystate в своём | — |
 | Прогрев Ollama / Vision | отдельный поток, одновременно не больше одного (`AtomicBool`) | — |
 
@@ -192,7 +217,8 @@ C++/Qt-библиотека `ranslator_ui` ([build.rs](../build.rs) собира
 | `voxtype`, `whisper-cli`, своя команда, `ffmpeg` | [modes/dictate.rs](../src/modes/dictate.rs) через `host::run` | расшифровка (таймаут 180 с) |
 | `codex`, `claude`, `opencode`, `agy`, своя CLI | [runtimes.rs](../src/runtimes.rs) | провайдер `cli` |
 | `/bin/sh -c 'command -v …'` | `host::find_programs` | поиск рантаймов и движков диктовки; порядок см. ниже |
-| `spd-say` | [ui.cpp](../native/ui.cpp) | кнопки Listen |
+| `espeak-ng`, `piper-tts`, `spd-say` | [pronounce/](../src/pronounce/) | Listen и 0.7×; `espeak-ng` — ещё и транскрипция |
+| `pw-play`, `paplay`, `aplay`, `ffplay`, `mpv`, на macOS `afplay` | [pronounce/](../src/pronounce/) | проиграть готовый звук; не смог один — играет следующий |
 | `xdg-open` (в бандлах) / `QDesktopServices` | [desktop.cpp](../native/desktop.cpp) | открыть ссылку в браузере |
 | `ranslator --vision-ocr` (macOS) | [ocr.rs](../src/ocr.rs) | Vision в дочернем процессе, чтобы работали таймаут и отмена |
 
@@ -217,7 +243,7 @@ shims Volta/asdf/mise, Nix, Homebrew, `/usr/local/bin`). Каталог, кот�
   временная папка и имя пользователя.
 - Второй запуск (`ranslator --snapshot` из настроек сочетаний рабочего стола, пункт меню и
   т.п.) не получает блокировку и отправляет одну строку JSON
-  `{_image, _action, _quit, _settings, _window, _activation_token?, _startup_id?}` в сокет
+  `{_image, _action, _word, _quit, _settings, _window, _activation_token?, _startup_id?}` в сокет
   (3 попытки, ожидание соединения до 1 с), после чего выходит с кодом 0. Токен активации
   пересылается, чтобы работающий экземпляр мог взять фокус на Wayland
   ([activation.hpp](../native/activation.hpp)).
@@ -274,7 +300,7 @@ shims Volta/asdf/mise, Nix, Homebrew, `/usr/local/bin`). Каталог, кот�
 | Шрифты Inter Variable 4.1 и Noto (CJK, Arabic, Devanagari, Hebrew, Bengali, Thai) | единый вид и глифы для письменностей | **встроены в бинарник** (Qt-ресурсы, [resources.qrc](../native/resources.qrc)) | встроены | встроены | встроены (плюс системные SF/PingFang) | да | — |
 | macOS-фреймворки AppKit, ApplicationServices, Carbon, CoreText, ImageIO, ScreenCaptureKit, QuartzCore, ServiceManagement, Vision | адаптеры macOS | — | — | — | сист. | на macOS | — |
 
-### Rust-крейты ([Cargo.toml](../Cargo.toml), всего 138 пакетов в `Cargo.lock`)
+### Rust-крейты ([Cargo.toml](../Cargo.toml), всего 256 пакетов в `Cargo.lock`)
 
 | Крейт | Для чего | Примечание |
 | --- | --- | --- |
@@ -283,6 +309,9 @@ shims Volta/asdf/mise, Nix, Homebrew, `/usr/local/bin`). Каталог, кот�
 | `whatlang` 0.18, `isolang` 2 | определение и коды языков | — |
 | `wl-clipboard-rs` 0.9.4, `wayland-client`/`backend`/`scanner` | data-control (PRIMARY/буфер), протокол KWin keystate (вендорный [keystate.xml](../assets/protocols/keystate.xml)) | только Linux |
 | `sha2` | проверка OCR-пакетов | — |
+| `rusqlite` 0.37 с `bundled` | сохранённые слова ([vocab/](../src/vocab/)) | исходник SQLite 3.50.2 (общественное достояние) компилируется в бинарник; нужен только компилятор C, системный `libsqlite3` не используется |
+| `unicode-normalization` 0.1 | одинаковые слова в разном написании — одно слово (NFKC) | MIT или Apache-2.0, таблицы — Unicode-3.0 |
+| `getrandom` 0.4, `time` 0.3 | номера слов (UUID); время с миллисекундами в UTC | MIT или Apache-2.0 |
 | `tempfile`, `libc`, `anyhow` | временные файлы, getuid/poll, ошибки | — |
 | `cmake` (build) | сборка `native/` | — |
 
@@ -303,7 +332,12 @@ shims Volta/asdf/mise, Nix, Homebrew, `/usr/local/bin`). Каталог, кот�
 | `pw-record` / `parecord` / `arecord` | запись диктовки | сист. (PipeWire и т.д.) | хоста | хоста через `flatpak-spawn` | Qt Multimedia — только если собрано | нет | пилюля «Dictation needs setup» |
 | Voxtype / `whisper-cli` + ggml-модель / своя команда | распознавание речи | ставится отдельно | хоста | хоста | — | нет | «Dictation needs setup» |
 | `ffmpeg` | конвертация нестандартной записи | опционально | хоста | хоста | — | нет | ошибка с советом установить |
-| `spd-say` (speech-dispatcher) | кнопки Listen | опционально | хоста | хоста | — | нет | кнопок нет |
+| `espeak-ng` | голос и транскрипция | опционально (`espeak-ng`) | хоста | хоста через `flatpak-spawn` | Homebrew | нет | нет транскрипции; говорит другой движок, а без него кнопок Listen нет |
+| Piper (`piper-tts`) и голос `*.onnx` | естественный голос | опционально (AUR `piper-tts` или `pipx`) | хоста | хоста; голоса — в `~/.var/app/…/data/piper-voices` | `pipx` | нет | говорит espeak-ng |
+| `spd-say` (speech-dispatcher) | запасной голос | опционально | хоста | хоста | — | нет | говорит espeak-ng |
+| Проигрыватель: `pw-play`, `paplay`, `aplay`, `ffplay`, `mpv` | Listen | сист. (PipeWire и т.д.) | хоста | хоста | `afplay` | для Listen | Settings → Words называет, чего нет |
+| Речевой сервер (`/audio/speech`) | голос с сервера | по желанию | по желанию | `--share=network` | по желанию | нет | — |
+| Сервер Study (`/api/vocab/sync`) | слова на других устройствах | по желанию | по желанию | `--share=network` | по желанию | нет | слова остаются на компьютере |
 | `flatpak-spawn` | запуск программ хоста из Flatpak | — | — | рантайм, `--talk-name=org.freedesktop.Flatpak` | — | во Flatpak | ошибка о запрещённом доступе |
 | CLI-рантаймы (Codex, Claude Code, OpenCode, `agy`) | провайдер `cli` | ставятся отдельно | хоста | хоста | — | нет | провайдер недоступен |
 | Онлайн-сервисы | Google, Yandex, MyMemory, DeepL, Lingva, LibreTranslate, Bing/Yandex/Google Lens/TinEye, `raw.githubusercontent.com` (пакеты) | — | — | `--share=network` | — | по выбору | ошибки/цепочка Automatic |
@@ -475,6 +509,25 @@ shims Volta/asdf/mise, Nix, Homebrew, `/usr/local/bin`). Каталог, кот�
    `dictate_copy` (копирование через data-control в ядре), или `dictate_translate` →
    `dictate_translation` (история с origin `dictation`).
 
+### Слово: звук, транскрипция, проверка, сохранение
+
+1. `Words::Row` ([words.cpp](../native/words.cpp)) стоит в попапе и под оригиналом в переводчике.
+   Как только известен текст, она шлёт `pronounce_describe` и `vocab_find`; при наборе — после
+   короткой паузы. Ответы сопоставляются по `id`.
+2. **Listen**: `pronounce_speak` → движок (Automatic: голос Piper для языка → espeak-ng →
+   speech-dispatcher; сервер — только если выбран) → файл в кэше → проигрыватель хоста. В начале
+   файла короткая тишина: проснувшийся звуковой выход съедает первую десятую секунды. `0.7×`
+   espeak-ng и Piper произносят медленнее сами; звук с сервера растягивается здесь, без изменения
+   высоты.
+3. **Say it**: запись одного слова (до паузы или 6 с) → `pronounce_check` → распознаватель диктовки →
+   сравнение текста, затем звуков (омофоны равны) → `pronounce_checked`.
+4. **Save**: `vocab_save` → строка в `vocabulary.sqlite` и ответ интерфейсу → фоновый поток отправляет
+   очередь: `POST …/api/vocab/sync`, до 100 слов, с `cursor` прошлого ответа. Строка очереди живёт,
+   пока сервер не ответил именно на неё. Слова из ответа записываются раньше нового `cursor`: сбой
+   между ними только повторит запрос. `401` останавливает отправку до нового ключа, очередь остаётся.
+   `send_all: true` в ответе значит, что сервер восстановлен из копии: все слова, и удалённые тоже,
+   снова встают в очередь целиком и с прежними временами.
+
 ### Перевод через провайдера (общая часть)
 
 `provider::translate` ([provider.rs](../src/provider.rs)): проверка размера (≤ 64 KiB) →
@@ -515,6 +568,10 @@ Automatic не закончилось, поток перевода сам смо
 | История переводов | `$XDG_DATA_HOME/ranslator/history.jsonl` | 0600 | по лимитам (возраст/количество/объём) при старте, сохранении настроек и каждой новой записи; **Clear all** |
 | Поиски по картинке | `$XDG_DATA_HOME/ranslator/searches.jsonl`, `…/searches/<id>.png` (≤ 512 px) | файл 0600, папка 0700 | ≤ 200 поисков, лимиты истории; очистка истории; удаление записи удаляет картинку |
 | Блокировки истории между процессами | `…/history.jsonl.lock`, `…/searches.jsonl.lock` (пустые, `flock`) | 0600 | никогда (удалять занятый файл блокировки небезопасно) |
+| Сохранённые слова и очередь отправки | `$XDG_DATA_HOME/ranslator/vocabulary.sqlite` | 0600 | вручную; удалённое слово — при запуске через 60 дней, если его удаление уже отправлено |
+| Соединение со Study (адрес и ключ) | `vocabulary-key` рядом с `config.json` | 0600 | **Settings → Words → Disconnect** |
+| Ключ речевого сервера | `speech-key` рядом с `config.json` | 0600 | когда ключ стёрт в Settings → Words |
+| Звуки отдельных слов | `$XDG_CACHE_HOME/ranslator/speech/`, имя файла — хеш | папка 0700, файлы 0600 | самые старые — при превышении размера; можно удалить в любой момент |
 | Модели OCR (Language packs) | `$XDG_DATA_HOME/ranslator/tessdata/` (+ `LICENSE`) | обычные | только вручную |
 | Профиль WebEngine | `$XDG_DATA_HOME/ranslator/web` (cookies, история, разрешения), `$XDG_CACHE_HOME/ranslator/web` (HTTP-кэш до 64 МБ) | — | **Settings → Modes → Clear search data** |
 | Скриншоты, вырезки, OCR-картинки Translate screen, PNG для загрузки, WAV диктовки | `QTemporaryDir` `/tmp/ranslator-snapshot-XXXXXX` (во Flatpak — `$XDG_CACHE_HOME/…/snapshot-XXXXXX`) | 0700 | файлы — сразу после чтения/загрузки/расшифровки; папка — при выходе; брошенные папки — при следующем старте (пустые или не менявшиеся сутки) |
@@ -526,14 +583,16 @@ Automatic не закончилось, поток перевода сам смо
 | Сочетания на KDE | в KGlobalAccel (`kglobalshortcutsrc`, компонент `ranslator`) | — | управляет KDE |
 | В памяти | кэш 32 переводов, список блокировок сервисов, ID сессии Yandex, кэш 64 словарных статей | — | при выходе |
 
-Переводы не кэшируются на диске; история — единственная запись переведённого текста
-([USER_GUIDE](USER_GUIDE.md#configuration-and-maintenance)).
+Переводы не кэшируются на диске. Переведённый текст записывается в двух местах: в истории и среди
+слов, которые пользователь сохранил сам ([USER_GUIDE](USER_GUIDE.md#configuration-and-maintenance)).
 
 ## Тесты и проверки
 
 ### `scripts/check-build.sh`
 
-[scripts/check-build.sh](../scripts/check-build.sh) последовательно запускает:
+[scripts/check-build.sh](../scripts/check-build.sh) последовательно запускает
+(одновременно не больше `RANSLATOR_BUILD_JOBS` компиляторов, и для Rust, и для C++, и столько же
+процессов с тестами интерфейса; по умолчанию это половина процессоров, но не больше 6):
 
 1. `scripts/verify-fonts.py` — целостность и лицензии встроенных шрифтов;
 2. `scripts/update-translations.py check` и `tests/test_translations.py` — каталоги
@@ -542,18 +601,26 @@ Automatic не закончилось, поток перевода сам смо
 3. `cargo fmt --check`, `cargo clippy --all-targets -D warnings`, `cargo test --all-targets`;
 4. CMake с `RANSLATOR_UI_TESTS`, `RANSLATOR_FONT_TESTS`, на Linux также `PORTAL`,
    `ACCESSIBILITY`, `X11`, `GNOME`, `AUTOSTART` тесты; WebEngine по `RANSLATOR_WEBENGINE`;
-   `ctest`;
+   `ctest`, а затем `ui_tests` в нескольких процессах
+   ([run-ui-tests.py](../scripts/run-ui-tests.py)): у каждого свои каталоги, тест, упавший рядом с
+   другими, повторяется один;
 5. `cargo build --release` и `--smoke-test` в `QT_QPA_PLATFORM=offscreen`.
+
+Двум копиям репозитория (клонам или worktree) нельзя давать одну `CARGO_TARGET_DIR`: Cargo считает их
+одним пакетом и может без пересборки запустить программу, собранную из исходников другой копии.
 
 ### Наборы тестов
 
 | Набор | Что | Объём |
 | --- | --- | --- |
-| Rust unit (в `src/`) | группировка блоков, пакеты `[n]`, очереди, история, WAV, движки диктовки, очистка tmp и т.д. | ≈ 85 `#[test]` |
-| `tests/core.rs` | сочетания, состояние выделения, конфиг | 40 |
-| `tests/providers.rs`, `provider_failures.rs` | провайдеры на локальных mock-серверах | 46 + 7 |
+| Rust unit (в `src/`) | группировка блоков, пакеты `[n]`, очереди, история, WAV, движки диктовки, очистка tmp, голос и транскрипция, база слов и синхронизация и т.д. | ≈ 245 `#[test]` |
+| `tests/core.rs` | сочетания, состояние выделения, конфиг | 43 |
+| `tests/providers.rs`, `provider_failures.rs` | провайдеры на локальных mock-серверах | 46 + 8 |
 | `tests/dictionary.rs`, `visual_search.rs`, `host_runtime.rs`, `history.rs`, `restart.rs` | словарь, загрузки, хост-процессы (и внутри Flatpak), история, перезапуск реальными процессами | 10, 6, 13, 1, 2 |
-| `native_interactions` (`tests/ui.cpp`) | взаимодействие виджетов offscreen; также прогон на русском каталоге для узких поверхностей | ≈ 160 слотов |
+| `tests/vocab_sync.rs` | сохранение и синхронизация слов «снаружи»: ядро в отдельных процессах против поддельного сервера ([server.rs](../tests/fixtures/vocab/server.rs)), который держит правила контракта и отказывает в том, что он запрещает | 5 проверок самого сервера, 30 сценариев |
+| `tests/pronounce_cli.rs` | `--pronounce`, `--look-up`, `--doctor` с поддельными `espeak-ng`, Piper и проигрывателем | 7 |
+| `words`, `vocabulary` (`tests/words.cpp`, `tests/vocabulary.cpp`) | строка слова и кнопка Save offscreen, поле ключа в настройках | 34 и 5 |
+| `native_interactions` (`tests/ui.cpp`) | взаимодействие виджетов offscreen; также прогон на русском каталоге для узких поверхностей | ≈ 180 слотов |
 | `dictation`, `host_programs`, `desktop_appearance`, `screenshot_portal`, `kwin_screenshot` (поддельный KWin ScreenShot2), `search_view_module` (загрузка встроенного модуля WebEngine), `accessible_selection`, `x11_integration`, `shortcut_capture_x11`, `gnome_companion_protocol`, `autostart_registration`, `bundled_font_rendering`, `ui_catalogs` | отдельные исполняемые тесты на приватной D-Bus-сессии, Xvfb, offscreen | 2–23 слота каждый |
 
 Сетевые тесты используют локальные mock-серверы; «живые» тесты (`--ignored`, например
@@ -568,7 +635,7 @@ Automatic не закончилось, поток перевода сам смо
 `compile`), `scripts/extract-rust-messages.py` (генерирует `native/rust_messages.cpp` из
 `bail!`/`context`/`json!` ядра, контекст `Messages`), `scripts/fill-translations.py`
 (экспорт/импорт недостающих строк в JSON). Каталоги: `translations/ranslator_en.ts` (шаблон),
-`ranslator_ru.ts` (1182 сообщения, незавершённых нет). `.qm` встраиваются в бинарник при
+`ranslator_ru.ts` (1386 сообщений, незавершённых нет). `.qm` встраиваются в бинарник при
 сборке (нужен Qt 6 `lrelease`).
 
 ## Что можно сделать быстрее / лучше
@@ -914,6 +981,7 @@ Translate screen, диктовка) или открывается перевод
 | --- | --- |
 | `translate_selection`, `once`, `continuous` | действия: перевести текущее выделение / следующее выделение (Translate next selection) / Auto translate; `ListenMode::{Off, Once, Continuous}` в [state.rs](../src/state.rs) |
 | `snapshot`, `show_window`, `translate_clipboard` | действия: Snapshot, показать/скрыть переводчик, перевести буфер |
+| `look_up_word` | действие: попап с полем ввода (Look up a word); `request_id` таких переводов начинается с `lookup-` |
 | `screen_translate`, `visual_search`, `dictate` | id режимов (`modes::IDS`): Translate screen, Search area, Dictate; префиксы их сообщений и ключи `modes.*` |
 | `auto`, `ollama`, `compatible`, `google`, `yandex`, `deepl`, `lingva`, `libretranslate`, `mymemory`, `cli` | id провайдеров (`provider::PROVIDERS`) |
 | `resolved` | копия конфига, где `auto` заменён реальным провайдером (`resolve_auto`); флаг `automatic` разрешает онлайн-цепочку |
@@ -937,8 +1005,13 @@ Translate screen, диктовка) или открывается перевод
 | `modes.visual_search.*` | `engine`, `text_engine`, `custom_text_url`, `action_after_select`, `results_in_app` |
 | `modes.dictate.*` | `engine`, `model_path`, `custom_command`, `language`, `auto_translate`, `stop_on_silence`, `silence_seconds`, `max_seconds`, `after` |
 | `modes.screen_translate.*` | `enabled`, `target`, `show_original_on_hover` |
+| `pronunciation.*` | `enabled`, `engine` (`auto`, `espeak-ng`, `piper`, `server`, `speech-dispatcher`), `english` (`british`, `american`), `slow` (0.5–0.9), `speak_lookups`, `piper_voices`, `server_url`, `server_model`, `server_voice`, `server_key_env` |
+| `vocabulary.*` | `enabled`, `save_context` (сохранять ли предложение) |
+| `cursor` | место, до которого устройство уже получило изменения с сервера Study |
 | `provider_profiles` | сохранённые черновики настроек по id провайдера или `cli/<runtime>` |
 | `RANSLATOR_CONFIG`, `RANSLATOR_API_KEY`, `RANSLATOR_UI_LANGUAGE`, `RANSLATOR_LAYER_SHELL`, `RANSLATOR_TESSDATA`, `RANSLATOR_RESTART_AFTER`, `RANSLATOR_HOST_*` | переменные окружения: путь конфига, ключ API, язык интерфейса, отключение layer-shell, папка моделей бандла, рукопожатие перезапуска, исходное окружение хоста в бандле |
+| `STUDY_VOCAB_URL`, `STUDY_VOCAB_TOKEN`, `RANSLATOR_SPEECH_KEY` | соединение со Study и ключ речевого сервера; переменные важнее файлов |
+| `RANSLATOR_BUILD_JOBS` | сколько компиляторов и процессов с тестами интерфейса запускает `check-build.sh` одновременно |
 | `RANSLATOR_WEBENGINE`, `RANSLATOR_QT_MULTIMEDIA`, `RANSLATOR_LAYER_SHELL`, `RANSLATOR_REQUIRE_LINUX_INTEGRATIONS`, `RANSLATOR_CORE_ONLY` | переключатели сборки |
 | `BlockCanvas`, `AreaTranslation` | общая отрисовка переведённых блоков для Translate screen и Translate в Search area |
 | `Modes::Host`, `Modes::captured` | сервисы главного окна для режимов; передача снимка и выделения между режимами |
